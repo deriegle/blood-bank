@@ -6,29 +6,27 @@ Help a developer or coding agent answer “Which Blood package does this, which 
 
 ## Launch decision
 
-Run a scheduled Blood program that generates static HTML and a versioned JSON API. Browser search and the [reader skill](skills/blood-bank/SKILL.md) read the same snapshot. A thousand lookups should generate **zero additional GitHub calls**. Keep the last successful snapshot online when a scan fails.
+Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, the read-only HTTP API and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.
 
 ### First local release
 
-The [README](README.md) covers running, refreshing and testing this version. The first live upstream refresh found 116 official libraries and 797 package revisions across seven stable tags. Blood scans GitHub and reads manifest declarations. Python joins the Git history and guide. Static browser pages, the JSON API and the reader skill use one snapshot. Community discovery produces review candidates only. The persistent crawl queue, hosted deployment and ongoing refresh are still planned.
+The [README](README.md) covers running, refreshing and testing this version. The catalog contains 116 official packages and one reviewed community package across 801 revisions. Each refresh reuses identical manifest blobs across tags and validates the complete snapshot before replacement. The server loads the snapshot at startup. Keep the previous release available for rollback. Candidate discovery requires human review. Durable crawl state and automated publication remain future work.
+
+**Launch blocker** — Blood 0.0.25 labels its TLS and cryptography pre-alpha and unaudited. Resolve outbound HTTPS readiness before production indexing or use of production credentials. Review inbound HTTPS termination, resource limits and process supervision separately.
 
 ## Budget and funding
 
-**Launch target of $0/month in new infrastructure costs**, conditional on a public project using standard hosted runners and free hosting within the API quota. The domain is already purchased. Record the actual renewal quote and due date from the registrar before announcing a funding goal. Developer time, taxes and any existing subscriptions are excluded.
+Target zero incremental spend during local development. Public hosting costs remain open. The domain is already purchased. Confirm renewal cost and due date before setting a funding goal.
 
-| Item | Launch assumption | Monthly estimate |
+| Item | Plan | Monthly estimate |
 | --- | --- | ---: |
-| Indexing and generation | Four runs daily on standard Linux runners in a public GitHub repo | $0 |
-| Website and JSON API | Static assets and a read-only Cloudflare Worker within free limits | $0 |
-| Search and storage | Server-side filtering over an in-memory snapshot | $0 |
-| Agent access | The reader skill uses the same public files | $0 |
-| Domain reserve | Annual renewal price divided by 12 | TBD |
+| Indexing | Manual runs, with optional checks on a private CI runner | Depends on available minutes |
+| Website and API | One supervised native Blood process with HTTPS at the host | TBD |
+| Storage | Private snapshot files and previous release on the same host | Included if disk allows |
+| Agent access | Same read-only endpoints | No additional service |
+| Domain reserve | Annual renewal divided by 12 | TBD |
 
-[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) covers standard public runners. Private repositories, larger runners, artifacts and excess cache storage change the calculation. If the project stays private, start with local builds and manual uploads until the account allowance is checked. At 124 runs per 31-day month and five minutes each, budget 620 runner minutes. Measure actual time before increasing frequency.
-
-Serve static assets separately from [Worker API requests](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). Track dynamic requests and CPU consumption against [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/). Debounce searches and cap responses at 25 summaries. The $0 estimate depends on staying within free allowances. A private repository also changes the Actions budget. Do not publish the server-side catalog or its history as a public repository.
-
-**Cost controls.** Keep paid upgrades off. Set the Actions spending budget to zero with usage stopping enabled where available. Bound runs to 15 minutes, serialize deployments, skip unchanged output, and avoid persistent CI artifacts. Log run time, API quota, failures, file count, bytes and oldest record. At 80% of any measured allowance, slow the crawl or split the export and review costs. Avoid provisioning a database service, Redis or model inference at launch. If a dynamic service becomes necessary, compare actual usage first. Workers Paid starts at $5/month plus potential usage charges. It is not a hard $5 cap.
+Measure CPU time, memory, bandwidth and request counts during staging. At four runs per day for 31 days and five minutes per run, allow 620 runner minutes. Check the account allowance before enabling the schedule. Keep the repository and snapshot private. Disable paid upgrades, cap jobs at 15 minutes and avoid public build artifacts. Defer a database or separate queue until measurements justify it.
 
 **Who pays?** Start with a transparent annual goal covering renewal plus a small reserve. If eligible, enable [GitHub Sponsors](https://docs.github.com/en/sponsors/getting-started-with-github-sponsors/about-github-sponsors) and publish a simple income and expense ledger. Five personal sponsors at $2/month would generate $120/year before taxes. If a future service costs $5/month, that leaves $60/year for renewal and reserves before overages. Require recurring support or explicit owner funding before taking on recurring costs. Keep search, public metadata and agent access free. Label sponsor acknowledgments separately and never sell rankings, trust badges or default recommendations. Consider private team indexes only if maintenance is funded.
 
@@ -46,7 +44,7 @@ Every six hours run discovery and refresh a prioritized batch. Refresh active re
 
 ## Public API and agent access
 
-The website and skill use the same endpoints. Serve only the built assets and the API. The server keeps the complete catalog in memory. Pagination limits individual downloads but does not prevent aggregation of public records.
+The website and skill use the same endpoints. Serve only allowlisted assets and the API. The server keeps the complete catalog in memory. Pagination limits individual downloads but does not prevent aggregation of public records.
 
 | GET path | Purpose |
 | --- | --- |
@@ -55,7 +53,7 @@ The website and skill use the same endpoints. Serve only the built assets and th
 | `/api/v1/packages/{id}.json` | Package metadata, revisions, dependencies and reverse dependencies |
 | `/api/v1/versions/{id}.json` | Tags, releases, revisions and manifest declarations |
 
-Assign opaque stable IDs keyed by repository ID and package directory. Treat renames as aliases after review. Never merge packages by name alone. Include schema and snapshot IDs in every file. On mismatch, refresh the index once. Mark stale observations and distinguish missing evidence from a confirmed empty list. Publish machine-readable schemas and sample responses. Expose corrections through the source repository or a reviewed issue.
+Assign opaque stable IDs keyed by repository ID and package directory. Treat renames as aliases after review. Never merge packages by name alone. Include schema and snapshot IDs in every API response. On mismatch, refresh the index once. Mark stale observations and distinguish missing evidence from a confirmed empty list. Publish machine-readable schemas and sample responses. Expose corrections through the source repository or a reviewed issue.
 
 **Reader skill.** The project-local skill checks discovery for available APIs at the start of each task. Test it in Claude Code and Codex before wider distribution. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
 
@@ -70,6 +68,6 @@ Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale 
 | 3. Repeatable discovery | A second crawl reuses unchanged blobs. Interrupted jobs resume without duplicating records. |
 | 4. Website and API | Search finds a package by name, shows a source-linked version and install command, and survives a failed refresh. |
 | 5. Agent access | Reader skill and website pass the same fixture queries, including ambiguous results. |
-| 6. Launch review | Verify renewal cost, free-tier settings, recovery from a lost checkpoint, and actual costs over seven days. |
+| 6. Launch review | Verify production TLS readiness, renewal cost, hosting limits, recovery from a lost checkpoint, and actual costs over seven days. |
 
-Later options include reverse dependencies, popularity history, optional GitHub App webhooks and isolated compatibility builds. Revisit hosting only when measured latency, freshness or usage warrants it.
+Later options include popularity history, optional GitHub App webhooks and isolated compatibility builds. Revisit hosting only when measured latency, freshness or usage warrants it.

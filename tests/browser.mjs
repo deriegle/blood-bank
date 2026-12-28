@@ -3,7 +3,7 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
 const browser = await chromium.launch()
-const base = process.env.BANK_URL || "http://127.0.0.1:4173"
+const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
 const errors = []
 try {
   const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })

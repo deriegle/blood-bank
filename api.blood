@@ -99,6 +99,8 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
     let term = std.text.lower(q.trim())
     let words = std.text.split_whitespace(term)
     let mixed = (params.get("includeThirdParty") ?? "false") == "true"
+    let early = params.get("early") ?? ""
+    let ffi = params.get("ffi") ?? ""
     let hits: Vec<Hit> = []
     let packages = index.catalog.packages
     for i in 0..packages.len() {
@@ -106,8 +108,8 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
         if (!mixed && !p.official) || p.stars < stars { continue }
         if !repo.is_empty() && std.text.lower(p.repo) != repo { continue }
         if !category.is_empty() && p.category != category { continue }
-        if params.contains("early") && p.early != .Some((params.get("early") ?? "") == "true") { continue }
-        if params.contains("ffi") && (params.get("ffi") ?? "") != "${p.versions[0].ffi}" { continue }
+        if !early.is_empty() && p.early != .Some(early == "true") { continue }
+        if !ffi.is_empty() && p.versions[0].ffi != (ffi == "true") { continue }
         let text = std.text.lower("${p.name} ${p.description} ${p.category} ${p.repo}")
         let found = true
         for word in words { if !text.contains(word) { found = false } }

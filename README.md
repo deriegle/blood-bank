@@ -4,13 +4,16 @@ A searchable package index for the Blood programming language. The website and s
 
 ## Preview
 
-Use Node.js 22 or newer. The preview runs from the saved catalog without a GitHub token or an npm install.
+Use Blood 0.0.25 and its native build toolchain. From the repository root, fetch locked dependencies and build the single executable. The server reads the saved snapshot offline.
 
 ```sh
-npm run dev
+blood pkg fetch
+blood build -o bank
+./bank verify
+./bank serve
 ```
 
-Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/agents) or [API documentation](http://127.0.0.1:4173/#/api). Set `PORT` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
+Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/agents) or [API documentation](http://127.0.0.1:4173/#/api). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
@@ -26,14 +29,20 @@ Each design uses its own directory under `web/` and the shared search, package a
 
 ## Refresh the data
 
-Use Blood 0.0.25, Python 3.9+, Git, curl and a supported native compiler. Run `npm run refresh` to scan public GitHub metadata, build a temporary partial Git mirror and regenerate the catalog and website. An existing up-to-date mirror can be supplied via `BLOOD_BANK_MIRROR`. GitHub API access is still needed.
+Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a separate output path such as `./bank refresh /tmp/candidate.json`. The command validates the result before replacing the output atomically. Restart the server to read new data or website assets. The running process keeps its last successful snapshot.
 
-- [Blood scanner](main.blood) reads GitHub repository metadata and parses literal fields of official manifests. Run `blood run -- OWNER/REPO` for a raw scan of a public repository. Truncated trees stop the scan.
-- [Catalog generator](scripts/index.py) joins stable tags, manifests and the newest package guide. It includes current libraries at their current paths across matching tags. A rename can omit older history. A listed version means its manifest was found. No third-party builds run.
-- [Community selections](data/community.json) lists reviewed repository IDs, package paths and pinned tags. Refresh verifies repository identity, tag SHAs and package names, then parses only those manifests. A moved tag aborts the refresh. Review new versions before adding them.
-- [Candidate search](scripts/discover.py) is optional. With a public-read GitHub credential in `GITHUB_TOKEN`, run `python3 scripts/discover.py --pages 1 > /tmp/blood-candidates.json`. Inspect completeness flags and review results before considering inclusion. This command does not add community packages to the catalog.
-- [Builder](scripts/build.mjs) validates the catalog and writes public assets to `dist/`. Serve with `npm start`. Restart after refreshing the snapshot. For Cloudflare, [the Worker entry point](scripts/worker.mjs) and [Wrangler configuration](wrangler.jsonc) pair the same API with those assets. Deploying the static directory alone will leave search unavailable.
+- [Scanner](main.blood) uses Blood's HTTP client to scan public repositories. Run `./bank OWNER/REPO` for a raw report. Truncated trees stop the scan.
+- [Catalog generator](refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
+- [Community selections](data/community.json) pin reviewed repository IDs, paths and tags. A changed identity, moved tag or mismatched package name aborts the refresh.
+- [Candidate discovery](discover.blood) is optional. `./bank discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
+- [Server](server.blood) serves an allowlist of website assets, the skill and the read-only API. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
+
+## Deployment status
+
+Local development only. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
+
+For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
 
 ## API
 
@@ -56,16 +65,20 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 
 ```sh
 blood test
-python3 scripts/index_test.py
-python3 scripts/discover_test.py
-blood check && blood lint && blood build -o /tmp/blood-bank-cli
-npm run build
-npm test
+blood check
+blood lint
+blood build -o bank
+./bank verify
+```
+
+For website checks only, start `./bank serve` first, then use Node 22+ in a second terminal.
+
+```sh
 npm ci --ignore-scripts
 npx playwright install chromium
 npm run test:browser
 ```
 
-Browser checks use a temporary loopback port and five viewport sizes. The [workflow](.github/workflows/catalog.yml) supports manual checks and an optional six-hour refresh when the repository variable `BANK_SCHEDULE_REFRESH` equals `true`. It uploads a one-day build artifact and does not deploy or change the repository.
+Set `BANK_URL` to override the browser target. The [workflow](.github/workflows/catalog.yml) runs manual checks and supports an optional six-hour refresh when `BANK_SCHEDULE_REFRESH` equals `true`. It verifies the result on the runner and discards it. It never publishes or updates a running service.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).
