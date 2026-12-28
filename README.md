@@ -13,7 +13,7 @@ blood build -o bank
 ./bank serve
 ```
 
-Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/skill) or [API discovery](http://127.0.0.1:4173/api/discovery). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
+Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [skill file](http://127.0.0.1:4173/SKILL.md) or [API discovery](http://127.0.0.1:4173/api/discovery). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 

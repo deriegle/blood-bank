@@ -32,7 +32,7 @@ function box(text) {
   return `<div class="snippet"><code>${esc(text).replace(esc(origin + '/SKILL.md'), '<b>$&</b>')}</code><button data-copy>${icon('copy', 16)}Copy</button></div>`
 }
 const prompt = () =>
-  `<section class="agent"><div class="rail"><h2>Use with your agent</h2><a href="#/skill">View skill ↗</a></div>${box(skill)}</section>`
+  `<section class="agent"><div class="rail"><h2>Use with your agent</h2><a href="/SKILL.md">View skill ↗</a></div>${box(skill)}</section>`
 const packageLink = (id, tag) =>
   '#/package/' + encodeURIComponent(id) + (tag ? '?version=' + encodeURIComponent(tag) : '')
 const ownerLink = (owner) => '#/search?' + new URLSearchParams({ author: owner })
@@ -277,12 +277,18 @@ async function render() {
   controller?.abort()
   controller = new AbortController()
   const { signal } = controller
+  const legacySkill = location.hash.split('?')[0] === '#/skill'
+  if (legacySkill) history.replaceState(null, '', '/')
   const [route, query] = (location.hash.slice(1) || '/').split('?')
   const params = new URLSearchParams(query)
   document.title = 'Blood Bank — Package discovery'
   window.scrollTo(0, 0)
   showLanding(route === '/')
-  if (route === '/') return import('./spin/app.js')
+  if (route === '/') {
+    await import('./spin/app.js')
+    if (legacySkill && !signal.aborted) landing.querySelector('#agent-title').scrollIntoView()
+    return
+  }
   main.innerHTML = '<p class="empty">Loading…</p>'
   main.focus({ preventScroll: true })
   try {
@@ -297,8 +303,6 @@ async function render() {
     }
     else if (route === '/search') await results(params, signal)
     else if (route.startsWith('/package/')) await detail(route.slice(9), params, signal)
-    else if (route === '/skill')
-      main.innerHTML = `<article class="detail"><h1>Agent skill</h1><p>Use a coding agent to search packages, check versions and review manifest permissions. Read the <a href="/SKILL.md">skill file ↗</a> before installing.</p><h2>Set up your agent</h2>${box(skill)}<h2>Try a question</h2>${box('Compare HTTP and gRPC for my Blood compiler version. Cite the manifests and explain required capabilities.')}</article>`
     else throw Error('Page not found.')
   } catch (error) {
     if (!signal.aborted)

@@ -28,8 +28,15 @@ nav,footer {gap:clamp(20px,3vw,44px);font-size:14px;height:82px}
   white-space:nowrap;
 }
 .brand:hover {color:inherit}
-.external {gap:3px;padding-left:30px;border-left:1px solid #cbccc9}
-.external svg,.agent a svg,.rail a svg {width:16px;height:16px}
+.external::after {
+  content: "";
+  width: 0.95em;
+  height: 0.95em;
+  background: currentColor;
+  mask: url("/external.svg") center / contain no-repeat;
+}
+.external {gap:6px;padding-left:30px;border-left:1px solid #cbccc9}
+.agent a svg,.rail a svg {width:16px;height:16px}
 .hero {
   display:grid;
   grid-template-columns:44% 54%;
@@ -184,7 +191,6 @@ footer small {margin-right:auto;font-size:inherit;color:var(--muted)}
   footer small {width:100%}
 }
 @media(max-width:525px){
-  .nav-skill {display:none}
   #featured {grid-template-columns:1fr}
 }
 @media(max-width:370px){
