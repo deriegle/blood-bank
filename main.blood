@@ -85,10 +85,20 @@ priv fn scan(repo: str) -> Snapshot needs { std.sys.Process } fails { std.sys.Io
     Snapshot { id: root.field("id")?.as_u64()?, repo: root.field("full_name")?.as_str()?, stars: root.field("stargazers_count")?.as_u64()?, manifests: move paths, tags: move tags, releases: move releases }
 }
 
-pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad, std.Malformed } {
     let args = std.os.args()
+    if args.len() == 2 && args[0] == "--parse" {
+        let input = std.sys.Fs.read_text(args[1])?
+        let files: Vec<str> = std.json.decode(input)?
+        let records: Vec<Manifest> = []
+        for file in files {
+            records.push(parse_manifest(file))
+        }
+        std.sys.Stdio.write_out(std.json.encode(records))?
+        return 0
+    }
     if args.len() != 1 || !valid(args[0]) {
-        std.sys.Stdio.eprintln("Usage: bank OWNER/REPO")
+        std.sys.Stdio.eprintln("Usage: bank OWNER/REPO | bank --parse MANIFESTS.json")
         return 2
     }
     let data = std.json.encode(scan(args[0])?)
@@ -108,4 +118,101 @@ test "find root and nested packages" {
     """)?
     assert paths.len() == 2
     assert paths[1] == "pkg/q/package.blood"
+}
+
+// Read only the literal metadata used by the official repository. Never run
+// a package or fetch its dependencies while collecting catalog entries.
+@derive(std.Json)
+priv struct Manifest {
+    name: str
+    dependencies: Vec<str>
+    capabilities: Vec<str>
+    capabilities_declared: bool
+    ffi: bool
+}
+
+priv fn tokens(source: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < source.len() {
+        let start = i
+        let c = source.byte(i)
+        i += 1
+        if c <= 32 || c == 44 || c == 58 || c == 46 { continue }
+        if c == 47 && i < source.len() && source.byte(i) == 47 {
+            while i < source.len() && source.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == 34 {
+            while i < source.len() && source.byte(i) != 34 {
+                if source.byte(i) == 92 && i + 1 < source.len() { i += 1 }
+                i += 1
+            }
+            if i < source.len() { i += 1 }
+        } else if c != 91 && c != 93 && c != 123 && c != 125 {
+            while i < source.len() {
+                let next = source.byte(i)
+                if next <= 32 || next == 44 || next == 58 || next == 46 || next == 91 || next == 93 || next == 123 || next == 125 || next == 34 || next == 47 { break }
+                i += 1
+            }
+        }
+        words.push(source[start..i].clone())
+    }
+    words
+}
+
+priv fn parse_manifest(source: str) -> Manifest {
+    let record = Manifest { name: "", dependencies: [], capabilities: [], capabilities_declared: false, ffi: false }
+    let depth: u64 = 0
+    let field = ""
+    let next_name = false
+    for word in tokens(source) {
+        if word == "{" || word == "[" {
+            depth += 1
+        } else if word == "}" || word == "]" {
+            if depth > 0 { depth -= 1 }
+            if depth == 1 { field = "" }
+        } else if next_name {
+            if word.len() > 2 && word.byte(0) == 34 && word.byte(word.len() - 1) == 34 {
+                let name = word[1..word.len() - 1].clone()
+                if depth == 1 { record.name = move name }
+                else { record.dependencies.push(move name) }
+            }
+            next_name = false
+        } else if depth == 1 {
+            field = word.clone()
+            next_name = word == "name"
+            if word == "caps" { record.capabilities_declared = true }
+            if word == "ffi" { record.ffi = true }
+        } else if depth == 2 && field == "caps" {
+            record.capabilities.push(word.clone())
+        } else if depth == 3 && field == "deps" && word == "name" {
+            next_name = true
+        }
+    }
+    record
+}
+
+test "only direct dependencies and explicit package capabilities" {
+    let item = parse_manifest("""
+    // Package { name: "ignore" }
+    Package {
+        name: "app"
+        caps: [.Net, .Fs]
+        test_caps: [.Random]
+        deps: [Dep { name: "tls.io", caps: [.Clock] } Dep { name: "csv" }]
+        test_deps: [Dep { name: "verify" }]
+        ffi: Ffi {}
+    }
+    """)
+    assert item.name == "app"
+    assert item.dependencies == ["tls.io", "csv"]
+    assert item.capabilities == ["Net", "Fs"]
+    assert item.capabilities_declared
+    assert item.ffi
+}
+
+test "omitted capabilities differ from explicit empty list" {
+    assert !parse_manifest("Package { name: \"x\" }").capabilities_declared
+    assert parse_manifest("Package { name: \"x\", caps: [] }").capabilities_declared
 }
