@@ -14,7 +14,11 @@ try {
   page.setDefaultTimeout(4000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('response', (r) => {
-    if (!r.ok() && r.status() !== 304 && !r.url().endsWith('/packages/missing.json'))
+    if (
+      !r.ok() &&
+      r.status() !== 304 &&
+      !new URL(r.url()).pathname.endsWith('/packages/missing.json')
+    )
       errors.push(r.url())
   })
   const settled = () => page.waitForSelector('#cards:not([aria-busy])', { state: 'attached' })
@@ -46,6 +50,17 @@ try {
   await page.waitForSelector('.card')
   assert.equal(await theme(), 'true')
   await checkCopy()
+  await page.selectOption('#source', 'false')
+  await settled()
+  assert.equal(await text('.card:first-child h3'), 'eventemitter')
+  await click('.card:first-child')
+  await page.waitForSelector('#version')
+  assert.match(
+    await text('.block code'),
+    /^blood pkg add github:R3DIANCE\/blood-eventemitter@[a-f0-9]{40} --path eventemitter --name eventemitter$/,
+  )
+  await click('header .logo')
+  await page.waitForSelector('.card')
   await page.keyboard.press('/')
   await page.keyboard.type('redis')
   await settled()
@@ -64,7 +79,9 @@ try {
         .textContent.includes(document.querySelector('#version').value),
   )
   const tag = await page.locator('#version').inputValue()
-  const response = await fetch(base + '/api/v1/packages/redis.json')
+  const href = await page.getByText('View JSON ↗').getAttribute('href')
+  assert.equal(href, '/api/v1/packages/redis.json?version=' + tag)
+  const response = await fetch(base + href)
   const record = (await response.json()).package.versions.find((v) => v.tag === tag)
   await checkCopy()
   assert.ok((await clipboard()).includes('Install redis ' + tag))

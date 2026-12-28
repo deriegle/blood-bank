@@ -325,6 +325,7 @@ label {
   scroll-margin-top: 28px;
 }
 .toolbar {
+  flex-wrap: wrap;
   margin-bottom: 21px;
   gap: 10px;
 }

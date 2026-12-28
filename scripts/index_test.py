@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-from index import collect, descriptions
+from index import collect, descriptions, community
 
 
 class CatalogTest(unittest.TestCase):
@@ -17,6 +17,14 @@ class CatalogTest(unittest.TestCase):
         self.assertTrue(docs["sql.pg"]["early"])
         self.assertEqual(docs["sql"]["category"], "Data")
         self.assertEqual(docs["sql"]["description"], "Pool and SQL support")
+
+    def test_community_rejects_changed_tag_before_fetch(self):
+        entry = dict(repo="vendor/example", repository_id=2, path="lib", name="example",
+                     tags={"v1.0.0": "a" * 40})
+        snapshot = dict(repo=entry["repo"], id=2, releases=[],
+                        tags=[dict(name="v1.0.0", sha="b" * 40)])
+        with self.assertRaisesRegex(ValueError, "moved"):
+            community(None, entry, snapshot, lambda *args: self.fail("unexpected fetch"))
 
     def test_history(self):
         with tempfile.TemporaryDirectory() as tmp:

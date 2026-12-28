@@ -92,8 +92,51 @@ def collect(bank, snapshot, mirror):
     return dict(generated_at=now, packages=[packages[k] for k in sorted(packages)])
 
 
+def fetch_manifest(repo, sha, path):
+    url = f"https://raw.githubusercontent.com/{repo}/{sha}/{path}/package.blood"
+    return subprocess.check_output(
+        ["curl", "-q", "-gfsS", "--max-time", "30", "--max-filesize", "262144", url]
+    ).decode()
+
+
+def community(bank, entry, snapshot, fetch=fetch_manifest):
+    """Only index explicitly reviewed paths and immutable revisions."""
+    repo, path, name = entry["repo"], entry["path"], entry["name"]
+    if snapshot["id"] != entry["repository_id"] or snapshot["repo"] != repo:
+        raise ValueError("Community repository identity changed")
+    if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", part)
+               for part in [*repo.split("/"), *path.split("/"), name]):
+        raise ValueError("Invalid community package path")
+    tags = {tag["name"]: tag["sha"] for tag in snapshot["tags"]}
+    releases = {r["tag"]: r["url"] for r in snapshot["releases"] if not r["prerelease"]}
+    versions = []
+    sources = []
+    for tag, sha in entry["tags"].items():
+        if not re.fullmatch("[0-9a-f]{40}", sha) or tags.get(tag) != sha:
+            raise ValueError(f"Missing or moved community tag {repo}@{tag}")
+        versions.append(dict(tag=tag, sha=sha, release_url=releases.get(tag, "")))
+        sources.append(fetch(repo, sha, path))
+    with tempfile.TemporaryDirectory() as tmp:
+        batch = Path(tmp) / "community.json"
+        batch.write_text(json.dumps(sources))
+        parsed = json.loads(subprocess.check_output([bank, "--parse", batch]))
+    if len(parsed) != len(versions) or any(record["name"] != name for record in parsed):
+        raise ValueError("Community manifest identity changed")
+    for version, record in zip(versions, parsed):
+        version.update({k: v for k, v in record.items() if k != "name"})
+    versions.sort(key=lambda v: tuple(map(int, v["tag"].removeprefix("v").split("."))), reverse=True)
+    return dict(id=name, name=name, repo=repo, path=path, stars=snapshot["stars"],
+                official=False, versions=versions, description=entry["description"],
+                category=entry["category"])
+
+
 if __name__ == "__main__":
     catalog = collect(sys.argv[1], json.loads(Path(sys.argv[2]).read_text()), sys.argv[3])
+    for entry in json.loads(Path("data/community.json").read_text()):
+        snapshot = json.loads(subprocess.check_output([sys.argv[1], entry["repo"]]))
+        if any(p["id"].lower() == entry["name"].lower() for p in catalog["packages"]):
+            raise ValueError("Duplicate catalog ID")
+        catalog["packages"].append(community(sys.argv[1], entry, snapshot))
     output = Path("data/catalog.json")
     output.parent.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=output.parent, mode="w", delete=False) as tmp:

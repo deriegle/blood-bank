@@ -66,3 +66,50 @@ test('every package has matching detail and version records', async () => {
     }
   }
 })
+
+test('source, stars and package metadata filters combine before pagination', async () => {
+  const { items, total } = await read('v1/search?first_party=false')
+  assert.equal(total, 1)
+  const [community] = items
+  assert.equal(community.name, 'eventemitter')
+  assert.equal(community.official, false)
+  const path = 'v1/search?repo=r3diance/blood-eventemitter&ffi=false&category=Events&min_stars='
+  assert.equal((await read(path + community.stars)).total, 1)
+  assert.equal((await read(path + (community.stars + 1))).total, 0)
+  const first = await read('v1/search?first_party=true&early=true&per_page=1&sort=stars')
+  assert.ok(first.total > 1)
+  assert.equal(first.items.length, 1)
+  assert.ok(first.items[0].official && first.items[0].early)
+  for (const query of [
+    'first_party=yes',
+    'min_stars=-1',
+    'min_stars=0.5',
+    'min_stars=1&min_stars=3',
+    'ffi=1',
+    'early=maybe',
+    'repo=bad',
+  ])
+    assert.equal(get('v1/search?' + query).status, 400)
+})
+
+test('selected versions keep only their own relations and preserve navigation', async () => {
+  const path = 'v1/packages/eventemitter.json'
+  const full = await read(path)
+  assert.equal(full.package.versions.length, 4)
+  for (const version of ['v0.2.1', '0.2.1', 'latest']) {
+    const one = await read(path + '?version=' + version)
+    const expected = version === 'latest' ? 'v0.3.0' : 'v0.2.1'
+    assert.deepEqual(
+      one.package.versions.map((v) => v.tag),
+      [expected],
+    )
+    assert.deepEqual(
+      one.relations.map((v) => v.tag),
+      [expected],
+    )
+    assert.deepEqual(one.available_tags, full.available_tags)
+  }
+  assert.equal(get(path + '?version=missing').status, 404)
+  assert.equal(get(path + '?version=').status, 400)
+  assert.equal(get(path + '?version=latest&version=v0.1.0').status, 400)
+})

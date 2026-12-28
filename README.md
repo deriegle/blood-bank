@@ -1,6 +1,6 @@
 # Blood Bank
 
-A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The first snapshot covers 116 official libraries and 797 package revisions across seven release tags.
+A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The catalog includes first-party libraries and the community [eventemitter](https://github.com/R3DIANCE/blood-eventemitter/tree/v0.3.0/eventemitter) package.
 
 ## Preview
 
@@ -16,10 +16,11 @@ The copy button creates a setup prompt using the current site origin. A loopback
 
 ## Refresh the data
 
-Use Blood 0.0.25, Python 3.9+, Git, curl and a supported native compiler. Run `npm run refresh` to scan public GitHub metadata, build a temporary partial Git mirror and regenerate the static site. An existing up-to-date mirror can be supplied via `BLOOD_BANK_MIRROR`. GitHub API access is still needed.
+Use Blood 0.0.25, Python 3.9+, Git, curl and a supported native compiler. Run `npm run refresh` to scan public GitHub metadata, build a temporary partial Git mirror and regenerate the catalog and website. An existing up-to-date mirror can be supplied via `BLOOD_BANK_MIRROR`. GitHub API access is still needed.
 
 - [Blood scanner](main.blood) reads GitHub repository metadata and parses literal fields of official manifests. Run `blood run -- OWNER/REPO` for a raw scan of a public repository. Truncated trees stop the scan.
 - [Catalog generator](scripts/index.py) joins stable tags, manifests and the newest package guide. It includes current libraries at their current paths across matching tags. A rename can omit older history. A listed version means its manifest was found. No third-party builds run.
+- [Community selections](data/community.json) lists reviewed repository IDs, package paths and pinned tags. Refresh verifies repository identity, tag SHAs and package names, then parses only those manifests. A moved tag aborts the refresh. Review new versions before adding them.
 - [Candidate search](scripts/discover.py) is optional. With a public-read GitHub credential in `GITHUB_TOKEN`, run `python3 scripts/discover.py --pages 1 > /tmp/blood-candidates.json`. Inspect completeness flags and review results before considering inclusion. This command does not add community packages to the catalog.
 - [Builder](scripts/build.mjs) validates the catalog and writes public assets to `dist/`. Serve with `npm start`. Restart after refreshing the snapshot. For Cloudflare, [the Worker entry point](scripts/worker.mjs) and [Wrangler configuration](wrangler.jsonc) pair the same API with those assets. Deploying the static directory alone will leave search unavailable.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
@@ -35,7 +36,11 @@ curl -fsS http://127.0.0.1:4173/api/v1/packages/redis.json
 curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 ```
 
-Search accepts `q`, `category`, `sort`, `page` and `per_page` (1–25). Snapshot IDs must match across requests. Review the pinned manifest before accepting grants. The install prompt on each package page follows the selected tag.
+Search combines `q`, `category`, `first_party=true|false`, `min_stars` (inclusive), `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
+
+Package details accept `?version=v0.0.25`, `?version=0.0.25`, or `?version=latest`. The response narrows `package.versions` and `relations` to one revision and retains `available_tags`. Omit the parameter to include all versions. Unknown versions return 404.
+
+Snapshot IDs must match across requests. Review the pinned manifest before accepting grants. The install prompt on each package page follows the selected tag.
 
 ## Verification
 

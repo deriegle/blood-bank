@@ -14,7 +14,7 @@ const featured = [
   'tui',
   'bsqlite',
 ]
-const sorts = ['featured', 'az', 'za', 'deps']
+const sorts = ['featured', 'az', 'za', 'deps', 'stars']
 const limits = { default: 12, maximum: 25 }
 const endpoints = {
   search: {
@@ -25,6 +25,11 @@ const endpoints = {
       page: 'Positive integer starting at 1',
       per_page: limits,
       category: 'Exact category',
+      first_party: 'true for official Blood packages, false for community packages',
+      min_stars: 'Inclusive minimum GitHub repository stars, nonnegative integer',
+      repo: 'Exact GitHub owner/repository, case insensitive',
+      early: 'true or false for the early designation in the package guide',
+      ffi: 'true or false for an FFI declaration in the latest indexed manifest',
       sort: sorts,
     },
     returns: ['items', 'total', 'page', 'per_page', 'total_pages', 'categories'],
@@ -32,7 +37,11 @@ const endpoints = {
   package: {
     path: '/api/v1/packages/{id}.json',
     description: 'Package metadata and revisions, newest first.',
-    returns: ['package', 'relations'],
+    parameters: {
+      version:
+        'Optional exact tag, numeric release with or without v, or latest. Filters versions and relations. Omit for all revisions.',
+    },
+    returns: ['package', 'relations', 'available_tags'],
   },
   versions: {
     path: '/api/v1/versions/{id}.json',
@@ -53,12 +62,24 @@ function search(packages, params) {
   const {
     q = '',
     category = '',
+    first_party,
+    early,
+    ffi,
+    min_stars = '0',
+    repo,
     sort = 'featured',
     page = '1',
     per_page = '12',
   } = Object.fromEntries(params)
   const valid = (n) => /^[1-9]\d*$/.test(n) && Number.isSafeInteger(Number(n) * limits.maximum)
   if (
+    new Set(params.keys()).size !== params.size ||
+    [first_party, early, ffi].some(
+      (value) => value !== undefined && !['true', 'false'].includes(value),
+    ) ||
+    !/^\d+$/.test(min_stars) ||
+    !Number.isSafeInteger(Number(min_stars)) ||
+    (repo !== undefined && !/^[a-z0-9_-]+\/[a-z0-9_.-]+$/i.test(repo)) ||
     !valid(page) ||
     !valid(per_page) ||
     Number(per_page) > limits.maximum ||
@@ -71,6 +92,11 @@ function search(packages, params) {
   const words = term.split(/\s+/)
   const matches = packages.filter((p) => {
     if (category && p.category !== category) return false
+    if (first_party !== undefined && p.official !== (first_party === 'true')) return false
+    if (early !== undefined && p.early !== (early === 'true')) return false
+    if (ffi !== undefined && p.versions[0].ffi !== (ffi === 'true')) return false
+    if (repo && p.repo.toLowerCase() !== repo.toLowerCase()) return false
+    if (p.stars < Number(min_stars)) return false
     const haystack = [p.name, p.description, p.category, p.repo].join(' ').toLowerCase()
     return words.every((w) => haystack.includes(w))
   })
@@ -84,14 +110,16 @@ function search(packages, params) {
     (a, b) =>
       (sort === 'featured'
         ? score(a) - score(b)
-        : sort === 'deps'
-          ? b.versions[0].dependencies.length - a.versions[0].dependencies.length
-          : 0) || (sort === 'za' ? -1 : 1) * a.name.localeCompare(b.name),
+        : sort === 'stars'
+          ? b.stars - a.stars
+          : sort === 'deps'
+            ? b.versions[0].dependencies.length - a.versions[0].dependencies.length
+            : 0) || (sort === 'za' ? -1 : 1) * a.name.localeCompare(b.name),
   )
   const start = (Number(page) - 1) * Number(per_page)
   const items = matches
     .slice(start, start + Number(per_page))
-    .map(({ id, name, repo, path, description, category, official, versions }) => ({
+    .map(({ id, name, repo, path, description, category, official, stars, early, versions }) => ({
       id,
       name,
       repo,
@@ -99,6 +127,9 @@ function search(packages, params) {
       description,
       category,
       official,
+      stars,
+      early,
+      ffi: versions[0].ffi,
       latest: versions[0].tag,
     }))
   return {
@@ -171,9 +202,23 @@ export function createApi(catalog) {
     const p = match && byId.get(match[2])
     if (!p) return reply({ error: 'Unknown endpoint or package' }, 404)
     if (match[1] === 'versions') return reply({ id: p.id, versions: p.versions })
+    const params = url.searchParams
+    let versions = p.versions
+    if (params.size) {
+      const version = params.get('version')
+      if (params.size !== 1 || !version?.trim())
+        return reply({ error: 'Expected a single nonempty version parameter.' }, 400)
+      let selected = version === 'latest' ? versions[0] : versions.find((v) => v.tag === version)
+      if (!selected && /^v?\d+\.\d+\.\d+$/.test(version)) {
+        selected = versions.find((v) => v.tag.replace(/^v/, '') === version.replace(/^v/, ''))
+      }
+      if (!selected) return reply({ error: 'Version not found for this package.' }, 404)
+      versions = [selected]
+    }
     return reply({
-      package: p,
-      relations: p.versions.map((v) => related.get(key(p.repo, v.tag, p.name))),
+      package: { ...p, versions },
+      available_tags: p.versions.map((v) => v.tag),
+      relations: versions.map((v) => related.get(key(p.repo, v.tag, p.name))),
     })
   }
 }

@@ -64,6 +64,7 @@ let categories = [],
   debounce,
   query = '',
   category = '',
+  source = '',
   sort = 'featured',
   page = 1,
   timer
@@ -86,12 +87,21 @@ function browser(home) {
     `<section id="browse"><div class="toolbar">
  <h2 id="heading"></h2>
  <label>${icon('filter', 16)}<select id="category" aria-label="Category">${options([['', 'All categories'], ...categories.map((c) => [c, c])], category)}</select></label>
+ <label><select id="source" aria-label="Package source">${options(
+   [
+     ['', 'All sources'],
+     ['true', 'First-party'],
+     ['false', 'Community'],
+   ],
+   source,
+ )}</select></label>
  <label><select id="sort" aria-label="Sort packages">${options(
    [
      ['featured', 'Featured'],
      ['az', 'Name A–Z'],
      ['za', 'Name Z–A'],
      ['deps', 'Most dependencies'],
+     ['stars', 'Most repository stars'],
    ],
    sort,
  )}</select></label></div>
@@ -120,6 +130,11 @@ function browser(home) {
     page = 1
     results()
   }
+  document.querySelector('#source').onchange = (e) => {
+    source = e.target.value
+    page = 1
+    results()
+  }
   document.querySelector('#sort').onchange = (e) => {
     sort = e.target.value
     page = 1
@@ -134,6 +149,7 @@ function results(delay = 0) {
   const cards = document.querySelector('#cards')
   cards.setAttribute('aria-busy', 'true')
   const params = new URLSearchParams({ q: query, category, sort, page })
+  if (source) params.set('first_party', source)
   async function load() {
     try {
       const response = await fetch('/api/v1/search?' + params, { signal: controller.signal })
@@ -169,7 +185,7 @@ function showResults({ items, total, total_pages }) {
       .map(
         (p) =>
           `<a class="card" href="${route(p)}"><div>${mark(p)}<h3>${esc(p.name)}</h3><code>${esc(p.latest)}</code></div>
- <p>${esc(p.description || p.path)}</p><div class="meta">${esc(p.category || 'Other')}<span>→</span></div></a>`,
+ <p>${esc(p.description || p.path)}</p><div class="meta">${esc(p.category || 'Other')}${p.official ? '' : ' · Community'}<span>→</span></div></a>`,
       )
       .join('') ||
     '<div class="empty"><h3>No packages found</h3><p>Try another keyword or broaden the category.</p><button class="btn" data-query="">Clear filters</button></div>'
@@ -178,8 +194,8 @@ function showResults({ items, total, total_pages }) {
       ? ''
       : `<button class="btn" data-page="-1" ${page === 1 ? 'disabled' : ''}>← Previous</button>Page ${page} of ${total_pages}<button class="btn" data-page="1" ${page >= total_pages ? 'disabled' : ''}>Next →</button>`
 }
-function detail({ package: p, relations }, tag) {
-  const v = tag ? p.versions.find((v) => v.tag === tag) : p.versions[0]
+function detail({ package: p, relations, available_tags }) {
+  const v = p.versions[0]
   if (!v) return missing()
   const base = 'https://github.com/' + p.repo
   const folder = p.path ? '/' + p.path : ''
@@ -187,8 +203,14 @@ function detail({ package: p, relations }, tag) {
   const { direct, usedBy } = relations.find((r) => r.tag === v.tag)
   const command = p.official
     ? 'blood pkg add ' + p.name
-    : 'blood pkg add github:' + p.repo + '@' + v.sha + (p.path ? ' --path ' + p.path : '')
-  const install = `Install ${p.name} ${v.tag} from ${p.repo} in this Blood project using ${command}. ${p.official ? 'Check that the project uses Blood ' + v.tag.replace(/^v/, '') + ' first. Ask before changing the toolchain. ' : ''}Review ${evidence} and ask before granting permissions. Verify the project after installation.`
+    : 'blood pkg add github:' +
+      p.repo +
+      '@' +
+      v.sha +
+      (p.path ? ' --path ' + p.path : '') +
+      ' --name ' +
+      p.name
+  const install = `Install ${p.name} ${v.tag} from ${p.repo} in this Blood project using “${command}”. ${p.official ? 'Check that the project uses Blood ' + v.tag.replace(/^v/, '') + ' first. Ask before changing the toolchain. ' : ''}Review ${evidence} and ask before granting permissions. Verify the project after installation.`
   const deps = v.dependencies
     .map((d) => {
       const target = direct.find((x) => x.name === d)
@@ -200,7 +222,7 @@ function detail({ package: p, relations }, tag) {
   document.title = p.name + ' · Blood Bank'
   main.innerHTML = `<article><a class="back" href="#/packages">← Packages</a>
  <div class="title">${mark(p)}<h1>${esc(p.name)}</h1><label><select aria-label="Version" id="version">${options(
-   p.versions.map((x) => [x.tag, x.tag]),
+   available_tags.map((tag) => [tag, tag]),
    v.tag,
  )}</select></label></div>
  <p class="lead">${esc(p.description)}</p>
@@ -216,10 +238,10 @@ function detail({ package: p, relations }, tag) {
  <h2>Declared capabilities</h2><p>${v.capabilities_declared === false ? 'Unspecified. The manifest does not restrict host access.' : esc(v.capabilities.join(', ') || 'No explicit capabilities listed.')}</p>
  <p>${v.ffi ? 'This manifest declares a foreign function interface (FFI). ' : ''}Check the <a href="${evidence}">manifest ↗</a> for transitive grants and native access.</p>
  </section><aside class="panel">
- <h3>Package source</h3><a href="${base}/tree/${v.sha}${folder}">${esc(p.repo)} ↗</a><p>${esc(p.path || 'Repository root')}</p>
- <dl><dt>Repository stars</dt><dd>☆ ${p.stars.toLocaleString('en-US')}</dd><dt>Commit</dt><dd><a href="${base}/commit/${v.sha}">${v.sha.slice(0, 8)} ↗</a></dd><dt>Versions</dt><dd>${p.versions.length}</dd></dl>
+ <h3>${p.official ? 'First-party' : 'Community'} package</h3><a href="${base}/tree/${v.sha}${folder}">${esc(p.repo)} ↗</a><p>${esc(p.path || 'Repository root')}</p>
+ <dl><dt>Repository stars</dt><dd>☆ ${p.stars.toLocaleString('en-US')}</dd><dt>Commit</dt><dd><a href="${base}/commit/${v.sha}">${v.sha.slice(0, 8)} ↗</a></dd><dt>Versions</dt><dd>${available_tags.length}</dd></dl>
  ${v.release_url ? `<a href="${base}/releases/tag/${encodeURIComponent(v.tag)}">Release notes ↗</a><br>` : ''}
- <a href="${evidence}">package.blood ↗</a><br><a href="/api/v1/packages/${p.id}.json">View JSON ↗</a>
+ <a href="${evidence}">package.blood ↗</a><br><a href="/api/v1/packages/${p.id}.json?version=${encodeURIComponent(v.tag)}">View JSON ↗</a>
  </aside></div></article>`
   document.querySelector('#version').onchange = (e) => {
     location.hash = route(p) + '/' + encodeURIComponent(e.target.value)
@@ -237,8 +259,11 @@ function agents() {
 function api(data) {
   const paths = [
     ['/api/discovery', 'Discover the API'],
-    [data.endpoints.search.path + '?q=http&page=1&per_page=12', 'Search packages'],
-    [data.endpoints.package.path.replace('{id}', 'redis'), 'Package details'],
+    [
+      data.endpoints.search.path + '?q=http&first_party=true&min_stars=100&page=1',
+      'Search packages',
+    ],
+    [data.endpoints.package.path.replace('{id}', 'redis') + '?version=v0.0.25', 'Package details'],
     [data.endpoints.versions.path.replace('{id}', 'redis'), 'Version history'],
   ]
   main.innerHTML = `<article class="docs"><h1>Package API</h1>
@@ -250,7 +275,7 @@ function api(data) {
         path,
         title,
       ]) => `<h2>${title}</h2><a href="${esc(path)}">GET ${esc(path)} ↗</a>${block('curl -fsS "' + origin + path + '"')}
-  ${title === 'Search packages' ? '<p>Use <code>q</code> for keywords and <code>category</code> for an exact category. Sort by <code>featured</code>, <code>az</code>, <code>za</code> or <code>deps</code>. Pages start at 1, with 12 results by default and a maximum of 25. Follow <code>total_pages</code> for more results.</p>' : ''}`,
+  ${title === 'Search packages' ? '<p>Use <code>q</code> for keywords and <code>category</code> for an exact category. Filter by <code>repo</code> (owner/repository) or <code>min_stars</code> (inclusive repository stars). Set <code>first_party</code>, <code>early</code> or <code>ffi</code> to true or false. FFI uses the latest indexed manifest. Sort by <code>featured</code>, <code>az</code>, <code>za</code>, <code>stars</code> or <code>deps</code>.</p><p> Pages start at 1, with 12 results by default and a maximum of 25. Follow <code>total_pages</code> for more results.</p>' : title === 'Package details' ? '<p>Set <code>version</code> to an exact tag, a release number like 0.0.25, or <code>latest</code>. Omit it for all revisions. An unknown version returns 404.</p>' : ''}`,
     )
     .join('')}
   <p>Use the package ID from a search result. Compare <code>snapshot_id</code> across requests to check freshness. Explore the API with the <a href="#/agents">Blood Bank skill</a>.</p></article>`
@@ -299,8 +324,8 @@ function render() {
   } else if (path === 'api') loadPage('/api/discovery', api)
   else if (path === 'package' && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(id || '')) {
     try {
-      const revision = tag && decodeURIComponent(tag)
-      loadPage('/api/v1/packages/' + id + '.json', (data) => detail(data, revision))
+      const revision = tag ? decodeURIComponent(tag) : 'latest'
+      loadPage('/api/v1/packages/' + id + '.json?version=' + encodeURIComponent(revision), detail)
     } catch {
       missing()
     }
@@ -309,7 +334,7 @@ function render() {
 }
 document.addEventListener('click', async (e) => {
   if (e.target.closest('.logo')) {
-    query = category = ''
+    query = category = source = ''
     page = 1
     sort = 'featured'
     if (location.hash === '#/') render()
@@ -335,6 +360,7 @@ document.addEventListener('click', async (e) => {
   if (q !== undefined) {
     document.querySelector('#search').value = query = q
     document.querySelector('#category').value = category = ''
+    document.querySelector('#source').value = source = ''
     page = 1
     results()
     document.querySelector('#search').focus()

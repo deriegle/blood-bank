@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build a fresh official catalog without checking out or evaluating packages.
+# Build a fresh catalog of official and reviewed community packages without checking out or evaluating packages.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
