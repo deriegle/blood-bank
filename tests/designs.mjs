@@ -64,7 +64,7 @@ export async function designChecks(page, base) {
   await checkFrame('/spin/')
   await page.click('#phone')
   assert.equal(await page.locator('iframe').evaluate((el) => el.clientWidth), 390)
-  for (const variant of ['flow', 'signal', 'spin-v2', 'flow-v2']) {
+  for (const variant of ['flow', 'signal', 'spin-v2', 'spin-v3', 'flow-v2']) {
     await page.click('button[value="' + variant + '"]')
     await checkFrame(variant === 'signal' ? '/' : '/' + variant + '/')
     await page.reload()
@@ -77,14 +77,17 @@ export async function designChecks(page, base) {
 
 async function v2Checks(page, root) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  for (const variant of ['spin-v2','flow-v2']) {
+  for (const variant of ['spin-v2','spin-v3','flow-v2']) {
     await page.goto(new URL(variant+'/',root).href)
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewportSize({width,height:860})
       await page.evaluate(() => document.fonts.ready)
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width)
     }
-    if (variant === 'spin-v2') {
+    if (variant === 'spin-v3') {
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'dark')
+    }
+    if (variant.startsWith('spin-')) {
       await page.locator('#result[href*="package/"]').waitFor()
       // Force the last slot, even on a partially filled final page.
       await page.evaluate(() => { Math.random = () => 0.99999999 })

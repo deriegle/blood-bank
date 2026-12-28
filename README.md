@@ -19,10 +19,11 @@ The copy button creates a setup prompt using the current site origin. A loopback
 
 ### Landing page experiments
 
-Open [design review](http://127.0.0.1:4173/designs/) to switch between both versions of Spin and Flow and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
+Open [design review](http://127.0.0.1:4173/designs/) to switch between all versions of Spin and Flow and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
 
 - [Spin](http://127.0.0.1:4173/spin/) lets you drag a centrifuge or spin it for a package. Focus the rotor and use the arrow keys to step through vials.
 - [Spin V2](http://127.0.0.1:4173/spin-v2/) draws from all packages by default. Clear Include third-party to draw only from official packages. The nine stations visualize the draw. Every package in the selected pool has equal odds, including those on the last page.
+- [Spin V3](http://127.0.0.1:4173/spin-v3/) pairs the same full-catalog draw and official filter with a dark theme.
 - [Flow](http://127.0.0.1:4173/flow/) uses a beating heart to reveal packages. Tap the heart and follow the package link. The monitor includes a pause control.
 - [Flow V2](http://127.0.0.1:4173/flow-v2/) rewards five taps with a random package. Match the 68 BPM pulse to score up to 500 points. The best score stays in this browser. Pause motion to play without scoring.
 
