@@ -7,6 +7,8 @@ priv fn mime(path: str) -> str {
     if path.ends_with(".css") { return "text/css; charset=utf-8" }
     if path.ends_with(".js") { return "text/javascript; charset=utf-8" }
     if path.ends_with(".svg") { return "image/svg+xml" }
+    if path.ends_with(".webm") { return "video/webm" }
+    if path.ends_with(".jpg") { return "image/jpeg" }
     if path.ends_with(".png") { return "image/png" }
     if path.ends_with(".woff2") { return "font/woff2" }
     if path.ends_with(".txt") { return "text/plain; charset=utf-8" }

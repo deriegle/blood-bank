@@ -6,13 +6,17 @@ const $ = id => document.getElementById(id)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const machine = $('machine')
 const grab = machine.closest('.instrument').dataset.model === 'claw'
+const video = machine.querySelector('video')
 const canvas = machine.querySelector('canvas')
 const model = grab ? 'claw' : 'conveyor'
 const classic = new URLSearchParams(location.search).get('v') === '1'
-const gl = !classic && canvas.getContext('webgl2',{powerPreference:'low-power'})
+const gl = !classic && canvas?.getContext('webgl2',{powerPreference:'low-power'})
 machine.classList.toggle('classic',classic)
-const module = gl ? await import('./equipment.js') : await import('./scene.js')
-const scene = module[model](canvas,gl)
+let scene
+if (!video) {
+  const module = gl ? await import('./equipment.js') : await import('./scene.js')
+  scene = module[model](canvas,gl)
+}
 const button = $('spin')
 const title = button.querySelector('span')
 const label = title.textContent
@@ -21,6 +25,7 @@ const third = $('third')
 const sample = $('sample')
 const result = $('result')
 let first, animation
+let returning = false
 
 function lock(value) {
   button.disabled = machine.disabled = third.disabled = value
@@ -65,7 +70,18 @@ async function reset() {
 function finish() {
   if (!animation) return
   cancelAnimationFrame(animation.id)
-  scene.frame(1)
+  if (video) {
+    clearTimeout(animation.timeout)
+    video.onplaying = video.onended = video.onerror = null
+    if (grab && video.ended) {
+      returning = !returning
+      machine.querySelector('img').src = returning ? './lifted.jpg' : './still.jpg'
+    }
+    video.hidden = true
+    video.pause()
+    video.removeAttribute('src')
+    video.load()
+  } else scene.frame(1)
   publish(animation.item)
   animation = null
   machine.classList.remove('running')
@@ -88,7 +104,7 @@ async function run() {
   try {
     if (!first) await load()
     const {items,slot} = await draw(third.checked,first)
-    scene.start(slot)
+    scene?.start(slot)
     animation = { item:items[slot], start:performance.now() }
   } catch { return fail() }
   if (document.hidden || reduced.matches) return finish()
@@ -96,7 +112,16 @@ async function run() {
   machine.setAttribute('aria-label',title.textContent)
   machine.classList.add('running')
   button.disabled = machine.disabled = false
-  tick(performance.now())
+  if (!video) return tick(performance.now())
+  // The draw is already settled. Playback can be skipped or fail without
+  // changing the selection or leaving the picker locked.
+  const current = animation
+  const complete = () => { if (animation === current) finish() }
+  current.timeout = setTimeout(complete, 10000)
+  video.onplaying = () => { video.hidden = false }
+  video.onended = video.onerror = complete
+  video.src = returning ? './return.webm' : './draw.webm'
+  video.play().catch(complete)
 }
 button.onclick = machine.onclick = run
 third.onchange = reset

@@ -26,12 +26,13 @@ Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin,
 - [Spin V3](http://127.0.0.1:4173/spin-v3/) pairs the same full-catalog draw and official filter with a dark theme.
 - [Conveyor](http://127.0.0.1:4173/conveyor/) moves glass vials along a curved belt and stops one at the red sensor.
 - [Claw](http://127.0.0.1:4173/claw/) returns a vial to its slot, moves to another slot and lifts the selected vial. Both machines use the same random draw as Spin V3. Tap again to skip the animation and reveal the same result.
+- [Conveyor V2](http://127.0.0.1:4173/conveyor-v2/) and [Claw V2](http://127.0.0.1:4173/claw-v2/) play silent Blender Cycles renders. The draw runs independently of playback. Reduced motion uses just the still. See [the editable scenes and rendering instructions](tools/cycles/README.md).
 - [Flow](http://127.0.0.1:4173/flow/) uses a beating heart to reveal packages. Tap the heart and follow the package link. The monitor includes a pause control.
 - [Flow V2](http://127.0.0.1:4173/flow-v2/) rewards five taps with a random package. Match the 68 BPM pulse to score up to 500 points. The best score stays in this browser. Pause motion to play without scoring.
 
-Both V2 designs use paginated search to fetch the selected group of eight. Package pages use a still of the Flow heart to link to GitHub, where the visitor can star the repository.
+The random pickers use paginated search to fetch the selected group of eight. Package pages use a still of the Flow heart to link to GitHub, where the visitor can star the repository.
 
-The machines use 3D models with depth of field and real-time lighting. The [original conveyor](http://127.0.0.1:4173/conveyor/?v=1) and [original claw](http://127.0.0.1:4173/claw/?v=1) also supply the Canvas 2D fallback. All four designs load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
+The live versions of Conveyor and Claw use 3D models with depth of field and real-time lighting. The [original conveyor](http://127.0.0.1:4173/conveyor/?v=1) and [original claw](http://127.0.0.1:4173/claw/?v=1) also supply the Canvas 2D fallback. The live designs load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
 
 ## Repository census
 
