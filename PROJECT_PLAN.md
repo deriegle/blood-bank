@@ -6,11 +6,11 @@ Help a developer or coding agent answer “Which Blood package does this, which 
 
 ## Launch decision
 
-Run a scheduled Blood program that generates static HTML and a versioned JSON API. Browser search, the [reader skill](skills/blood-bank/SKILL.md) and a future local MCP server all read the same snapshot. A thousand lookups should generate **zero additional GitHub calls**. Keep the last successful snapshot online when a scan fails.
+Run a scheduled Blood program that generates static HTML and a versioned JSON API. Browser search and the [reader skill](skills/blood-bank/SKILL.md) read the same snapshot. A thousand lookups should generate **zero additional GitHub calls**. Keep the last successful snapshot online when a scan fails.
 
 ### First local release
 
-The [README](README.md) covers running, refreshing and testing this version. The first live upstream refresh found 116 official libraries and 797 package revisions across seven stable tags. Blood scans GitHub and reads manifest declarations. Python joins the Git history and guide. Static browser pages, the JSON API, reader skill and local Node MCP adapter use one snapshot. Community discovery produces review candidates only. The persistent crawl queue, hosted deployment and ongoing refresh are still planned.
+The [README](README.md) covers running, refreshing and testing this version. The first live upstream refresh found 116 official libraries and 797 package revisions across seven stable tags. Blood scans GitHub and reads manifest declarations. Python joins the Git history and guide. Static browser pages, the JSON API and the reader skill use one snapshot. Community discovery produces review candidates only. The persistent crawl queue, hosted deployment and ongoing refresh are still planned.
 
 ## Budget and funding
 
@@ -21,14 +21,14 @@ The [README](README.md) covers running, refreshing and testing this version. The
 | Indexing and generation | Four runs daily on standard Linux runners in a public GitHub repo | $0 |
 | Website and JSON API | Cloudflare Workers Free, static assets only, no Worker code | $0 |
 | Search and storage | Browser filtering, compact files, local SQLite during builds | $0 |
-| Agent access | Skill and local MCP adapter use the same public files | $0 |
+| Agent access | The reader skill uses the same public files | $0 |
 | Domain reserve | Annual renewal price divided by 12 | TBD |
 
 [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) covers standard public runners. Private repositories, larger runners, artifacts and excess cache storage change the calculation. If the project stays private, start with local builds and manual uploads until the account allowance is checked. At 124 runs per 31-day month and five minutes each, budget 620 runner minutes. Measure actual time before increasing frequency.
 
 [Cloudflare pricing](https://developers.cloudflare.com/workers/platform/pricing/) makes static requests free. [Free limits](https://developers.cloudflare.com/workers/platform/limits/) include 20,000 files per deployment and 25 MiB per asset. At three files per package and 500 shared assets, 5,000 packages use 15,500 files. Bundle versions per package and shard the catalog before reaching 16,000 files or 20 MiB per asset. Aim for a much smaller search download, under 1 MiB compressed. Do not mirror archives or binaries.
 
-**Cost controls.** Keep paid upgrades off. Set the Actions spending budget to zero with usage stopping enabled where available. Bound runs to 15 minutes, serialize deployments, skip unchanged output, and avoid persistent CI artifacts. Log run time, API quota, failures, file count, bytes and oldest record. At 80% of any measured allowance, slow the crawl or split the export and review costs. Avoid provisioning a database service, Redis, a hosted MCP server or model inference at launch. If a dynamic service becomes necessary, compare actual usage first. Workers Paid starts at $5/month plus potential usage charges. It is not a hard $5 cap.
+**Cost controls.** Keep paid upgrades off. Set the Actions spending budget to zero with usage stopping enabled where available. Bound runs to 15 minutes, serialize deployments, skip unchanged output, and avoid persistent CI artifacts. Log run time, API quota, failures, file count, bytes and oldest record. At 80% of any measured allowance, slow the crawl or split the export and review costs. Avoid provisioning a database service, Redis or model inference at launch. If a dynamic service becomes necessary, compare actual usage first. Workers Paid starts at $5/month plus potential usage charges. It is not a hard $5 cap.
 
 **Who pays?** Start with a transparent annual goal covering renewal plus a small reserve. If eligible, enable [GitHub Sponsors](https://docs.github.com/en/sponsors/getting-started-with-github-sponsors/about-github-sponsors) and publish a simple income and expense ledger. Five personal sponsors at $2/month would generate $120/year before taxes. If a future service costs $5/month, that leaves $60/year for renewal and reserves before overages. Require recurring support or explicit owner funding before taking on recurring costs. Keep search, public metadata and agent access free. Label sponsor acknowledgments separately and never sell rankings, trust badges or default recommendations. Consider private team indexes only if maintenance is funded.
 
@@ -58,16 +58,7 @@ Assign opaque stable IDs keyed by repository ID and package directory. Treat ren
 
 **Reader skill.** The project-local skill reads v1 and the checked-in catalog. Test it in Claude Code and Codex before wider distribution. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
 
-**Local MCP.** The first adapter uses Node. Consider a future port to a read-only Blood [stdio server](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded local cache. No server-side model calls, GitHub tokens or arbitrary URL fetching. Support initialization and tool discovery, structured results, input validation and explicit stale, ambiguous and unavailable responses.
-
-| Tool | Result |
-| --- | --- |
-| `search_packages(query, limit)` | Ranked matches with owner, path and ID, capped at 20 |
-| `get_package(id)` | Provenance, metadata and freshness |
-| `list_versions(id)` | Tags, resolved revisions and prerelease flags |
-| `get_version(id, ref)` | Manifest evidence, capabilities, dependencies and verified install guidance |
-
-Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale cache, a malicious README and an outage. The website, skill and MCP must agree on the same revision. Never equate a declared toolchain with tested compatibility or a listed package with a security endorsement.
+Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale cache, a malicious README and an outage. The website and skill must agree on the same revision. Never equate a declared toolchain with tested compatibility or a listed package with a security endorsement.
 
 ## Delivery order
 
@@ -77,7 +68,7 @@ Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale 
 | 2. Manifest parser and history | A fixture monorepo shows two libraries and one example. An older tag lacks one library. |
 | 3. Repeatable discovery | A second crawl reuses unchanged blobs. Interrupted jobs resume without duplicating records. |
 | 4. Static site and JSON | Search finds a package by name, shows a source-linked version and install command, and survives a failed refresh. |
-| 5. Agent access | Reader skill and MCP pass the same fixture queries, including ambiguous results. |
+| 5. Agent access | Reader skill and website pass the same fixture queries, including ambiguous results. |
 | 6. Launch review | Verify renewal cost, free-tier settings, recovery from a lost checkpoint, and actual costs over seven days. |
 
 Later options include reverse dependencies, popularity history, optional GitHub App webhooks and isolated compatibility builds. Revisit hosting only when measured latency, freshness or usage warrants it.

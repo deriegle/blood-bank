@@ -56,7 +56,6 @@ const agentBar = () => `
    <a href="#/agents">View skill ↗</a>
   </div>
   <div class="setup-box">${promptBox(prompt)}</div>
-  <p class="setup-tip">Paste into Claude Code or Codex.</p>
  </aside>`
 
 const featured = [
@@ -64,7 +63,7 @@ const featured = [
   'redis',
   'ui',
   'csv',
-  'mcp',
+  'grpc',
   'image',
   'pg',
   'regex',
@@ -241,9 +240,7 @@ function agents() {
  ${block(prompt)}
  <details><summary>Preview SKILL.md</summary><pre id="skill-preview">Loading…</pre></details>
  <h2>Try a question</h2>${block('Compare Redis and PostgreSQL support in Blood. Show each package’s dependencies and link to the versioned manifests.')}
- <h2>Connect an MCP client</h2><p>Download and review the <a href="/mcp/server.mjs" download>read-only MCP server</a>. With Node.js 22 or later installed, replace the path in this client configuration with the absolute path to your copy.</p>
- ${block(JSON.stringify({ mcpServers: { 'blood-bank': { command: 'node', args: ['/absolute/path/to/server.mjs', '--url', origin + '/api/v1/index.json'] } } }, null, 2))}
- <p>Use <code>search_packages</code>, <code>get_package</code>, <code>list_versions</code> and <code>get_version</code>. For offline access, save the <a href="/api/v1/index.json">catalog</a> and replace <code>--url</code> and its URL with <code>--file</code> and the local file path.</p></article>`
+</article>`
 }
 function api() {
   const example = (packages.find((p) => p.name === 'redis') || packages[0]).id
@@ -260,7 +257,7 @@ function api() {
        `<h2>${title}</h2><a href="/api/v1/${path}.json">GET /api/v1/${path}.json ↗</a>${block('curl -fsSL ' + origin + '/api/v1/' + path + '.json')}`,
    )
    .join('')}
- <p>Use IDs from the index. Compare <code>snapshot_id</code> across files and refresh if they differ. Filter results locally. See <a href="#/agents">agent setup</a> for MCP access.</p></article>`
+ <p>Use IDs from the index. Compare <code>snapshot_id</code> across files and refresh if they differ. Filter results locally. Explore the catalog with the <a href="#/agents">Blood Bank skill</a>.</p></article>`
 }
 function missing() {
   main.innerHTML =

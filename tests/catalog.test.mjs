@@ -11,7 +11,7 @@ test('every real package, version and manifest survives the static export', asyn
   const root = fileURLToPath(new URL('../', import.meta.url))
   const temp = await mkdtemp(join(tmpdir(), 'bb-export-'))
   t.after(() => rm(temp, { recursive: true, force: true }))
-  for (const folder of ['web', 'skills', 'mcp', 'data'])
+  for (const folder of ['web', 'skills', 'data'])
     await cp(join(root, folder), join(temp, folder), { recursive: true })
   const { snapshot_id } = await build(temp)
   const read = async (path) =>

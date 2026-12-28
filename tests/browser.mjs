@@ -83,7 +83,7 @@ try {
   )
   assert.equal(await page.locator('a[href="/SKILL.md"]').count(), 1)
   assert.match(await (await fetch(base + '/SKILL.md')).text(), /name: blood-bank/)
-  assert.equal((await fetch(base + '/mcp/server.mjs')).status, 200)
+  assert.equal(await text('#skill-preview'), await (await fetch(base + '/SKILL.md')).text())
   await click('nav a[href="#/api"]')
   await page.waitForSelector('a[href="/api/v1/index.json"]')
   for (const width of [320, 390, 768, 1024, 1440]) {

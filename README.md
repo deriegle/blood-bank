@@ -1,6 +1,6 @@
 # Blood Bank
 
-A static package index for the Blood programming language. The website, skill and MCP server read the same [checked-in catalog](data/catalog.json). The first snapshot covers 116 official libraries and 797 package revisions across seven release tags.
+A static package index for the Blood programming language. The website and skill read the same [checked-in catalog](data/catalog.json). The first snapshot covers 116 official libraries and 797 package revisions across seven release tags.
 
 ## Preview
 
@@ -12,7 +12,7 @@ npm run dev
 
 Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/agents) or [API documentation](http://127.0.0.1:4173/#/api). Set `PORT` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
 
-The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. See [agent instructions](mcp/README.md) for local MCP and skill setup. The site itself never installs anything.
+The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
 ## Refresh the data
 

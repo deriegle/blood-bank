@@ -47,11 +47,10 @@ async function generate(root, output, catalog) {
 
   await cp(join(root, 'web'), output, { recursive: true });
   if (!(await stat(join(output, 'index.html'))).isFile()) throw new Error('Missing site entry');
-  for (const file of ['skills/blood-bank/SKILL.md', 'mcp/server.mjs']) {
-    await mkdir(dirname(join(output, file)), { recursive: true });
-    await copyFile(join(root, file), join(output, file));
-  }
-  await copyFile(join(output, 'skills/blood-bank/SKILL.md'), join(output, 'SKILL.md'));
+  const skill = 'skills/blood-bank/SKILL.md';
+  await mkdir(dirname(join(output, skill)), { recursive: true });
+  await copyFile(join(root, skill), join(output, skill));
+  await copyFile(join(root, skill), join(output, 'SKILL.md'));
   // Cloudflare static hosting reads this file when deploying the directory.
   await writeFile(join(output, '_headers'), '/api/v1/*\n  Access-Control-Allow-Origin: *\n');
   await mkdir(join(api, 'packages'), { recursive: true });

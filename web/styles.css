@@ -23,7 +23,6 @@
   --snippet: #fffdfa;
   --snippet-border: #efd8ce;
   --url: #c51d21;
-  --tip: #695751;
   --copy-hover: #45403b;
   --count: #eceae5;
   --description: #55534f;
@@ -49,7 +48,6 @@
   --snippet: #1b1717;
   --snippet-border: #56332e;
   --url: #ff8174;
-  --tip: #d4b8b4;
   --copy-hover: #e6dcd9;
   --count: #343132;
   --description: #ccc7c3;
@@ -291,11 +289,6 @@ label:hover {
 }
 .setup-box code span {
   color: var(--url);
-}
-.agent .setup-tip {
-  color: var(--tip);
-  margin-top: 10px;
-  font-size: 13px;
 }
 .btn,
 label {

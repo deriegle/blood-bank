@@ -16,13 +16,12 @@ const item = {
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'bank-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  for (const dir of ['data', 'web/css', 'skills/blood-bank', 'mcp']) {
+  for (const dir of ['data', 'web/css', 'skills/blood-bank']) {
     await mkdir(join(root, dir), { recursive: true });
   }
   await writeFile(join(root, 'web/index.html'), 'Bank');
   await writeFile(join(root, 'web/css/site.css'), 'body{}');
   await writeFile(join(root, 'skills/blood-bank/SKILL.md'), '# Agent guide');
-  await writeFile(join(root, 'mcp/server.mjs'), '// MCP');
   const catalog = packages => writeFile(join(root, 'data/catalog.json'),
     JSON.stringify({ generated_at: '2026-12-28T00:00:00Z', packages }));
   await catalog([item]);
@@ -75,7 +74,7 @@ test('server reads static files, supports HEAD and rejects writes and directory 
   const get = (path, method = 'GET') => fetch(`http://127.0.0.1:${server.address().port}${path}`, { method });
   for (const [path, expected] of [
     ['/', 'Bank'], ['/css/site.css?v=1', 'body{}'], ['/SKILL.md', '# Agent guide'],
-    ['/skills/blood-bank/SKILL.md', '# Agent guide'], ['/mcp/server.mjs', '// MCP']
+    ['/skills/blood-bank/SKILL.md', '# Agent guide']
   ]) {
     assert.equal(await (await get(path)).text(), expected);
   }
