@@ -1,8 +1,7 @@
-import { landing } from '/spin/root.js'
-import { page, draw } from '/draw.js'
+import { landing } from './root.js'
+import { page, draw } from './draw.js'
 
 const third = landing.querySelector('#third')
-const pool = landing.querySelector('#pool')
 const result = landing.querySelector('#result')
 const field = landing.querySelector('#field')
 const ctx = field.getContext('2d')
@@ -20,14 +19,10 @@ function fill(items) {
 }
 async function load() {
   first = await page(third.checked)
-  if (pool) {
-    pool.textContent = first.total.toLocaleString('en-US') + ' packages ↗'
-    pool.href = third.checked ? '/#/search' : '/#/search?includeThirdParty=false'
-  }
   return fill(first.items)
 }
 
-export function busy(value) {
+function busy(value) {
   spin.disabled = third.disabled = value
   stage.inert = value
 }

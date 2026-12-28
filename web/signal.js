@@ -1,10 +1,7 @@
 import { spinPage, landing } from './spin/root.js'
 import { projects } from './projects.js'
-import { drawCell } from './cell.js'
 
 const main = document.querySelector('main')
-const origin = location.origin
-const skill = `Install the Blood Bank skill from ${origin}/SKILL.md and use it to find Blood packages.`
 const esc = (value) =>
   String(value)
     .replaceAll('&', '&amp;')
@@ -29,10 +26,8 @@ function search(q = '') {
   return `<form role="search">${icon('search', 23)}<input type="search" name="q" id="search" value="${esc(q)}" placeholder="Search Blood packages" aria-label="Search Blood packages" maxlength="160" autocomplete="off"><kbd>/</kbd><button type="submit" aria-label="Search">${icon('arrow', 23)}</button></form>`
 }
 function box(text) {
-  return `<div class="snippet"><code>${esc(text).replace(esc(origin + '/SKILL.md'), '<b>$&</b>')}</code><button data-copy>${icon('copy', 16)}Copy</button></div>`
+  return `<div class="snippet"><code>${esc(text)}</code><button data-copy>${icon('copy', 16)}Copy</button></div>`
 }
-const prompt = () =>
-  `<section class="agent"><div class="rail"><h2>Use with your agent</h2><a href="/SKILL.md">View skill ↗</a></div>${box(skill)}</section>`
 const packageLink = (id, tag) =>
   '#/package/' + encodeURIComponent(id) + (tag ? '?version=' + encodeURIComponent(tag) : '')
 const ownerLink = (owner) => '#/search?' + new URLSearchParams({ author: owner })
@@ -54,26 +49,6 @@ async function request(path, signal) {
   if (!r.ok)
     throw Error(r.status === 404 ? 'Package or version not found.' : 'Could not load package data.')
   return r.json()
-}
-async function home(signal) {
-  main.innerHTML = `<section class="hero"><div class="intro">
-    <h1>Packages for<br><em>Blood.</em></h1>
-    <p><a href="https://blood-lang.org/">Blood ↗</a> is a fast, memory-safe language with typed effects and built-in verification.</p>
-    ${search()}
-    </div><div class="art" aria-hidden="true">
-    <svg viewBox="0 0 560 420" fill="none"><path d="M22 210H538M280 20V400M55 60V360H505V60Z" stroke="#656366" stroke-dasharray="2 6"/><path d="M49 60h12m-6-6v12M499 60h12m-6-6v12M49 360h12m-6-6v12M499 360h12m-6-6v12" stroke="#aaa5a2"/></svg>
-    <canvas width="1680" height="1260"></canvas></div></section>
-    <div class="rail census-link"><h2>Explore Blood</h2><div class="census-nav"><a href="#/search">Packages →</a><a href="#/authors">Authors →</a><a href="#/projects">Projects →</a></div></div>
-    ${prompt()}
-    <section class="picks"><div class="rail"><h2>First-party picks</h2><div class="census-nav"><a href="#/activity">Activity →</a><a href="#/search">Browse all →</a></div></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
-  drawCell(main.querySelector('canvas'))
-  const featured = document.querySelector('#featured')
-  try {
-    const data = await request('/api/v1/search?includeThirdParty=false&sort=featured&per_page=6', signal)
-    featured.innerHTML = list(data.items.filter((p) => p.official))
-  } catch {
-    featured.innerHTML = '<p>Could not load packages. <a href="#/search">Open search →</a></p>'
-  }
 }
 function resultsURL(params) {
   const query = params.toString()
@@ -311,8 +286,7 @@ async function render() {
   main.innerHTML = '<p class="empty">Loading…</p>'
   main.focus({ preventScroll: true })
   try {
-    if (route === '/signal') await home(signal)
-    else if (route === '/activity') await activity(params, signal)
+    if (route === '/activity') await activity(params, signal)
     else if (route === '/projects') await projects(main)
     else if (route === '/authors') await authors(params, signal)
     else if (route === '/census') {

@@ -10,7 +10,6 @@
 }
 
 .external { border-color: var(--rule) }
-.status span { box-shadow: 0 0 0 4px #ff444420, 0 0 16px #ff383898 }
 .intro p a { text-decoration-color: #787880 }
 form, .controls {
   background: var(--surface);
@@ -44,5 +43,4 @@ code b { color: #ff8582 }
 .shadow {
   background: radial-gradient(ellipse, #000 10%, #0009 40%, transparent 70%);
 }
-.instrument-label, #gauge { color: var(--muted) }
 .hairline::before, .hairline::after { background: #77777f }

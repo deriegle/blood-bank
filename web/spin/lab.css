@@ -5,7 +5,6 @@
 .scope { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:12px; color:var(--muted); font-size:13px }
 .scope label { display:flex; align-items:center; gap:7px; cursor:pointer; min-height:28px }
 #third { width:16px; height:16px; accent-color:var(--red); margin:0; cursor:pointer }
-#pool { font-variant-numeric:tabular-nums }
 #sample { flex:1 }
 #result { display:block; text-align:center; font:12px/1.55 var(--mono); margin-top:10px; color:var(--muted); overflow-wrap:anywhere; min-height:1.55em }
 #result:hover { color:var(--red) }
@@ -18,7 +17,7 @@
   #sample { padding-inline:8px }
 }
 
-#stage.scanning :is(.instrument-label,.hairline,#gauge) { visibility:hidden }
+#stage.scanning .hairline { visibility:hidden }
 #stage.scanning ~ .controls #sample { pointer-events:none }
 #stage.scanning ~ .controls #spin svg { animation:turn .7s linear infinite }
 #result:not([href]) { color:var(--red) }

@@ -8,8 +8,5 @@ node_modules/
 
 /data/census-cache/
 
-tools/cycles/__pycache__/
-tools/cycles/**/*.blend[0-9]*
-
 .wrangler/
 .dev.vars*

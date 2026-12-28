@@ -1,4 +1,4 @@
-import { landing } from '/spin/root.js'
+import { landing } from './root.js'
 const $ = id => landing.querySelector('#' + id)
 landing.querySelector('form').addEventListener('submit', (event) => {
   event.preventDefault()
@@ -43,12 +43,11 @@ copy.addEventListener('click', async () => {
 })
 
 export const packageUrl = (item) => '/#/package/' + encodeURIComponent(item.id)
-async function populate(onFeatured) {
-  const result = await fetch('/api/v1/search?includeThirdParty=false&sort=featured&per_page=8')
+async function populate() {
+  const result = await fetch('/api/v1/search?includeThirdParty=false&sort=featured&per_page=6')
   if (!result.ok) throw Error()
   const data = await result.json()
   const official = data.items.filter((pkg) => pkg.official)
-  onFeatured?.(official)
   const cards = official.slice(0, 6).map((pkg) => {
     const link = document.createElement('a')
     link.className = 'card'
@@ -61,14 +60,8 @@ async function populate(onFeatured) {
   })
   $('featured').replaceChildren(...cards)
 }
-const count = $('count')
-if (count) fetch('/api/discovery').then((response) => response.json()).then((meta) => {
-  if (meta.package_count) count.textContent = meta.package_count.toLocaleString('en-US') + ' packages indexed'
-}).catch(() => {})
-
-
-export function showFeatured(onFeatured) {
-  populate(onFeatured).catch(() => {
+export function showFeatured() {
+  populate().catch(() => {
     $('featured').innerHTML = '<a href="/#/search">Browse packages →</a>'
   })
 }

@@ -1,4 +1,3 @@
-import { designChecks } from './designs.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -40,9 +39,27 @@ try {
   await page.locator('#rotor canvas').waitFor({ timeout: 12000 })
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'dark')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.click('#spin:enabled')
-  await page.waitForSelector('#spin:enabled')
   const result = page.locator('#result')
+  await page.waitForSelector('#spin:enabled')
+  const rotor = page.locator('#rotor')
+  const initial = await rotor.getAttribute('aria-valuenow')
+  await rotor.press('ArrowRight')
+  assert.notEqual(await rotor.getAttribute('aria-valuenow'), initial)
+
+  // Exercise the last position even when the API's final page has fewer than eight items.
+  await page.evaluate(() => { Math.random = () => 0.99999999 })
+  for (const include of [false, true]) {
+    await page.locator('#third').setChecked(include)
+    await page.waitForSelector('#spin:enabled')
+    const query = new URL('/api/v1/search?sort=az&per_page=8&includeThirdParty=' + include, base)
+    const { total_pages } = await (await page.request.get(query.href)).json()
+    query.searchParams.set('page', total_pages)
+    const last = (await (await page.request.get(query.href)).json()).items.at(-1)
+    if (!include) assert.ok(last.official)
+    await page.click('#spin:enabled')
+    await page.waitForSelector('#spin:enabled')
+    assert.equal(await result.getAttribute('href'), url + '#/package/' + encodeURIComponent(last.id))
+  }
   const selected = await result.getAttribute('href')
   const repo = (await result.textContent()).split(' · ')[1].split(' / ')[0]
   await result.click()
@@ -54,6 +71,10 @@ try {
   await page.waitForSelector('#rotor canvas')
   assert.equal(await result.getAttribute('href'), selected)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.click('#spin')
+  await page.locator('#field:not([hidden])').waitFor({ timeout: 12000 })
+  await page.click('#spin')
+  await page.locator('#field[hidden]').waitFor({ state: 'attached' })
   assert.ok(await page.locator('a[href^="https://blood-lang.org"]').count())
   assert.ok((await page.locator('a[href*="#/package/"]').count()) >= 3)
   assert.equal(await page.locator('a[href*="#/package/eventemitter"]').count(), 0)
@@ -183,7 +204,6 @@ try {
   await form.locator('[name=description]').fill('Local test only')
   await form.locator('button[type=submit]').click()
   await form.getByText(/Logged for this preview/).waitFor()
-  await designChecks(page, base)
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {
