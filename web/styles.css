@@ -11,7 +11,66 @@
   --line: #e0ded7;
   --paper: #faf9f6;
   --soft: #fff0e9;
+  color-scheme: light;
+  --surface: #fff;
+  --control: #c9c5bd;
+  --button-line: #d9d6ce;
+  --key: #f3f2ef;
+  --hover: #f2efe9;
+  --hover-line: #aba69f;
+  --agent-border: #f5cfc5;
+  --agent-fill: #fff1eb;
+  --snippet: #fffdfa;
+  --snippet-border: #efd8ce;
+  --url: #c51d21;
+  --tip: #695751;
+  --copy-hover: #45403b;
+  --count: #eceae5;
+  --description: #55534f;
+  --warning: #8e2722;
   --mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #212021;
+  --red: #ff695e;
+  --ink: #f7f4ef;
+  --gray: #bab5b1;
+  --line: #393638;
+  --paper: #161516;
+  --soft: #402524;
+  --control: #53504e;
+  --button-line: #494744;
+  --key: #343132;
+  --hover: #393636;
+  --hover-line: #777270;
+  --agent-border: #633732;
+  --agent-fill: #2d1e1d;
+  --snippet: #1b1717;
+  --snippet-border: #56332e;
+  --url: #ff8174;
+  --tip: #d4b8b4;
+  --copy-hover: #e6dcd9;
+  --count: #343132;
+  --description: #ccc7c3;
+  --warning: #ffafa4;
+}
+#theme {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+}
+#theme:hover {
+  background: var(--hover);
+}
+:root[data-theme="dark"] .moon,
+:root:not([data-theme="dark"]) .sun {
+  display: none;
 }
 * {
   box-sizing: border-box;
@@ -50,7 +109,7 @@ button:disabled {
   cursor: default;
 }
 :focus-visible {
-  outline: 3px solid #c62828;
+  outline: 3px solid var(--red);
   outline-offset: 3px;
 }
 h1,
@@ -83,7 +142,7 @@ label {
 }
 .bar {
   height: 80px;
-  gap: 54px;
+  gap: clamp(20px, 4vw, 54px);
   font-size: 14px;
   font-weight: 520;
 }
@@ -136,8 +195,8 @@ em {
 .search {
   width: min(100%, 548px);
   gap: 14px;
-  border: 1px solid #c9c5bd;
-  background: #fff;
+  border: 1px solid var(--control);
+  background: var(--surface);
   border-radius: 12px;
   padding: 0 16px 0 19px;
   box-shadow:
@@ -152,6 +211,7 @@ em {
   box-shadow: 0 0 0 3px #ec372316;
 }
 input {
+  background: transparent;
   width: 0;
   flex: 1;
   height: 90%;
@@ -160,10 +220,13 @@ input {
   font-size: 17px;
   color: var(--ink);
 }
+input::placeholder {
+  color: var(--gray);
+}
 kbd,
 .ideas button {
   border-radius: 5px;
-  background: #f3f2ef;
+  background: var(--key);
   border: 1px solid var(--line);
   font: 13px var(--mono);
   padding: 4px 8px;
@@ -181,13 +244,13 @@ kbd,
 .ideas button:hover,
 .btn:hover,
 label:hover {
-  background: #f2efe9;
-  border-color: #aba69f;
+  background: var(--hover);
+  border-color: var(--hover-line);
 }
 .agent {
   padding: 18px 22px 15px;
-  border: 1px solid #f5cfc5;
-  background: #fff1eb;
+  border: 1px solid var(--agent-border);
+  background: var(--agent-fill);
   border-radius: 13px;
 }
 .mark {
@@ -200,7 +263,7 @@ label:hover {
   background: var(--red);
   color: white;
 }
-.setup-head, .setup-tabs, .setup-box, .setup-target:not([hidden]) {
+.setup-head, .setup-box {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -209,28 +272,14 @@ label:hover {
   justify-content: space-between;
   margin-bottom: 12px;
 }
-.setup-tabs {
-  gap: 20px;
-}
-.setup-tabs button {
-  padding: 3px 0 7px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--gray);
-  font: 600 13px var(--mono);
-  text-transform: uppercase;
-  letter-spacing: .06em;
-}
-.setup-tabs button[aria-pressed=true] {
-  color: var(--ink);
-  border-color: var(--red);
+.setup-head strong {
+  font-weight: 650;
 }
 .setup-box {
   justify-content: space-between;
   align-items: center;
-  background: #fffdfa;
-  border: 1px solid #efd8ce;
+  background: var(--snippet);
+  border: 1px solid var(--snippet-border);
   border-radius: 9px;
   padding: 14px 16px;
 }
@@ -241,26 +290,20 @@ label:hover {
   user-select: text;
 }
 .setup-box code span {
-  color: #c51d21;
+  color: var(--url);
 }
-.agent .setup-tip, .setup-target {
-  color: #695751;
+.agent .setup-tip {
+  color: var(--tip);
   margin-top: 10px;
   font-size: 13px;
-}
-.setup-target select {
-  appearance: auto;
-  padding: 4px;
-  border: 1px solid #e6c6be;
-  background: white;
 }
 .btn,
 label {
   font-size: 14px;
   font-weight: 550;
-  background: #fff;
+  background: var(--surface);
   border-radius: 8px;
-  border: 1px solid #d9d6ce;
+  border: 1px solid var(--button-line);
   gap: 8px;
   box-shadow: 0 1px 2px #40301909;
   white-space: nowrap;
@@ -273,10 +316,10 @@ label {
   margin-left: auto;
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--paper);
 }
 .agent .btn:hover {
-  background: #45403b;
+  background: var(--copy-hover);
 }
 .agent a {
   white-space: nowrap;
@@ -305,7 +348,7 @@ small {
   vertical-align: middle;
   color: var(--gray);
   padding: 4px 8px;
-  background: #eceae5;
+  background: var(--count);
   border-radius: 7px;
 }
 .toolbar h2 {
@@ -353,7 +396,7 @@ label svg + select {
   gap: 16px;
 }
 .card {
-  background: #fff;
+  background: var(--surface);
   display: flex;
   flex-direction: column;
   padding: 22px 23px 16px;
@@ -394,7 +437,7 @@ h3 {
 }
 .card p {
   font-size: 14px;
-  color: #55534f;
+  color: var(--description);
   margin: 13px 0 16px;
   line-height: 1.55;
 }
@@ -451,7 +494,7 @@ footer span {
   left: 50%;
   transform: translateX(-50%);
   background: var(--ink);
-  color: #fff;
+  color: var(--paper);
   padding: 12px 20px;
   border-radius: 9px;
   font-size: 14px;
@@ -510,7 +553,7 @@ code {
 .block,
 .panel {
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   border-radius: 12px;
   padding: 18px;
 }
@@ -576,7 +619,7 @@ dd {
 .chip {
   font: 14px var(--mono);
   border: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   padding: 6px 10px;
   border-radius: 6px;
 }
@@ -584,7 +627,7 @@ dd {
   background: var(--soft);
   padding: 12px 16px;
   border-radius: 8px;
-  color: #8e2722;
+  color: var(--warning);
 }
 @media (max-width: 980px) {
   .hero {
@@ -656,8 +699,8 @@ dd {
   .setup-box .btn svg {
     display: none;
   }
-  .setup-tabs {
-    gap: 13px;
+  .setup-head strong {
+    font-size: 14px;
   }
   .agent a {
     font-size: 12px;
@@ -769,9 +812,21 @@ dd {
     font-size: 5.55vw;
   }
 }
-@media (max-width: 360px) {
+@media (max-width: 374px) {
+  #theme {
+    width: 30px;
+    height: 30px;
+  }
   .bar {
-    gap: 4px;
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 0;
+    gap: 8px;
+  }
+  .bar nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
   }
   .logo {
     font-size: 16px;
@@ -797,7 +852,7 @@ pre {
   font: 14px/1.6 var(--mono);
   max-height: 21rem;
   overflow: auto;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   padding: 20px;
   border-radius: 10px;
