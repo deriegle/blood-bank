@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 352" fill="none" stroke="#211c18" stroke-linejoin="round" stroke-linecap="round" stroke-width="4.5">
+  <defs>
+    <path id="spark" d="M0-24Q1 0 18 0Q1 1 0 24Q-1 1-18 0Q-1-1 0-24Z" fill="#fff6d9" stroke="none"/>
+    <pattern id="dot" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#251f19" stroke="none"/></pattern>
+  </defs>
+  <ellipse cx="255" cy="324" rx="146" ry="8" fill="#211c18" stroke="none"/>
+  <g stroke="#fff6d9" stroke-width="3">
+    <path d="M40 124h62M86 112h40M54 174h94M13 187h82M58 264h28M78 276h43M110 290h61M332 54l18-18M341 67l19-5"/>
+  </g>
+  <use href="#spark" x="147" y="51"/><use href="#spark" x="450" y="234"/>
+  <use href="#spark" transform="translate(180 72) scale(.56)"/>
+  <use href="#spark" transform="translate(279 283) scale(.6)"/>
+  <use href="#spark" transform="translate(379 44) scale(.5)"/>
+  <!-- Bent legs and running shoes -->
+  <g stroke-width="24"><path d="M205 198Q172 285 97 236M236 203Q273 249 345 278"/></g>
+  <g transform="translate(104 228) rotate(-52)">
+    <path fill="#fff6dc" d="M-22-12Q-5-29 14-17L29-17Q38-9 23-3L20 34Q7 52-16 39L-32 36Z"/>
+    <path fill="#ff4936" d="M-22-6L20 1V10L-26 3Z" stroke="none"/>
+    <path fill="#fff6dc" d="M-31 16Q-12 8 2 20L23 22Q32 24 44 10Q66-12 84 3Q99 16 92 42Q88 59 57 60L-24 56Q-40 53-31 16Z"/>
+    <path fill="#ec4534" d="M-31 16Q-12 8 2 20L23 22L45 10Q34 30 49 44L-33 40Z"/>
+    <path d="M-33 41Q50 51 92 38M22 19l5 10M32 16l5 9"/>
+  </g>
+  <g transform="translate(344 265) rotate(-21)">
+    <path fill="#fff6dc" d="M-47-16L-1-9L10 24L-28 36L-60 10Z"/>
+    <path d="M-41-12L-53 11M-32-11L-43 16" stroke="#ec4534"/>
+    <path fill="#fff6dc" d="M-17-9Q-10-15 5-9Q24-5 42-23Q55-41 75-36Q105-28 92 6Q85 26 56 31L-21 42Q-30 36-27 25Z"/>
+    <path fill="#ef4635" d="M-17-9Q-10-15 5-9Q24-5 42-23Q32-2 55 17L-28 30Z"/>
+    <path d="M-28 30L52 17Q81 11 93-7M17-7l8 10M27-12l9 10M-12 13l20-2"/>
+  </g>
+  <!-- Back arm, wrist cuff and glove -->
+  <path stroke-width="21" d="M170 145Q106 124 80 175"/>
+  <path fill="#fff6dc" d="M67 155Q82 142 104 159L112 174Q114 186 102 183L65 168Q54 165 67 155Z"/>
+  <path fill="#fff6dc" d="M67 164Q91 162 105 183L103 205Q96 222 84 210Q78 226 65 215Q48 220 44 205Q34 196 43 177Q51 164 67 164Z"/>
+  <path d="M104 201Q82 177 75 192Q70 201 85 210M61 199Q58 207 65 215M48 189L44 205"/>
+  <!-- The courier -->
+  <path fill="#ff4939" d="M234 21C249 62 312 90 315 146C319 209 265 237 207 228C146 219 120 168 150 119C173 81 221 58 234 21Z"/>
+  <path fill="url(#dot)" stroke="none" d="M169 98Q131 190 222 215Q251 225 284 205Q246 239 189 220Q108 186 169 98Z"/>
+  <path d="M170 131Q180 112 201 97" stroke="#fff6dc" stroke-width="10"/>
+  <path d="M208 89l1-1" stroke="#fff6dc" stroke-width="8"/>
+  <g fill="#211c18" stroke="none">
+    <ellipse cx="242" cy="127" rx="8" ry="18" transform="rotate(7 242 127)"/>
+    <ellipse cx="281" cy="121" rx="8" ry="18" transform="rotate(7 281 121)"/>
+  </g>
+  <path d="M219 159Q252 212 291 148Q262 166 219 159Z" fill="#fff6dc"/>
+  <path d="M209 164Q209 155 219 152M284 143Q292 141 297 150"/>
+  <!-- Parcel and carrying arm -->
+  <g transform="rotate(10 400 140)">
+    <path fill="#ffdda3" d="M335 102L399 76L462 97V172L398 198L335 176Z"/>
+    <path fill="#fff5dc" d="M335 102L398 124L462 97L399 76Z"/>
+    <path fill="url(#dot)" stroke="none" d="M398 124L462 97V172L398 198Z"/>
+    <path d="M398 124V198"/>
+    <path fill="#f94b38" stroke-width="3" d="M424 84L360 111V136L374 141V116L437 89Z"/>
+    <path fill="#211c18" stroke="none" d="M434 128C433 133 422 147 422 153C422 167 445 158 445 148Q445 142 434 128Z"/>
+    <path d="M347 158l19 7M347 164l11 4" stroke-width="3"/>
+  </g>
+  <path stroke-width="22" d="M296 176Q294 242 355 204"/>
+  <path fill="#fff6dc" d="M329 201Q339 191 349 196L373 217Q371 237 354 229Q336 221 329 201Z"/>
+  <path fill="#fff6dc" d="M340 192Q333 169 339 159Q349 144 360 165L370 174L397 175Q413 180 405 192Q416 205 397 213Q391 229 365 220Q346 216 340 192Z"/>
+  <path d="M405 192l-24-2M397 213l-18-5"/>
+</svg>
