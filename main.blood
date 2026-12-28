@@ -1,0 +1,111 @@
+namespace bank
+
+priv fn valid(repo: str) -> bool {
+    let parts = repo.split("/")
+    if parts.len() != 2 { return false }
+    for p in parts {
+        if p.is_empty() || p == "." || p == ".." { return false }
+        for c in p.chars() {
+            if !(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 45 || c == 46 || c == 95) { return false }
+        }
+    }
+    true
+}
+
+priv fn fetch(path: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("curl")
+    cmd.args = ["-q", "-gfsS", "--max-time", "45", "https://api.github.com/repos/$path"]
+    std.sys.Process.run(cmd)?.stdout
+}
+
+priv fn manifests(body: str) -> Vec<str> fails { std.json.Bad } {
+    let root = std.json.Cursor.new(body)
+    if root.field("truncated")?.as_bool()? { fail std.json.Bad { at: 0, expected: "complete Git tree", found: .Other } }
+    let tree = root.field("tree")?
+    let paths: Vec<str> = []
+    while true {
+        let .Some(file) = tree.next_elem()? else { break }
+        if file.field("type")?.as_str()? != "blob" { continue }
+        let path = file.field("path")?.as_str()?
+        if path == "package.blood" || path.ends_with("/package.blood") {
+            paths.push(move path)
+        }
+    }
+    paths
+}
+
+@derive(std.Json)
+priv struct Tag {
+    name: str
+    sha: str
+}
+
+@derive(std.Json)
+priv struct Release {
+    tag: str
+    prerelease: bool
+    url: str
+}
+
+@derive(std.Json)
+priv struct Snapshot {
+    id: u64
+    repo: str
+    stars: u64
+    manifests: Vec<str>
+    tags: Vec<Tag>
+    releases: Vec<Release>
+}
+
+priv fn scan(repo: str) -> Snapshot needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+    let meta = fetch(repo)?
+    let root = std.json.Cursor.new(meta)
+    let paths = manifests(fetch("$repo/git/trees/HEAD?recursive=1")?)?
+    let tags: Vec<Tag> = []
+    let releases: Vec<Release> = []
+    for endpoint in ["tags", "releases"] {
+        let page: u64 = 1
+        while true {
+            let body = fetch("$repo/$endpoint?per_page=100&page=$page")?
+            let items = std.json.Cursor.new(body)
+            let count: u64 = 0
+            while true {
+                let .Some(item) = items.next_elem()? else { break }
+                if endpoint == "tags" {
+                    tags.push(Tag { name: item.field("name")?.as_str()?, sha: item.field("commit")?.field("sha")?.as_str()? })
+                } else {
+                    releases.push(Release { tag: item.field("tag_name")?.as_str()?, prerelease: item.field("prerelease")?.as_bool()?, url: item.field("html_url")?.as_str()? })
+                }
+                count += 1
+            }
+            if count < 100 { break }
+            page += 1
+        }
+    }
+    Snapshot { id: root.field("id")?.as_u64()?, repo: root.field("full_name")?.as_str()?, stars: root.field("stargazers_count")?.as_u64()?, manifests: move paths, tags: move tags, releases: move releases }
+}
+
+pub fn main() -> u8 needs { std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.sys.Nonzero, std.json.Bad } {
+    let args = std.os.args()
+    if args.len() != 1 || !valid(args[0]) {
+        std.sys.Stdio.eprintln("Usage: bank OWNER/REPO")
+        return 2
+    }
+    let data = std.json.encode(scan(args[0])?)
+    std.sys.Stdio.write_out(data)?
+    0
+}
+
+test "repository names" {
+    assert valid("anomalyco/blood")
+    assert !valid("../test")
+    assert !valid("a/b?c")
+}
+
+test "find root and nested packages" {
+    let paths = manifests("""
+    {"truncated":false,"tree":[{"type":"blob","path":"package.blood"},{"type":"blob","path":"pkg/q/package.blood"},{"type":"blob","path":"notpackage.blood"}]}
+    """)?
+    assert paths.len() == 2
+    assert paths[1] == "pkg/q/package.blood"
+}
