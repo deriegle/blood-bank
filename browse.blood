@@ -8,7 +8,42 @@ priv struct Entry {
     manifest: Manifest
 }
 
+@derive(std.Json)
+priv struct Author {
+    name: str
+    manifests: u64 = 0
+    repositories: u64 = 0
+}
+
+priv fn group_authors(entries: Vec<Entry>) -> Vec<Author> {
+    let authors: Vec<Author> = []
+    let positions: Map<str,u64> = Map.new()
+    let seen: Map<str,bool> = Map.new()
+    for entry in entries {
+        let name = entry.repo.split("/")[0].clone()
+        let key = std.text.lower(name)
+        let i = positions.get(key) ?? authors.len()
+        if i == authors.len() {
+            positions.insert(move key,i)
+            authors.push(Author { name: move name })
+        }
+        authors[i].manifests += 1
+        let repo = std.text.lower(entry.repo)
+        if !seen.contains(repo) {
+            authors[i].repositories += 1
+            seen.insert(move repo,true)
+        }
+    }
+    authors.sort_by({ a,b =>
+        if a.manifests > b.manifests { Ordering.Less }
+        else if a.manifests < b.manifests { Ordering.Greater }
+        else { std.text.cmp(std.text.lower(a.name),std.text.lower(b.name)) }
+    })
+    authors
+}
+
 priv struct Directory {
+    authors: Vec<Author> = []
     observed: str = ""
     entries: Vec<Entry> = []
 }
@@ -27,13 +62,14 @@ priv fn directory(census: Census) -> Directory {
         else if a.stars < b.stars { Ordering.Greater }
         else { std.text.cmp(a.manifest.name,b.manifest.name) }
     })
-    Directory { observed: census.observed_at.clone(), entries: move entries }
+    let authors = group_authors(entries)
+    Directory { authors: move authors, observed: census.observed_at.clone(), entries: move entries }
 }
 
 priv fn browse(dir: Directory, raw: str) -> str fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     for key in params.keys() {
-        if key != "q" && key != "page" { fail std.Malformed { at: 0 } }
+        if key != "q" && key != "page" && key != "author" && key != "view" && key != "sort" { fail std.Malformed { at: 0 } }
     }
     let page = number(params.get("page") ?? "1",360287970189639)?
     let q = params.get("q") ?? ""
@@ -41,8 +77,29 @@ priv fn browse(dir: Directory, raw: str) -> str fails { std.Malformed, http.Quer
     let words = std.text.split_whitespace(std.text.lower(q))
     let start = (page - 1) * 24
     let total: u64 = 0
+    let mode = params.get("view") ?? "manifests"
+    if mode == "authors" {
+        let sort = params.get("sort") ?? "count"
+        if params.contains("author") || (sort != "count" && sort != "az") { fail std.Malformed { at: 0 } }
+        let term = std.text.lower(q.trim())
+        let matches: Vec<Author> = []
+        for author in dir.authors {
+            if term.is_empty() || std.text.lower(author.name).contains(term) { matches.push(author.clone()) }
+        }
+        if sort == "az" { matches.sort_by_key({ a => std.text.lower(a.name) }) }
+        total = matches.len()
+        let authors: Vec<Author> = []
+        for i in start..(start + 24) {
+            if i >= total { break }
+            authors.push(matches[i].clone())
+        }
+        return "\"items\":${std.json.encode(authors)},\"total\":$total,\"page\":$page,\"total_pages\":${(total + 23) / 24},\"observed_at\":${std.json.encode(dir.observed)}"
+    }
+    let owner = std.text.lower(params.get("author") ?? "")
+    if mode != "manifests" || params.contains("sort") || (params.contains("author") && !slug(owner)) { fail std.Malformed { at: 0 } }
     let items: Vec<Entry> = []
     for entry in dir.entries {
+        if !owner.is_empty() && std.text.lower(entry.repo.split("/")[0]) != owner { continue }
         if !words.is_empty() {
             let text = std.text.lower("${entry.manifest.name} ${entry.repo} ${entry.path}")
             let found = true
@@ -67,4 +124,20 @@ test "census pages cap results and retain duplicate names across repositories" {
     assert browse(dir,"q=ABC+repo24")?.contains("\"total\":1")
     assert (browse(dir,"page=0") ?? "") == ""
     assert (browse(dir,"q=x&q=y") ?? "") == ""
+}
+
+test "authors count distinct repositories and filter exact owners before pagination" {
+    let dir = Directory {}
+    for repo in ["ab/tool","Zed/tool","zed/tool","Zed/lib","Zed2/lib"] {
+        dir.entries.push(Entry { repo: repo.clone(), stars: 0, path: "package.blood", manifest: parse_manifest("Package { name: \"lib\" }") })
+    }
+    dir.authors = group_authors(dir.entries)
+    assert dir.authors.len() == 3
+    assert dir.authors[0].name == "Zed"
+    assert dir.authors[0].manifests == 3
+    assert dir.authors[0].repositories == 2
+    assert browse(dir,"view=authors&q=ZED")?.contains("\"total\":2")
+    assert browse(dir,"view=authors&sort=az")?.starts_with("\"items\":[{\"name\":\"ab\"")
+    assert browse(dir,"author=zED")?.contains("\"total\":3")
+    assert (browse(dir,"view=authors&author=ab") ?? "") == ""
 }

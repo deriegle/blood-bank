@@ -57,7 +57,10 @@
     "description": "Unreviewed default-branch manifests, including apps and examples. No verified releases or installation instructions. Sorted by repository stars.",
     "parameters": {
       "q": "Name, repository or path",
-      "page": "Positive integer, 24 entries per page"
+      "page": "Positive integer, 24 entries per page",
+      "view": "manifests (default) or authors. Authors are GitHub repository owners, including organizations.",
+      "author": "Exact GitHub owner, case insensitive, in manifests view",
+      "sort": "Authors only. count (default) or az"
     },
     "returns": [
       "items",

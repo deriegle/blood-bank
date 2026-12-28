@@ -57,7 +57,7 @@ async function home(signal) {
     </div><div class="art" aria-hidden="true">
     <svg viewBox="0 0 560 420" fill="none"><path d="M22 210H538M280 20V400M55 60V360H505V60Z" stroke="#656366" stroke-dasharray="2 6"/><path d="M49 60h12m-6-6v12M499 60h12m-6-6v12M49 360h12m-6-6v12M499 360h12m-6-6v12" stroke="#aaa5a2"/></svg>
     <canvas width="1680" height="1260"></canvas></div></section>
-    <div class="rail census-link"><h2>Community census</h2><a href="#/census">Browse manifests →</a></div>
+    <div class="rail census-link"><h2>Community census</h2><div class="census-nav"><a href="#/census">Manifests →</a><a href="#/census?view=authors">Authors →</a></div></div>
     ${prompt()}
     <section class="picks"><div class="rail"><h2>First-party picks</h2><a href="#/search">Browse all →</a></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
   drawCell(main.querySelector('canvas'))
@@ -76,28 +76,45 @@ function resultsURL(params) {
 async function census(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
   const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
-  const query = (page) => new URLSearchParams({ q, page })
+  const authors = params.get('view') === 'authors'
+  const owner = authors ? '' : params.get('author') || ''
+  const sort = params.get('sort') === 'az' ? 'az' : 'count'
+  const filters = authors ? { view: 'authors', sort } : owner ? { author: owner } : {}
+  const query = (page) => new URLSearchParams({ ...filters, q, page })
   const data = await request('/api/v1/census?' + query(page), signal)
   if (signal.aborted) return
-  document.title = 'Community census — Blood Bank'
-  const cards = data.items.map(({ manifest: m, repo, path, stars }) => {
+  const heading = authors ? 'Authors' : owner ? '@' + owner : 'Community census'
+  document.title = heading + ' — Blood Bank'
+  const byOwner = (name) => '#/census?' + new URLSearchParams({ author: name })
+  const cards = authors ? data.items.map(({ name, manifests, repositories }) =>
+    `<a class="package author" href="${byOwner(name)}">
+      <div><h3>@${esc(name)}</h3><small>${manifests} ${manifests === 1 ? 'manifest' : 'manifests'} · ${repositories} ${repositories === 1 ? 'repository' : 'repositories'}</small></div>
+      ${icon('arrow', 18)}</a>`).join('') : data.items.map(({ manifest: m, repo, path, stars }) => {
     const href = 'https://github.com/' + repo + '/blob/HEAD/' + path
     const caps = m.capabilities_declared ? m.capabilities.join(', ') || 'None' : 'Unspecified'
     return `<details><summary><strong>${esc(m.name)}</strong> <small>★ ${stars.toLocaleString('en-US')}</small>
       <span>${esc(repo)}</span><small>${esc(path)}</small></summary>
       <p>Dependencies · ${esc(m.dependencies.join(', ') || 'None declared')}</p>
       <p>Capabilities · ${esc(caps)}${m.ffi ? ' · FFI' : ''}</p>
+      <a href="${byOwner(repo.split('/')[0])}">More by @${esc(repo.split('/')[0])}</a> ·
       <a href="${esc(href)}">View manifest on GitHub ↗</a></details>`
   }).join('')
-  main.innerHTML = `<article class="census"><h1>Community census</h1>
-    <p>Unreviewed manifests from default branches, including libraries, apps and examples. Collected ${esc(data.observed_at.slice(0,10))}.</p>
+  const noun = authors ? 'author' : 'manifest'
+  main.innerHTML = `<article class="census">
+    <div class="census-nav"><a href="#/census" ${!authors && !owner ? 'aria-current="page"' : ''}>All manifests</a>
+      <a href="#/census?view=authors" ${authors ? 'aria-current="page"' : ''}>Authors</a></div>
+    <h1>${esc(heading)}</h1>
+    <p>${authors ? 'Grouped by GitHub repository owner, including organizations. Each named manifest counts once per path.' : 'Unreviewed manifests from default branches, including libraries, apps and examples.'} Collected ${esc(data.observed_at.slice(0,10))}.</p>
     ${search(q)}
-    <div class="rail"><h2>${data.total.toLocaleString('en-US')} ${data.total === 1 ? 'manifest' : 'manifests'}</h2><a href="#/search">Packages →</a></div>
+    <div class="rail"><h2>${data.total.toLocaleString('en-US')} ${noun}${data.total === 1 ? '' : 's'}</h2>
+    ${authors ? `<select aria-label="Sort authors" id="author-sort"><option value="count">Most manifests</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Name A–Z</option></select>` : '<a href="#/search">Packages →</a>'}</div>
     <div class="list">${cards || '<p>No matches. Try a different name or repository.</p>'}</div>
     <div class="pages">${page > 1 ? `<a href="#/census?${query(page-1)}">← Previous</a>` : ''}
     ${data.total_pages ? `Page ${page} of ${data.total_pages}` : ''}
     ${page < data.total_pages ? `<a class="next" href="#/census?${query(page+1)}">Next →</a>` : ''}</div></article>`
-  main.querySelector('#search').placeholder = 'Search by name, repository or path'
+  const field = main.querySelector('#search')
+  field.placeholder = authors ? 'Search GitHub owners' : 'Search by name, repository or path'
+  field.setAttribute('aria-label', field.placeholder)
 }
 async function results(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
@@ -236,14 +253,22 @@ function submit() {
   const category = document.querySelector('#category')?.value
   if (category) params.set('category', category)
   if (document.querySelector('#includeThirdParty')?.checked) params.set('includeThirdParty', 'true')
-  location.hash = main.querySelector('.census') ? '#/census?' + params : resultsURL(params)
+  if (main.querySelector('.census')) {
+    const owner = new URLSearchParams(location.hash.split('?')[1]).get('author')
+    const sort = main.querySelector('#author-sort')
+    if (sort) {
+      params.set('view', 'authors')
+      params.set('sort', sort.value)
+    } else if (owner) params.set('author', owner)
+    location.hash = '#/census?' + params
+  } else location.hash = resultsURL(params)
 }
 main.addEventListener('submit', (e) => {
   e.preventDefault()
   submit()
 })
 main.addEventListener('change', (e) => {
-  if (e.target.matches('#category,#includeThirdParty')) submit()
+  if (e.target.matches('#category,#includeThirdParty,#author-sort')) submit()
 })
 let timeout
 main.addEventListener('click', async (e) => {
