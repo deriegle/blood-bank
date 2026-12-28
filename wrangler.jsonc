@@ -6,6 +6,7 @@
   "routes": [{ "pattern": "blood-bank.org", "custom_domain": true }],
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false, "redact_query_string": true },
   "version_metadata": { "binding": "VERSION" },
   "containers": [{
     "name": "blood-bank-origin",

@@ -45,7 +45,7 @@ Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a s
 - [Catalog generator](refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
 - [Community selections](data/community.json) pin reviewed repository IDs, paths and tags. A changed identity, moved tag or mismatched package name aborts the refresh.
 - [Candidate discovery](discover.blood) is optional. `./bank discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
-- [Server](server.blood) serves an allowlist of website assets, the skill, read-only package endpoints and a log-only project form. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
+- [Server](server.blood) serves an allowlist of website assets, the skill, read-only package endpoints and a validation-only project form. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
 
 ## Deployment status
@@ -77,7 +77,7 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 
 ## Projects
 
-[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The preview writes the validated suggestion to stderr and returns HTTP 202 with `{"accepted":true,"stored":false}`. Host logs may retain that information. There is no project database, publication, or review queue.
+[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The preview logs only a fixed acceptance message and returns HTTP 202 with `{"accepted":true,"stored":false}`. There is no project database, publication, or review queue.
 
 ## Verification
 

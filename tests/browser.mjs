@@ -203,7 +203,7 @@ try {
   await form.locator('[name=url]').fill('https://example.org/demo')
   await form.locator('[name=description]').fill('Local test only')
   await form.locator('button[type=submit]').click()
-  await form.getByText(/Logged for this preview/).waitFor()
+  await form.getByText(/Validated for this preview/).waitFor()
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {

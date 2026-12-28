@@ -6,7 +6,7 @@ Help a developer or coding agent answer “Which Blood package does this, which 
 
 ## Launch decision
 
-Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, package lookups and log-only project submissions and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.
+Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, package lookups and validation-only project submissions and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.
 
 ### First local release
 

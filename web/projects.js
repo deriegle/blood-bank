@@ -87,7 +87,7 @@ async function submit(event) {
     const result = await response.json()
     if (response.status === 202 && result.accepted && result.stored === false) {
       form.reset()
-      status.textContent = 'Logged for this preview. No project was saved or published.'
+      status.textContent = 'Validated for this preview. No project was saved or published.'
     } else {
       status.textContent = result.error || 'Submission failed. Check your details and try again.'
     }
@@ -112,7 +112,7 @@ export async function projects(main) {
     <section class="project-submit" aria-labelledby="project-heading">
       <div>
         <h2 id="project-heading">Suggest a project</h2>
-        <p id="project-notice">This preview logs your suggestion on the server. It won’t enter a review queue or appear on the site. Share public information only.</p>
+        <p id="project-notice">This preview checks the form and discards your suggestion. It won’t enter a review queue or appear on the site. Share public information only.</p>
       </div>
       <form id="project-submission" aria-labelledby="project-heading" aria-describedby="project-notice">
         <label>Project name<input required name="name" maxlength="100" /></label>

@@ -37,9 +37,9 @@ export class BankOrigin extends DurableObject {
       const forwarded = new Request(url, request)
       forwarded.headers.delete('host')
       return await port.fetch(forwarded)
-    } catch (error) {
+    } catch {
       this.ready = undefined
-      console.error(error.message)
+      console.error('Blood origin unavailable')
       return new Response('Package index unavailable', { status: 503, headers: { 'Retry-After': '5' } })
     }
   }
