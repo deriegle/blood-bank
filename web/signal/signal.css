@@ -401,6 +401,56 @@ select {
   font-size: 21px;
   margin: 34px 0 10px;
 }
+.install-tabs {
+  display: flex;
+  gap: 22px;
+  margin: 28px 0 14px;
+}
+.install-tabs button {
+  width: auto;
+  background: transparent;
+  color: var(--muted);
+  font: 500 14px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  border-radius: 0;
+  border-bottom: 1px solid #55555c;
+}
+.install-tabs button:hover,
+.install-tabs button[aria-selected="true"] {
+  color: #fff;
+}
+.install-tabs button[aria-selected="true"] {
+  border-color: var(--red);
+  box-shadow: inset 0 -2px var(--red);
+}
+#install-panel {
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+  align-items: flex-start;
+  background: #18181b;
+  padding: clamp(14px, 3vw, 22px);
+  border-radius: 6px;
+}
+#install-panel code {
+  color: #66baff;
+  min-width: 0;
+}
+#install-panel button {
+  flex: none;
+  width: auto;
+  height: auto;
+  padding: 10px 6px;
+  margin: -10px -6px;
+  background: transparent;
+  color: #fafafa;
+  text-transform: lowercase;
+  font: 14px/1.8 var(--mono);
+}
+#install-panel button:hover {
+  color: var(--red);
+}
 .version {
   margin-bottom: 16px;
 }

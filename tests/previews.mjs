@@ -50,6 +50,19 @@ async function preview(page, base, variant) {
     installation.includes('v0.0.24') && installation.includes('blood pkg add redis'),
     variant,
   )
+  if (variant === 'signal') {
+    const agent = page.getByRole('tab', { name: 'Agent', exact: true })
+    const terminal = page.getByRole('tab', { name: 'Terminal' })
+    assert.equal(await agent.getAttribute('aria-selected'), 'true')
+    assert.equal(await page.locator(copyButton).count(), 1)
+    await terminal.click()
+    assert.equal(await page.locator('#install-panel code').textContent(), 'blood pkg add redis')
+    await page.locator(copyButton).click()
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'blood pkg add redis')
+    await terminal.press('ArrowLeft')
+    assert.equal(await agent.getAttribute('aria-selected'), 'true')
+    assert.equal(await page.locator('#install-panel code').textContent(), installation)
+  }
   for (const width of [320, 768, 1360]) await resize(page, width)
   await page.goto(url + '#/search?q=eventemitter')
   await check.waitFor()

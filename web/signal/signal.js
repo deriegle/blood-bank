@@ -90,6 +90,40 @@ async function results(params, signal) {
     <div class="pages">${page > 1 ? `<a href="${turn(page - 1)}">← Previous</a>` : ''}${data.total_pages ? `Page ${page} of ${data.total_pages}` : ''}${page < data.total_pages ? `<a class="next" href="${turn(page + 1)}">Next →</a>` : ''}</div>
     </article>`
 }
+function setupInstallTabs(install, command) {
+  const list = main.querySelector('.install-tabs')
+  const tabs = [...list.querySelectorAll('[role="tab"]')]
+  const panel = main.querySelector('#install-panel')
+  function select(tab) {
+    for (const item of tabs) {
+      item.setAttribute('aria-selected', String(item === tab))
+      item.tabIndex = item === tab ? 0 : -1
+    }
+    panel.setAttribute('aria-labelledby', tab.id)
+    const code = panel.querySelector('code')
+    if (tab.id === 'agent-tab') {
+      code.innerHTML = esc(install).replace(esc(command), '<b>$&</b>')
+    } else {
+      code.textContent = command
+    }
+  }
+  for (const tab of tabs) tab.onclick = () => select(tab)
+  list.onkeydown = (event) => {
+    const index = tabs.indexOf(event.target)
+    const next = {
+      ArrowLeft: (index + tabs.length - 1) % tabs.length,
+      ArrowRight: (index + 1) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key]
+    if (typeof next !== 'number') return
+    event.preventDefault()
+    select(tabs[next])
+    tabs[next].focus()
+  }
+  select(tabs[0])
+}
+
 async function detail(id, params, signal) {
   if (!/^[a-z0-9_-][a-z0-9._-]*$/i.test(id)) throw Error('Invalid package ID.')
   const api =
@@ -111,7 +145,7 @@ async function detail(id, params, signal) {
   const command = p.official
     ? 'blood pkg add ' + p.name
     : `blood pkg add github:${p.repo}@${v.sha}${p.path ? ' --path ' + p.path : ''} --name ${p.name}`
-  const install = `Install ${p.name} ${v.tag} from ${p.repo} using “${command}”. ${p.official ? 'Check the compiler matches Blood ' + v.tag.slice(1) + ' first. ' : ''}Review ${source} and ask before changing toolchains or granting permissions. Verify the installation.`
+  const install = `Install ${p.name} ${v.tag} with “${command}”. ${p.official ? 'Check the Blood version first. ' : ''}Review the manifest and ask before changing toolchains or granting permissions. Verify the installation.`
   const links = (items) =>
     items.map((x) => `<a href="${packageLink(x.id, v.tag)}">${esc(x.name)}</a>`).join(' · ')
   const { direct, usedBy } = data.relations[0]
@@ -128,12 +162,18 @@ async function detail(id, params, signal) {
     <p>${esc(p.description)}</p>
     <p class="links">${p.official ? 'First-party' : 'Community'} · ${esc(p.repo)} · ${p.stars.toLocaleString('en-US')} repository stars</p>
     ${p.early ? '<p class="warning">Early package. Expect API changes.</p>' : ''}
-    <h2>Install with your agent</h2>${box(install)}
-    <h2>Install command</h2>${box(command)}
+    <div class="install-tabs" role="tablist" aria-label="Install package">
+      <button id="agent-tab" role="tab" aria-controls="install-panel">Agent</button>
+      <button id="terminal-tab" role="tab" aria-controls="install-panel">Terminal</button>
+    </div>
+    <div id="install-panel" role="tabpanel">
+      <code></code><button data-copy>Copy</button>
+    </div>
     <dl><dt>Dependencies</dt><dd>${deps || 'None declared'}</dd><dt>Used by</dt><dd>${links(usedBy) || 'No dependents indexed'}</dd>
     <dt>Capabilities</dt><dd>${v.capabilities_declared ? esc(v.capabilities.join(', ') || 'Empty list') : 'Unspecified'}${v.ffi ? ' · Declares FFI' : ''}</dd>
     <dt>Source</dt><dd><a href="${esc(source)}">package.blood ↗</a> · ${esc(v.sha.slice(0, 10))} · <a href="${api}">JSON ↗</a></dd></dl>
   </article>`
+  setupInstallTabs(install, command)
   document.querySelector('#version').onchange = (e) => {
     location.hash = packageLink(p.id, e.target.value)
   }
