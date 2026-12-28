@@ -126,7 +126,7 @@
         const selected = Array.from(choices).find(b => b.value === location.hash.slice(1)) || choices[0]
         for (const button of choices) button.setAttribute('aria-pressed', button === selected)
         frame.title = selected.textContent + ' landing page'
-        open.href = selected.value === 'signal' ? '/' : '/' + selected.value + '/'
+        open.href = selected.value === 'signal' ? '/#/signal' : '/' + selected.value + '/'
         frame.src = open.href
       }
       for (const button of choices) {

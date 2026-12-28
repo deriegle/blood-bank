@@ -1,12 +1,13 @@
+import { landing } from '/spin/root.js'
 import { page, draw } from '/draw.js'
 
-const third = document.querySelector('#third')
-const pool = document.querySelector('#pool')
-const result = document.querySelector('#result')
-const field = document.querySelector('#field')
+const third = landing.querySelector('#third')
+const pool = landing.querySelector('#pool')
+const result = landing.querySelector('#result')
+const field = landing.querySelector('#field')
 const ctx = field.getContext('2d')
-const stage = document.querySelector('#stage')
-const spin = document.querySelector('#spin')
+const stage = landing.querySelector('#stage')
+const spin = landing.querySelector('#spin')
 let first, destination, active = false
 export function describe(item, href) {
   if (active) return
@@ -67,7 +68,7 @@ const ease = n => {
 }
 export function scan(t) {
   if (!active) return
-  const source = document.querySelector('#rotor canvas')
+  const source = landing.querySelector('#rotor canvas')
   if (!source?.width || !source.height) return
   if (field.hidden) {
     field.hidden = false

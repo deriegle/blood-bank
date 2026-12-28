@@ -1,5 +1,6 @@
+import { landing } from '/spin/root.js'
 import { packageUrl, showFeatured } from './landing.js'
-const $ = (id) => document.getElementById(id)
+const $ = (id) => landing.querySelector('#' + id)
 const lab = $('third') ? await import('/spin-v2/lab.js') : null
 const rotor = $('rotor')
 const spin = $('spin')
@@ -57,6 +58,7 @@ function stop(destination) {
   $('announcement').textContent = 'Selected ' + samples[selection].name
 }
 function update(now) {
+  if (!landing.isConnected) return stop(motion.target)
   const { from, target, start, duration, spinUp } = motion
   const t = Math.min(1, Math.max(0, (now - start) / duration))
   if (t === 1) return stop(target)

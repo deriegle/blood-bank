@@ -55,7 +55,7 @@ export async function designChecks(page, base) {
   await page.goto(new URL('designs/', root).href)
   const checkFrame = async (path) => {
     await page.waitForFunction(
-      (path) => document.querySelector('iframe').contentWindow.location.pathname === path,
+      (path) => document.querySelector('iframe').contentWindow.location.href === new URL(path, location.origin).href,
       path,
     )
     await frame.locator('#search').waitFor()
@@ -66,9 +66,9 @@ export async function designChecks(page, base) {
   assert.equal(await page.locator('iframe').evaluate((el) => el.clientWidth), 390)
   for (const variant of ['flow', 'signal', 'spin-v2', 'spin-v3', 'conveyor', 'conveyor-v2', 'conveyor-v3', 'claw', 'claw-v2', 'claw-v3', 'flow-v2']) {
     await page.click('button[value="' + variant + '"]')
-    await checkFrame(variant === 'signal' ? '/' : '/' + variant + '/')
+    await checkFrame(variant === 'signal' ? '/#/signal' : '/' + variant + '/')
     await page.reload()
-    await checkFrame(variant === 'signal' ? '/' : '/' + variant + '/')
+    await checkFrame(variant === 'signal' ? '/#/signal' : '/' + variant + '/')
   }
   await page.setViewportSize({ width: 320, height: 768 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)

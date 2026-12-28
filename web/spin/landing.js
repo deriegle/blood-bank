@@ -1,10 +1,12 @@
-const $ = id => document.getElementById(id)
-document.querySelector('form').addEventListener('submit', (event) => {
+import { landing } from '/spin/root.js'
+const $ = id => landing.querySelector('#' + id)
+landing.querySelector('form').addEventListener('submit', (event) => {
   event.preventDefault()
   const q = $('search').value.trim()
   location.href = '/#/search' + (q ? '?' + new URLSearchParams({ q }) : '')
 })
 document.addEventListener('keydown', (event) => {
+  if (!landing.isConnected) return
   if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target !== $('search')) {
     event.preventDefault()
     $('search').focus()
@@ -15,7 +17,7 @@ const prompt = $('prompt')
 const source = document.createElement('b')
 source.textContent = location.origin + '/SKILL.md'
 prompt.append('Install the Blood Bank skill from ', source, ' and use it to find Blood packages.')
-const copy = document.querySelector('[data-copy]')
+const copy = landing.querySelector('[data-copy]')
 let reset
 copy.addEventListener('click', async () => {
   const text = copy.querySelector('span')

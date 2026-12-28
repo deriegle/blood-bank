@@ -1,3 +1,4 @@
+import { spinPage, landing } from './spin/root.js'
 import { projects } from './projects.js'
 import { drawCell } from './cell.js'
 
@@ -262,6 +263,16 @@ async function detail(id, params, signal) {
     location.hash = packageLink(p.id, e.target.value)
   }
 }
+const directoryNodes = Array.from(document.body.children)
+const spinNodes = Array.from(spinPage.children)
+function showLanding(active) {
+  if (active === landing.isConnected) return
+  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+    link.media = link.hasAttribute('data-spin') === active ? 'all' : 'not all'
+  }
+  document.body.replaceChildren(...(active ? spinNodes : directoryNodes))
+}
+
 async function render() {
   controller?.abort()
   controller = new AbortController()
@@ -270,10 +281,12 @@ async function render() {
   const params = new URLSearchParams(query)
   document.title = 'Blood Bank — Package discovery'
   window.scrollTo(0, 0)
+  showLanding(route === '/')
+  if (route === '/') return import('./spin/app.js')
   main.innerHTML = '<p class="empty">Loading…</p>'
   main.focus({ preventScroll: true })
   try {
-    if (route === '/') await home(signal)
+    if (route === '/signal') await home(signal)
     else if (route === '/activity') await activity(params, signal)
     else if (route === '/projects') await projects(main)
     else if (route === '/authors') await authors(params, signal)
@@ -338,6 +351,7 @@ main.addEventListener('click', async (e) => {
   timeout = setTimeout(() => (status.textContent = ''), 2200)
 })
 document.addEventListener('keydown', (e) => {
+  if (!main.isConnected) return
   if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input,select,textarea')) {
     e.preventDefault()
     const field = document.querySelector('#search')

@@ -19,7 +19,7 @@ The copy button creates a setup prompt using the current site origin. A loopback
 
 ### Landing page experiments
 
-Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin, Conveyor, Claw and Flow previews and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
+Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin, Conveyor, Claw and Flow previews and the [previous Signal homepage](http://127.0.0.1:4173/#/signal). The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
 
 - [Spin](http://127.0.0.1:4173/spin/) lets you drag a centrifuge or spin it for a package. Focus the rotor and use the arrow keys to step through vials.
 - [Spin V2](http://127.0.0.1:4173/spin-v2/) draws from all packages by default. Clear Include third-party to draw only from official packages. The nine stations visualize the draw. Every package in the selected pool has equal odds, including those on the last page.
@@ -33,7 +33,7 @@ Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin,
 
 The random pickers use paginated search to fetch the selected group of eight. Package pages use a still of the Flow heart to link to GitHub, where the visitor can star the repository.
 
-The live versions of Conveyor and Claw use 3D models with depth of field and real-time lighting. The [original conveyor](http://127.0.0.1:4173/conveyor/?v=1) and [original claw](http://127.0.0.1:4173/claw/?v=1) also supply the Canvas 2D fallback. The live designs load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
+The live versions of Conveyor and Claw use 3D models with depth of field and real-time lighting. The [original conveyor](http://127.0.0.1:4173/conveyor/?v=1) and [original claw](http://127.0.0.1:4173/claw/?v=1) also supply the Canvas 2D fallback. The live designs load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The homepage uses dark Spin V3. Direct package links load the directory without the centrifuge.
 
 ## Repository census
 
