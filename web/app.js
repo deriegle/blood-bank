@@ -42,6 +42,13 @@ function browser(home) {
  <label><select id="sort" aria-label="Sort packages">${options([['featured','Featured'],['az','Name A–Z'],['za','Name Z–A'],['deps','Most dependencies']],sort)}</select></label></div>
  <div id="cards"></div><div class="pages"></div></section>`)
  document.querySelector('#search').oninput = e => {query=e.target.value; page=1; results()}
+ document.querySelector('#search').onkeydown = e => {
+  if (e.key === 'Enter') {
+   const first = document.querySelector('.card')
+   if (first && !document.querySelector('.card + .card')) location.hash=first.hash
+   else { document.querySelector('#browse').scrollIntoView(); first?.focus({preventScroll:true}) }
+  }
+ }
  document.querySelector('#category').onchange = e => {category=e.target.value;page=1;results()}
  document.querySelector('#sort').onchange = e => {sort=e.target.value;page=1;results()}
  results()
@@ -67,6 +74,7 @@ function detail(p,tag) {
  const base = 'https://github.com/'+p.repo
  const folder = p.path ? '/'+p.path : ''
  const evidence = base+'/blob/'+v.sha+folder+'/package.blood'
+ const usedBy = packages.filter(x => x.versions.some(t => t.tag === v.tag && t.dependencies.includes(p.name)) && x.repo===p.repo)
  const command = p.official ? 'blood pkg add '+p.name : 'blood pkg add github:'+p.repo+'@'+v.sha+(p.path?' --path '+p.path:'')
  const deps = v.dependencies.map(d=>{
   const target = packages.find(x=>x.name===d && x.repo===p.repo && x.versions.some(t=>t.tag===v.tag))
@@ -82,11 +90,14 @@ function detail(p,tag) {
  ${p.early?'<p class="warning">Blood marks this package as early. Its API may change.</p>':''}
  ${['bls','jwt','kzg','merkle','secp256k1','tls','tls.io','http.tls','redis'].includes(p.name)?'<p class="warning">Blood cryptography and TLS are unaudited. Avoid production use of these features.</p>':''}
  <h2>Dependencies <small>${v.dependencies.length}</small></h2><div class="chips">${deps || 'No direct dependencies listed.'}</div>
+ <h2>Used by <small>${usedBy.length}</small></h2>
+ <div class="chips">${usedBy.map(x=>`<a class="chip" href="${route(x)}/${encodeURIComponent(v.tag)}">${esc(x.name)} ↗</a>`).join('')||'No direct dependents indexed for this revision.'}</div>
  <h2>Declared capabilities</h2><p>${v.capabilities_declared===false?'Unspecified. The manifest does not restrict host access.':esc(v.capabilities.join(', ')||'No explicit capabilities listed.')}</p>
- <p>Check the <a href="${evidence}">manifest ↗</a> for transitive grants and native access.</p>
+ <p>${v.ffi?'This manifest declares a foreign function interface (FFI). ':''}Check the <a href="${evidence}">manifest ↗</a> for transitive grants and native access.</p>
  </section><aside class="panel">
  <h3>Package source</h3><a href="${base}/tree/${v.sha}${folder}">${esc(p.repo)} ↗</a><p>${esc(p.path || 'Repository root')}</p>
  <dl><dt>Repository stars</dt><dd>☆ ${p.stars.toLocaleString('en-US')}</dd><dt>Commit</dt><dd><a href="${base}/commit/${v.sha}">${v.sha.slice(0,8)} ↗</a></dd><dt>Versions</dt><dd>${p.versions.length}</dd></dl>
+ ${v.release_url ? `<a href="${base}/releases/tag/${encodeURIComponent(v.tag)}">Release notes ↗</a><br>` : ''}
  <a href="${evidence}">package.blood ↗</a><br><a href="/api/v1/packages/${p.id}.json">View JSON ↗</a>
  </aside></div></article>${agentBar()}`
  document.querySelector('#version').onchange=e=>{location.hash=route(p)+'/'+encodeURIComponent(e.target.value)}
@@ -123,6 +134,10 @@ function render(){
  window.scrollTo(0,0)
 }
 document.addEventListener('click',async e=>{
+ if (e.target.closest('.logo')) {
+  query=category='';page=1;sort='featured'
+  if(location.hash==='#/')render()
+ }
  const button=e.target.closest('button')
  if(!button)return
  const {copy:text,query:q,page:delta}=button.dataset
@@ -147,12 +162,13 @@ document.addEventListener('click',async e=>{
   document.querySelector('#search').focus()
  }
  if(delta){page+=Number(delta);results()}
- if(delta || q!==undefined)document.querySelector('#browse').scrollIntoView()
+ if(delta || q)document.querySelector('#browse').scrollIntoView()
 })
 document.addEventListener('keydown',e=>{
  if(e.key==='/'&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)){
   e.preventDefault()
-  if(!document.querySelector('#search'))location.hash='#/packages'
+  if(document.querySelector('#search')) return document.querySelector('#search').focus()
+  location.hash='#/packages'
   setTimeout(()=>document.querySelector('#search')?.focus(),0)
  }
 })

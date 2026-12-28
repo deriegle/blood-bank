@@ -145,3 +145,14 @@ nav{gap:10px}
 .bar{font-size:12px}
 .hero img{top:27px}
 }
+.card h3 { min-width:0 }
+.card p { overflow-wrap:anywhere }
+@media(min-width:981px) and (max-width:1210px){
+.hero h1 { font-size:5.55vw }
+}
+@media(max-width:360px){
+.bar{gap:4px}
+.logo{font-size:16px}
+nav{gap:8px}
+select{max-width:calc(45vw - 6px);font-size:11px}
+}
