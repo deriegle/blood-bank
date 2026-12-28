@@ -29,6 +29,7 @@ export async function siteServer(directory) {
         return response.writeHead(404).end('Not found');
       }
       const data = await readFile(file);
+      if (path.startsWith('/api/v1/')) response.setHeader('Access-Control-Allow-Origin', '*');
       response.writeHead(200, {
         'Content-Type': types[extname(file)] || 'application/octet-stream',
         'Content-Length': data.length,

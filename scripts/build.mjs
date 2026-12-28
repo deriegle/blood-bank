@@ -52,6 +52,8 @@ async function generate(root, output, catalog) {
     await copyFile(join(root, file), join(output, file));
   }
   await copyFile(join(output, 'skills/blood-bank/SKILL.md'), join(output, 'SKILL.md'));
+  // Cloudflare static hosting reads this file when deploying the directory.
+  await writeFile(join(output, '_headers'), '/api/v1/*\n  Access-Control-Allow-Origin: *\n');
   await mkdir(join(api, 'packages'), { recursive: true });
   await mkdir(join(api, 'versions'), { recursive: true });
   await json('index.json', { packages });

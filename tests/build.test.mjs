@@ -80,6 +80,8 @@ test('server reads static files, supports HEAD and rejects writes and directory 
     assert.equal(await (await get(path)).text(), expected);
   }
   const response = await get('/api/v1/index.json');
+  assert.equal(response.headers.get('access-control-allow-origin'), '*');
+  assert.match(await readFile(join(dist, '_headers'), 'utf8'), /Access-Control-Allow-Origin: \*/);
   assert.match(response.headers.get('content-type'), /^application\/json/);
   assert.deepEqual((await response.json()).packages, [item]);
   assert.equal(await (await get('/', 'HEAD')).text(), '');
