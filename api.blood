@@ -1,0 +1,141 @@
+namespace bank
+
+priv struct Index {
+    catalog: Catalog
+    meta: str
+    categories: str
+    endpoints: str
+}
+
+priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.Malformed } {
+    let catalog = decode_catalog(raw)?
+    let names: Vec<str> = []
+    for p in catalog.packages {
+        if !names.contains(p.category) { names.push(p.category.clone()) }
+    }
+    names.sort()
+    let hash = std.enc.hex_32(std.crypto.sha256(raw.trim()))
+    let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
+    Index { catalog: move catalog, meta: move meta, categories: std.json.encode(names), endpoints: endpoints.clone() }
+}
+
+priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {
+    let params: Map<str,str> = Map.new()
+    for (key, value) in http.parse_query_pairs(raw)? {
+        if params.contains(key) { fail std.Malformed { at: 0 } }
+        params.insert(key.clone(), value.clone())
+    }
+    params
+}
+
+priv fn digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for c in s.chars() { if c < 48 || c > 57 { return false } }
+    true
+}
+
+priv fn number(s: str, max: u64) -> u64 fails { std.Malformed } {
+    let n = std.num.parse_u64(s) ?? (max + 1)
+    if !digits(s) || n > max { fail std.Malformed { at: 0 } }
+    n
+}
+
+priv fn score(p: Library, sort: str, term: str, words: Vec<str>) -> u64 {
+    if sort == "stars" { return 9007199254740991 - p.stars }
+    if sort == "deps" { return std.u64.MAX - p.versions[0].dependencies.len() }
+    if sort != "featured" { return 0 }
+    if !term.is_empty() && std.text.lower(p.name) == term { return 0 }
+    if !words.is_empty() && std.text.lower(p.name).starts_with(words[0]) { return 1 }
+    let featured = ["http","redis","ui","csv","grpc","image","pg","regex","git","svg","tui","bsqlite"]
+    for i in 0..featured.len() {
+        if p.name == featured[i] { return i + 2 }
+    }
+    featured.len() + 2
+}
+
+@derive(std.Json)
+priv struct Summary {
+    id: str
+    name: str
+    repo: str
+    path: str
+    description: str
+    category: str
+    official: bool
+    stars: u64
+    early: bool
+    ffi: bool
+    latest: str
+}
+
+priv struct Hit { at: u64, rank: u64, name: str }
+
+priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    let allowed: Vec<str> = ["q","page","per_page","sort","repo","min_stars","category","includeThirdParty","early","ffi"]
+    for key in params.keys() {
+        if !allowed.contains(key) { fail std.Malformed { at: 0 } }
+    }
+    for key in ["includeThirdParty","early","ffi"] {
+        let value = params.get(key) ?? "false"
+        if value != "true" && value != "false" { fail std.Malformed { at: 0 } }
+    }
+    let sort = params.get("sort") ?? "featured"
+    let sorts: Vec<str> = ["featured","az","za","deps","stars"]
+    let q = params.get("q") ?? ""
+    let length: u64 = 0
+    for c in q.chars() { length += if c > 65535 { 2 } else { 1 } }
+    let repo = std.text.lower(params.get("repo") ?? "")
+    let category = params.get("category") ?? ""
+    let page_text = params.get("page") ?? "1"
+    let size = params.get("per_page") ?? "12"
+    if !sorts.contains(sort) || length > 160 || page_text.starts_with("0") || size.starts_with("0") || (params.contains("repo") && (!valid(repo) || repo.split("/")[0].contains("."))) {
+        fail std.Malformed { at: 0 }
+    }
+    let stars = number(params.get("min_stars") ?? "0", 9007199254740991)?
+    let page = number(page_text, 360287970189639)?
+    let limit = number(size, 25)?
+    let term = std.text.lower(q.trim())
+    let words = std.text.split_whitespace(term)
+    let mixed = (params.get("includeThirdParty") ?? "false") == "true"
+    let hits: Vec<Hit> = []
+    let packages = index.catalog.packages
+    for i in 0..packages.len() {
+        let p = packages[i]
+        if (!mixed && !p.official) || p.stars < stars { continue }
+        if !repo.is_empty() && std.text.lower(p.repo) != repo { continue }
+        if !category.is_empty() && p.category != category { continue }
+        if params.contains("early") && (!p.official || (params.get("early") ?? "") != "${p.early}") { continue }
+        if params.contains("ffi") && (params.get("ffi") ?? "") != "${p.versions[0].ffi}" { continue }
+        let text = std.text.lower("${p.name} ${p.description} ${p.category} ${p.repo}")
+        let found = true
+        for word in words { if !text.contains(word) { found = false } }
+        if found { hits.push(Hit { at: i, rank: score(p,sort,term,words), name: p.name.clone() }) }
+    }
+    hits.sort_by({ a,b =>
+        if a.rank < b.rank { Ordering.Less }
+        else if a.rank > b.rank { Ordering.Greater }
+        else if sort == "za" { std.text.cmp(b.name,a.name) }
+        else { std.text.cmp(a.name,b.name) }
+    })
+    let start = (page - 1) * limit
+    let items: Vec<Summary> = []
+    for i in start..(start + limit) {
+        if i >= hits.len() { break }
+        let p = packages[hits[i].at]
+        items.push(Summary {
+            id: p.id.clone(), name: p.name.clone(), repo: p.repo.clone(), path: p.path.clone(),
+            description: p.description.clone(), category: p.category.clone(), official: p.official,
+            stars: p.stars, early: p.early, ffi: p.versions[0].ffi, latest: p.versions[0].tag.clone()
+        })
+    }
+    let pages = (hits.len() + limit - 1) / limit
+    "\"items\":${std.json.encode(items)},\"total\":${hits.len()},\"page\":$page,\"per_page\":$limit,\"total_pages\":$pages,\"categories\":${index.categories}"
+}
+
+test "bounded numeric parameters" {
+    assert (number("25",25) ?? 0) == 25
+    assert (number("26",25) ?? 0) == 0
+    assert (number("-1",25) ?? 0) == 0
+    assert parameters("q=hello+world")?.get("q")? == "hello world"
+}

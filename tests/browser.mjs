@@ -1,14 +1,9 @@
 import { previewChecks } from './previews.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { once } from 'node:events'
-import { siteServer } from '../scripts/serve.mjs'
 
 const browser = await chromium.launch()
-const server = await siteServer('dist')
-server.listen(0, '127.0.0.1')
-await once(server, 'listening')
-const base = 'http://127.0.0.1:' + server.address().port
+const base = process.env.BANK_URL || "http://127.0.0.1:4173"
 const errors = []
 try {
   const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })
@@ -157,5 +152,4 @@ try {
   )
 } finally {
   await browser.close()
-  server.close()
 }

@@ -1,0 +1,87 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Revision {
+    tag: str
+    sha: str
+    release_url: str
+    dependencies: Vec<str>
+    capabilities: Vec<str>
+    capabilities_declared: bool
+    ffi: bool
+}
+
+@derive(std.Json)
+priv struct Library {
+    id: str
+    name: str
+    repo: str
+    path: str
+    stars: u64
+    official: bool
+    versions: Vec<Revision>
+    category: str
+    description: str
+    early: bool = false
+}
+
+@derive(std.Json)
+priv struct Catalog {
+    generated_at: str
+    packages: Vec<Library>
+}
+
+priv fn slug(s: str) -> bool {
+    !s.is_empty() && !s.starts_with(".") && valid("x/$s") && !s.contains("/")
+}
+
+priv fn safe_path(path: str) -> bool {
+    if path.is_empty() { return true }
+    for part in path.split("/") {
+        if !slug(part) { return false }
+    }
+    true
+}
+
+priv fn commit_id(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for c in s.chars() {
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
+priv fn validate(catalog: Catalog) fails { std.Malformed } {
+    let _ = std.time.parse_rfc3339(catalog.generated_at)?
+    if catalog.packages.is_empty() { fail std.Malformed { at: 0 } }
+    let ids: Vec<str> = []
+    for p in catalog.packages {
+        let id = std.text.lower(p.id)
+        if !slug(id) || ids.contains(id) || p.name.trim().is_empty() || !valid(p.repo) || !safe_path(p.repo) || !safe_path(p.path) || p.versions.is_empty() || p.stars > 9007199254740991 {
+            fail std.Malformed { at: ids.len() }
+        }
+        ids.push(move id)
+        let tags: Vec<str> = []
+        for v in p.versions {
+            if v.tag.trim().is_empty() || tags.contains(v.tag) || !commit_id(v.sha) {
+                fail std.Malformed { at: ids.len() }
+            }
+            tags.push(v.tag.clone())
+            for dep in v.dependencies { if dep.trim().is_empty() { fail std.Malformed { at: ids.len() } } }
+            for cap in v.capabilities { if cap.trim().is_empty() { fail std.Malformed { at: ids.len() } } }
+        }
+    }
+}
+
+priv fn decode_catalog(raw: str) -> Catalog fails { std.json.Bad, std.Malformed } {
+    let catalog: Catalog = std.json.decode(raw)?
+    validate(catalog)?
+    catalog
+}
+
+test "catalog validation" {
+    assert commit_id("c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170")
+    assert !safe_path("../secret")
+    assert !slug("a/b")
+    assert safe_path("pkg/http")
+}

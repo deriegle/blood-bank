@@ -1,0 +1,55 @@
+{
+  "search": {
+    "path": "/api/v1/search",
+    "description": "Find packages by keyword or browse a page of summaries.",
+    "parameters": {
+      "q": "Up to 160 characters",
+      "page": "Positive integer starting at 1",
+      "per_page": {
+        "default": 12,
+        "maximum": 25
+      },
+      "category": "Exact category",
+      "includeThirdParty": "Optional boolean. Defaults to false (official only). Set true to also include community packages.",
+      "min_stars": "Inclusive minimum GitHub repository stars, nonnegative integer",
+      "repo": "Exact GitHub owner/repository, case insensitive",
+      "early": "true or false for the early designation in the package guide",
+      "ffi": "true or false for an FFI declaration in the latest indexed manifest",
+      "sort": [
+        "featured",
+        "az",
+        "za",
+        "deps",
+        "stars"
+      ]
+    },
+    "returns": [
+      "items",
+      "total",
+      "page",
+      "per_page",
+      "total_pages",
+      "categories"
+    ]
+  },
+  "package": {
+    "path": "/api/v1/packages/{id}.json",
+    "description": "Package metadata and revisions, newest first.",
+    "parameters": {
+      "version": "Optional exact tag, numeric release with or without v, or latest. Filters versions and relations. Omit for all revisions."
+    },
+    "returns": [
+      "package",
+      "relations",
+      "available_tags"
+    ]
+  },
+  "versions": {
+    "path": "/api/v1/versions/{id}.json",
+    "description": "Tagged revisions with commit SHA, dependencies and capabilities.",
+    "returns": [
+      "id",
+      "versions"
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Link { id: str, name: str }
+
+@derive(std.Json)
+priv struct Relations {
+    id: str
+    tag: str
+    direct: Vec<Link>
+    usedBy: Vec<Link>
+}
+
+priv fn related(catalog: Catalog, p: Library, v: Revision) -> Relations {
+    let result = Relations { id: p.id.clone(), tag: v.tag.clone(), direct: [], usedBy: [] }
+    let targets: Map<str,str> = Map.new()
+    for other in catalog.packages {
+        if p.repo != other.repo { continue }
+        for rev in other.versions {
+            if rev.tag != v.tag { continue }
+            targets.insert(other.name.clone(), other.id.clone())
+            if rev.dependencies.contains(p.name) {
+                result.usedBy.push(Link { id: other.id.clone(), name: other.name.clone() })
+            }
+            break
+        }
+    }
+    for dep in v.dependencies {
+        if targets.get_cloned(dep) is .Some(id) {
+            result.direct.push(Link { id: move id, name: dep.clone() })
+        }
+    }
+    result
+}
+
+priv fn numeric_tag(tag: str) -> str {
+    let text = if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }
+    let parts = text.split(".")
+    if parts.len() != 3 { return "" }
+    for part in parts { if !digits(part) { return "" } }
+    text
+}
+
+priv struct Answer { status: u16, fields: str }
+
+priv fn error_response(status: u16, message: str) -> Answer {
+    Answer { status: status, fields: "\"error\":${std.json.encode(message)}" }
+}
+
+priv fn details(catalog: Catalog, p: Library, raw: str) -> Answer {
+    let tags: Vec<str> = []
+    for v in p.versions { tags.push(v.tag.clone()) }
+    let item = p.clone()
+    if !raw.is_empty() {
+        let params = parameters(raw) ?? Map.new()
+        let version = params.get("version") ?? ""
+        if params.len() != 1 || version.trim().is_empty() { return error_response(400,"Expected a single nonempty version parameter.") }
+        let numeric = numeric_tag(version)
+        item.versions = []
+        for v in p.versions {
+            if version == "latest" || version == v.tag || (!tags.contains(version) && !numeric.is_empty() && numeric == numeric_tag(v.tag)) {
+                item.versions.push(v.clone())
+                break
+            }
+        }
+        if item.versions.is_empty() { return error_response(404,"Version not found for this package.") }
+    }
+    let relations: Vec<Relations> = []
+    for v in item.versions { relations.push(related(catalog,p,v)) }
+    Answer { status: 200, fields: "\"package\":${std.json.encode(item)},\"available_tags\":${std.json.encode(tags)},\"relations\":${std.json.encode(relations)}" }
+}
+
+priv fn api(index: Index, path: str, raw: str) -> Answer {
+    if path == "/api/discovery" {
+        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.catalog.packages.len()}" }
+    }
+    if path == "/api/v1/search" {
+        let fields = search(index,raw) ?? ""
+        if fields.is_empty() { return error_response(400,"Invalid search parameters. See /api/discovery for supported keys and limits.") }
+        return Answer { status: 200, fields: move fields }
+    }
+    for p in index.catalog.packages {
+        if path == "/api/v1/packages/${p.id}.json" { return details(index.catalog,p,raw) }
+        if path == "/api/v1/versions/${p.id}.json" {
+            return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"versions\":${std.json.encode(p.versions)}" }
+        }
+    }
+    error_response(404,"Unknown endpoint or package")
+}
+
+test "API rejects unbounded access" {
+    let index = Index { catalog: Catalog { generated_at: "", packages: [] }, meta: "", categories: "[]", endpoints: "{}" }
+    assert api(index,"/api/v1/search","").status == 200
+    assert api(index,"/api/v1/index.json","").status == 404
+    for query in ["page=0","per_page=26","q=a&q=b","includeThirdParty=yes","sort=random","repo=no","min_stars=-1","unknown=x"] {
+        assert api(index,"/api/v1/search",query).status == 400
+    }
+}
