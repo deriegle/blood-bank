@@ -22,7 +22,8 @@ priv struct Library {
     versions: Vec<Revision>
     category: str
     description: str
-    early: bool = false
+    @std.Json(omit_empty)
+    early: Option<bool> = .None
 }
 
 @derive(std.Json)

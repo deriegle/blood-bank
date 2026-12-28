@@ -44,24 +44,37 @@ priv layer Web(move index: Index, move files: Map<str,Asset>): http.App {
         }
         if !read { return http.Response.text(405,"Read only").with_header("Allow","GET, HEAD") }
         if files.contains("$path/index.html") {
-            return http.Response.text(308,"").with_header("Location","$path/")
+            let query = std.text.from_utf8_slice(req.query()) ?? ""
+            let suffix = if query.is_empty() { "" } else { "?$query" }
+            return http.Response.text(308,"").with_header("Location","$path/$suffix")
         }
         let key = if path.ends_with("/") { "${path}index.html" } else { path.clone() }
         let .Some(file) = files.get_cloned(key) else { return http.Response.text(404,"Not found") }
         http.Response.bytes(200,move file.body).with_content_type(file.mime)
+            .with_header("X-Content-Type-Options","nosniff")
+            .with_header("Cache-Control","no-cache")
     }
 }
 
-priv fn serve(port: u16) needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
+priv fn load_index() -> Index needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let endpoints = std.sys.Fs.read_text("data/endpoints.json")?
     let _ = std.json.Doc.parse(endpoints)?
-    let index = make_index(std.sys.Fs.read_text("data/catalog.json")?,endpoints)?
+    make_index(std.sys.Fs.read_text("data/catalog.json")?,endpoints)?
+}
+
+priv fn load_assets() -> Map<str,Asset> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let files: Map<str,Asset> = Map.new()
     assets(mut files,"")?
     if !files.contains("/index.html") { fail std.Malformed { at: 0 } }
     let skill = Asset { mime: "text/markdown; charset=utf-8", body: std.sys.Fs.read("skills/blood-bank/SKILL.md")? }
     files.insert("/SKILL.md",skill.clone())
     files.insert("/skills/blood-bank/SKILL.md",move skill)
+    files
+}
+
+priv fn serve(port: u16) needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
+    let index = load_index()?
+    let files = load_assets()?
     std.sys.Stdio.eprintln("Serving ${index.catalog.packages.len()} packages at http://127.0.0.1:$port")
     provide { Web(move index,move files) } { http.serve(port)? }
 }

@@ -63,7 +63,8 @@ priv struct Summary {
     category: str
     official: bool
     stars: u64
-    early: bool
+    @std.Json(omit_empty)
+    early: Option<bool>
     ffi: bool
     latest: str
 }
@@ -105,7 +106,7 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
         if (!mixed && !p.official) || p.stars < stars { continue }
         if !repo.is_empty() && std.text.lower(p.repo) != repo { continue }
         if !category.is_empty() && p.category != category { continue }
-        if params.contains("early") && (!p.official || (params.get("early") ?? "") != "${p.early}") { continue }
+        if params.contains("early") && p.early != .Some((params.get("early") ?? "") == "true") { continue }
         if params.contains("ffi") && (params.get("ffi") ?? "") != "${p.versions[0].ffi}" { continue }
         let text = std.text.lower("${p.name} ${p.description} ${p.category} ${p.repo}")
         let found = true

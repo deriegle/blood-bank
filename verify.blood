@@ -1,0 +1,101 @@
+namespace bank
+
+// Exercise the on-disk release using the same loader and routes as the server.
+priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let index = load_index()?
+    let files = load_assets()?
+    if !files.contains("/SKILL.md") || files.contains("/data/catalog.json") { fail std.Malformed { at: 0 } }
+    let count = index.catalog.packages.len()
+    let seen: Map<str,bool> = Map.new()
+    let pages = (count + 24) / 25
+    for page in 1..=pages {
+        let response = api(index,"/api/v1/search","sort=az&includeThirdParty=true&page=$page&per_page=25")
+        let body = "{${response.fields}}"
+        let root = std.json.Cursor.new(body)
+        if root.field("total")?.as_u64()? != count || root.field("total_pages")?.as_u64()? != pages { fail std.Malformed { at: page } }
+        let items = root.field("items")?
+        let hits: u64 = 0
+        while true {
+            let .Some(item) = items.next_elem()? else { break }
+            let id = item.field("id")?.as_str()?
+            hits += 1
+            if hits > 25 || seen.contains(id) || item.get_field("versions")? is .Some(_) { fail std.Malformed { at: page } }
+            seen.insert(move id,true)
+        }
+    }
+    let revisions: u64 = 0
+    for p in index.catalog.packages {
+        if !seen.contains(p.id) { fail std.Malformed { at: revisions } }
+        let detail = api(index,"/api/v1/packages/${p.id}.json","")
+        let history = api(index,"/api/v1/versions/${p.id}.json","")
+        let body = "{${detail.fields}}"
+        let versions = "{${history.fields}}"
+        let item: Library = std.json.Cursor.new(body).field("package")?.decode()?
+        let records: Vec<Revision> = std.json.Cursor.new(versions).field("versions")?.decode()?
+        if std.json.encode(item) != std.json.encode(p) || std.json.encode(records) != std.json.encode(p.versions) { fail std.Malformed { at: revisions } }
+        revisions += records.len()
+    }
+    std.sys.Stdio.eprintln("Verified $count packages, $revisions revisions and ${files.len()} public assets")
+}
+
+priv fn fixture() -> Index fails { std.json.Bad, std.Malformed } {
+    let sha = "1111111111111111111111111111111111111111"
+    let a = Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: ["b"], capabilities: [], capabilities_declared: true, ffi: true }
+    let b = Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: [], capabilities: [], capabilities_declared: true, ffi: false }
+    let old = b.clone()
+    old.tag = "v0.1.0"
+    let first = Library { id: "a", name: "a", path: "pkg/a", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test one", early: .Some(true), versions: [move a,move old] }
+    let second = Library { id: "b", name: "b", path: "pkg/b", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test two", early: .Some(false), versions: [b.clone()] }
+    let third = Library { id: "c", name: "c", path: "", repo: "org/app", stars: 8, official: false, category: "Events", description: "events", versions: [move b] }
+    let catalog = Catalog { generated_at: "2026-01-01T00:00:00Z", packages: [move first,move second,move third] }
+    make_index(std.json.encode(catalog),"{}")?
+}
+
+test "official defaults and combined filters precede pagination" {
+    let index = fixture()?
+    assert api(index,"/api/v1/search","").fields.contains("\"total\":2")
+    assert api(index,"/api/v1/search","includeThirdParty=true&repo=ORG%2Fapp&category=Events&ffi=false&min_stars=8").fields.contains("\"id\":\"c\"")
+    assert api(index,"/api/v1/search","includeThirdParty=true&min_stars=9").fields.contains("\"total\":2")
+    assert api(index,"/api/v1/search","q=TEST+one&early=true&ffi=true").fields.contains("\"total\":1")
+    assert api(index,"/api/v1/search","sort=za&per_page=1&page=2").fields.contains("\"id\":\"a\"")
+    assert api(index,"/api/v1/search","page=999").fields.contains("\"items\":[]")
+}
+
+test "revision selection and tag-specific dependency edges" {
+    let index = fixture()?
+    let path = "/api/v1/packages/a.json"
+    for selector in ["latest","0.2.0","v0.2.0"] {
+        let reply = api(index,path,"version=$selector")
+        assert reply.status == 200
+        assert reply.fields.contains("\"available_tags\":[\"v0.2.0\",\"v0.1.0\"]")
+        assert reply.fields.contains("\"direct\":[{\"id\":\"b\"")
+    }
+    assert api(index,path,"version=0.1.0").fields.contains("\"direct\":[]")
+    assert api(index,"/api/v1/packages/b.json","").fields.contains("\"usedBy\":[{\"id\":\"a\"")
+    assert api(index,path,"version=missing").status == 404
+    assert api(index,path,"version=").status == 400
+    assert api(index,path,"version=latest&version=latest").status == 400
+}
+
+test "moved community tags fail before download" {
+    let entry: Pin = std.json.decode(r#"{"repo":"org/app","repository_id":1,"name":"c","path":"","description":"","category":"Events","tags":{"v1.0.0":"1111111111111111111111111111111111111111"}}"#)?
+    let tag = Tag { name: "v1.0.0", sha: "2222222222222222222222222222222222222222" }
+    let snapshot = Snapshot { id: 1, repo: "org/app", stars: 0, manifests: [], tags: [move tag], releases: [] }
+    let result = pins(entry,snapshot) ?? []
+    assert result.is_empty()
+}
+
+priv fn accepted(catalog: Catalog) -> bool fails { std.Malformed } {
+    validate(catalog)?
+    true
+}
+
+test "invalid snapshots are rejected before publication" {
+    let catalog = fixture()?.catalog
+    let duplicate = catalog.packages[0].clone()
+    catalog.packages.push(move duplicate)
+    assert !(accepted(catalog) ?? false)
+    let broken = fixture()?.catalog
+    broken.packages[0].versions = []
+    assert !(accepted(broken) ?? false)
+}

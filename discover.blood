@@ -1,0 +1,104 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Candidate {
+    repository_id: u64
+    repo: str
+    path: str
+    fork: bool
+    repository_url: str
+}
+
+@derive(std.Json)
+priv struct Report {
+    query: str
+    pages: u64
+    incomplete: bool
+    truncated: bool
+}
+
+@derive(std.Json)
+priv struct Discovery {
+    review_required: bool
+    searches: Vec<Report>
+    candidates: Vec<Candidate>
+}
+
+priv fn candidate(item: std.json.Cursor, expected: str) -> Option<Candidate> fails { std.json.Bad } {
+    let repo = item.field("repository")?
+    if repo.field("private")?.as_bool()? { return .None }
+    if repo.get_field("visibility")? is .Some(visibility) {
+        if visibility.as_str()? != "public" { return .None }
+    }
+    let name = repo.field("full_name")?.as_str()?
+    let id = repo.field("id")?.as_u64()?
+    if id == 0 || !valid(name) || name.split("/")[0].contains(".") || std.text.lower(name) == "anomalyco/blood" { return .None }
+    let path = item.field("path")?.as_str()?
+    if path != expected && !path.ends_with("/$expected") { return .None }
+    for part in path.split("/") {
+        if part == "." || part == ".." || part.is_empty() || part.contains("\\") { return .None }
+        for c in part.chars() { if c < 32 || c == 127 { return .None } }
+    }
+    .Some(Candidate {
+        repository_id: id, repo: name.clone(), path: move path,
+        fork: repo.field("fork")?.as_bool()?, repository_url: "https://github.com/$name"
+    })
+}
+
+// This command only emits review candidates. Publishing requires an explicit pin.
+priv fn discover(token: str, pages: u64) -> Discovery needs { http.Client, std.sys.Clock } fails { http.ClientError, http.InvalidHeader, std.json.Bad } {
+    let result = Discovery { review_required: true, searches: [], candidates: [] }
+    let seen: Map<str,bool> = Map.new()
+    for filename in ["package.blood","workspace.blood"] {
+        let keyword = if filename == "package.blood" { "Package" } else { "Workspace" }
+        let report = Report { query: "$keyword filename:$filename is:public", pages: 0, incomplete: false, truncated: false }
+        let count: u64 = 0
+        for page in 1..=pages {
+            if page > 1 || !result.searches.is_empty() { std.sys.Clock.sleep(std.time.seconds(7)) }
+            let url = "https://api.github.com/search/code?q=$keyword+filename%3A$filename+is%3Apublic&per_page=100&page=$page"
+            let body = download(url,8388608,token)?
+            let root = std.json.Cursor.new(body)
+            let items = root.field("items")?
+            let before = count
+            while true {
+                let .Some(item) = items.next_elem()? else { break }
+                count += 1
+                let .Some(hit) = candidate(item,filename)? else { continue }
+                let key = "${hit.repository_id}/${hit.path}"
+                if seen.contains(key) { continue }
+                seen.insert(move key,true)
+                result.candidates.push(move hit)
+            }
+            report.pages = page
+            report.incomplete = report.incomplete || root.field("incomplete_results")?.as_bool()?
+            report.truncated = count < root.field("total_count")?.as_u64()?
+            if count - before < 100 || !report.truncated { break }
+        }
+        result.searches.push(move report)
+    }
+    result.candidates.sort_by_key({ hit => "${std.text.lower(hit.repo)}/${hit.path}" })
+    result
+}
+
+test "discovery excludes private, internal, official and unsafe paths" {
+    for record in [
+        r#"{"repository":{"private":true}}"#,
+        r#"{"repository":{"private":false,"visibility":"internal"}}"#,
+        r#"{"repository":{"private":false,"full_name":"AnomalyCo/Blood","id":1}}"#,
+        r#"{"repository":{"private":false,"full_name":"owner/test","id":1},"path":"../package.blood"}"#
+    ] {
+        assert candidate(std.json.Cursor.new(record),"package.blood")? is .None
+    }
+}
+
+test "search is deduplicated and reports incomplete pages" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Fixed } {
+        let item = r#"{"repository":{"id":1,"private":false,"full_name":"owner/app","fork":false},"path":"pkg/package.blood"}"#
+        http.ClientStubCtrl.on_get("/search/code",200,"{\"total_count\":5,\"items\":[$item,$item],\"incomplete_results\":true}")
+        let result = discover("fixture",1)?
+        assert result.candidates.len() == 1
+        assert result.searches.len() == 2
+        assert result.searches[0].incomplete && result.searches[0].truncated
+        assert result.review_required
+    }
+}
