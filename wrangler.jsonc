@@ -1,6 +1,9 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "blood-bank",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "blood-bank.org", "custom_domain": true }],
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
   "version_metadata": { "binding": "VERSION" },

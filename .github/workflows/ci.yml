@@ -5,6 +5,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy to blood-bank.org (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,9 +52,15 @@ jobs:
 
   deploy:
     needs: [blood, preview]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BANK_CLOUDFLARE_ENABLED == 'true'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && vars.BANK_CLOUDFLARE_ENABLED == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-24.04
-    environment: production
+    concurrency: blood-bank-production
+    environment:
+      name: production
+      url: https://blood-bank.org
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -60,7 +71,20 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts
       - name: Deploy Worker and container
-        run: node_modules/.bin/wrangler deploy
+        run: |
+          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID in GitHub Actions secrets}"
+          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN in GitHub Actions secrets}"
+          node_modules/.bin/wrangler deploy
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Check the public HTTPS site and API
+        run: |
+          for _ in {1..30}; do
+            if BANK_URL=https://blood-bank.org node tests/cloudflare.mjs; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Deployment finished but HTTPS checks failed. Check Cloudflare DNS, certificate status and Worker logs."
+          exit 1

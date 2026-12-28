@@ -23,14 +23,22 @@ The dry run builds the container and bundles the Worker. The browser tests exerc
 
 The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. Project suggestions still go to logs only. Do not include tokens in suggestions.
 
-The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container share a release, with no custom domain or DNS changes configured.
+The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
-## Enable GitHub deployment later
+## First release
 
-1. Run the **CI** workflow manually for a preview-only check on GitHub's Ubuntu runner. Manual runs never deploy.
-2. Prepare a Cloudflare account with Workers Paid, Containers access and a workers.dev subdomain. Create a scoped token for Worker, container and image registry deployment. Keep it out of the repository and the Blood process.
-3. In the GitHub **production** environment, set secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Limit the environment to main and consider requiring a reviewer for the first rollout.
-4. When ready to publish, set the **repository variable** `BANK_CLOUDFLARE_ENABLED` to `true`. Subsequent pushes to main can deploy once both the Blood and Wrangler checks pass. Only the deploy step receives the secrets. A successful deployment may expose a public workers.dev URL. Verify it before connecting blood-bank.org.
-5. To stop future automatic deployments, unset the variable. This leaves any already deployed service running. To revert a release, revert the commit on main and run the same pipeline.
+The [Wrangler config](../wrangler.jsonc) names the Worker `blood-bank` and connects only `blood-bank.org` as a custom domain. The account ID selects the Cloudflare account. The API token authorizes the deployment. Cloudflare manages DNS and the TLS certificate for the hostname. The `www` subdomain, workers.dev and version URLs are not configured as public endpoints.
 
-See [container scheduling](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/), [local development](https://developers.cloudflare.com/containers/guides/local-dev/), [pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [GitHub Actions authentication](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
+1. Check that the account has Workers Paid, Containers enabled, and an active `blood-bank.org` zone. Check for conflicting DNS records before the first deployment.
+2. Create a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) scoped to this account and zone. Start with **Edit Cloudflare Workers**. Include Workers Scripts and Workers Containers write access on the account and Zone Read and Workers Routes Write for the zone. Keep the token out of the repository and the Blood process.
+3. In [GitHub settings](https://github.com/deriegle/blood-bank/settings/environments), create a `production` environment limited to the main branch and set the environment secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Repository Actions secrets with those names also work. Only the deployment step references them.
+4. Open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml), select **Run workflow** on **main**, check **Deploy to blood-bank.org**, and run. The default unchecked option only runs tests. Both checks must pass before deployment.
+5. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org node tests/cloudflare.mjs`.
+
+## Subsequent releases
+
+For automatic deployment after successful CI on main, set the [repository variable](https://github.com/deriegle/blood-bank/settings/variables/actions) `BANK_CLOUDFLARE_ENABLED` to `true`. Unset it to stop future automatic deployments. Manual deployments from main remain available. To revert, revert the commit on main and deploy the resulting version.
+
+Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
+
+See [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), [container scheduling](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/), [pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [GitHub Actions authentication](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).

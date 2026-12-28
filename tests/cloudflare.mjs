@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 
-const base = 'http://127.0.0.1:8787'
+const base = process.env.BANK_URL || 'http://127.0.0.1:8787'
 async function get(path, status = 200) {
   const response = await fetch(base + path, { signal: AbortSignal.timeout(30000) })
   assert.equal(response.status, status, path)
   return response
 }
 
+assert.match(await (await get('/')).text(), /<title>Blood Bank/)
 const meta = await (await get('/api/discovery')).json()
 assert.ok(meta.package_count > 0)
 const page = await (await get('/api/v1/search?q=http&includeThirdParty=false&per_page=2')).json()
@@ -17,4 +18,4 @@ assert.match((await get('/SKILL.md')).headers.get('content-type'), /text\/markdo
 for (const path of ['/data/catalog.json', '/data/census.json', '/package.lock', '/server.blood']) {
   await get(path, 404)
 }
-console.log('Local Worker routed the snapshot and skill, and private files stayed inaccessible.')
+console.log('Verified homepage, API, skill and private file restrictions at', base)
