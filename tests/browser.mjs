@@ -9,13 +9,22 @@ const resize = async (page, width) => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, page.url())
 }
 
-const browser = await chromium.launch()
+// Hosted Linux runners have no GPU. Exercise the site's Canvas fallback there.
+const browser = await chromium.launch({
+  args: process.env.GITHUB_ACTIONS === 'true' ? ['--disable-webgl'] : [],
+})
 const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
 const errors = []
 try {
   const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })
   page.setDefaultTimeout(4000)
-  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('pageerror', (e) => {
+    console.error(e)
+    errors.push(e.message)
+  })
+  page.on('requestfailed', request => {
+    if (request.resourceType() === 'script') console.warn(request.url(), request.failure()?.errorText)
+  })
 
   page.on('response', (response) => {
     if (!response.ok() && response.status() !== 304) errors.push(response.url())
