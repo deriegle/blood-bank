@@ -1,9 +1,15 @@
 #!/bin/sh
 # Run from the project root after rendering both sequences.
 set -eu
+case "${1:-v2}" in
+  v2) root="dist/cycles" ;;
+  v3) root="dist/cycles-v3" ;;
+  *) echo "Usage: sh tools/cycles/encode.sh [v2|v3]" >&2; exit 1 ;;
+esac
+version=${1:-v2}
 for slug in conveyor claw; do
-  dir="dist/cycles/$slug"
-  web="web/$slug-v2"
+  dir="$root/$slug"
+  web="web/$slug-$version"
   frames=72
   if [ "$slug" = claw ]; then frames=96; fi
   test -s "$dir/$(printf '%04d' "$frames").png"

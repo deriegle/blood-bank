@@ -27,6 +27,7 @@ Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin,
 - [Conveyor](http://127.0.0.1:4173/conveyor/) moves glass vials along a curved belt and stops one at the red sensor.
 - [Claw](http://127.0.0.1:4173/claw/) returns a vial to its slot, moves to another slot and lifts the selected vial. Both machines use the same random draw as Spin V3. Tap again to skip the animation and reveal the same result.
 - [Conveyor V2](http://127.0.0.1:4173/conveyor-v2/) and [Claw V2](http://127.0.0.1:4173/claw-v2/) play silent Blender Cycles renders. The draw runs independently of playback. Reduced motion uses just the still. See [the editable scenes and rendering instructions](tools/cycles/README.md).
+- [Conveyor V3](http://127.0.0.1:4173/conveyor-v3/) and [Claw V3](http://127.0.0.1:4173/claw-v3/) use new Cycles scenes composed against photographic references. Compare them with V2 in [design review](http://127.0.0.1:4173/designs/#conveyor-v3).
 - [Flow](http://127.0.0.1:4173/flow/) uses a beating heart to reveal packages. Tap the heart and follow the package link. The monitor includes a pause control.
 - [Flow V2](http://127.0.0.1:4173/flow-v2/) rewards five taps with a random package. Match the 68 BPM pulse to score up to 500 points. The best score stays in this browser. Pause motion to play without scoring.
 

@@ -64,7 +64,7 @@ export async function designChecks(page, base) {
   await checkFrame('/spin/')
   await page.click('#phone')
   assert.equal(await page.locator('iframe').evaluate((el) => el.clientWidth), 390)
-  for (const variant of ['flow', 'signal', 'spin-v2', 'spin-v3', 'conveyor', 'conveyor-v2', 'claw', 'claw-v2', 'flow-v2']) {
+  for (const variant of ['flow', 'signal', 'spin-v2', 'spin-v3', 'conveyor', 'conveyor-v2', 'conveyor-v3', 'claw', 'claw-v2', 'claw-v3', 'flow-v2']) {
     await page.click('button[value="' + variant + '"]')
     await checkFrame(variant === 'signal' ? '/' : '/' + variant + '/')
     await page.reload()
@@ -77,7 +77,7 @@ export async function designChecks(page, base) {
 
 async function pickerChecks(page, root) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  for (const variant of ['spin-v2','spin-v3','conveyor','claw','conveyor-v2','claw-v2','flow-v2']) {
+  for (const variant of ['spin-v2','spin-v3','conveyor','claw','conveyor-v2','claw-v2','conveyor-v3','claw-v3','flow-v2']) {
     await page.goto(new URL(variant+'/',root).href)
     for (const width of [320,390,768,1024,1440]) {
       await page.setViewportSize({width,height:860})
@@ -110,22 +110,26 @@ async function pickerChecks(page, root) {
         await page.locator('#field:not([hidden])').waitFor({timeout:12000})
         await page.locator('#spin').click()
         await page.locator('#field[hidden]').waitFor({state:'attached'})
-      } else if (variant.endsWith('-v2')) {
+      } else if (/^(claw|conveyor)-v/.test(variant)) {
         const video = page.locator('#machine video')
         const chosen = await page.locator('#sample').getAttribute('href')
+        const height = {'claw-v3':848, 'conveyor-v3':640}[variant] || 648
         assert.equal(await video.getAttribute('src'), null)
         await page.waitForFunction(() => document.querySelector('#machine img').naturalWidth === 960)
+        assert.equal(await page.locator('#machine img').evaluate(el => el.naturalHeight),height)
+        const bounds = await page.locator('#machine').boundingBox()
+        assert.ok(Math.abs(bounds.height - bounds.width * height / 960) < 1)
         for (const skip of [true,false]) {
           await page.locator('#machine').press('Enter')
           await video.waitFor({timeout:8000})
-          assert.ok(await video.evaluate(el => el.videoWidth === 960 && el.muted))
+          assert.ok(await video.evaluate((el,h) => el.videoWidth === 960 && el.videoHeight === h && el.muted,height))
           assert.ok(await page.locator('#third').isDisabled())
           if (skip) await page.locator('#spin').click()
           await video.waitFor({state:'hidden',timeout:8000})
           assert.equal(await page.locator('#sample').getAttribute('href'),chosen)
           assert.ok(await page.locator('#third').isEnabled())
         }
-        if (variant === 'claw-v2') {
+        if (variant.startsWith('claw-')) {
           await page.locator('#spin').click()
           await video.waitFor()
           assert.equal(await video.getAttribute('src'),'./return.webm')

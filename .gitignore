@@ -7,3 +7,6 @@ node_modules/
 /bank
 
 /data/census-cache/
+
+tools/cycles/__pycache__/
+tools/cycles/**/*.blend[0-9]*
