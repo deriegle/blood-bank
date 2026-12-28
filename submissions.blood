@@ -1,0 +1,79 @@
+namespace bank
+
+@derive(std.Json)
+priv struct ProjectSubmission {
+    name: str
+    url: str
+    description: str
+}
+
+// Reject terminal controls and Unicode line separators. JSON encoding escapes
+// ordinary newlines in descriptions, keeping each submission on one log line.
+priv fn submission_text(value: str, limit: u64) -> bool {
+    if value.is_empty() || std.text.char_count(value) > limit { return false }
+    for c in value.chars() {
+        if (c < 32 && c != 9 && c != 10 && c != 13) || (c >= 127 && c <= 159) || c == 8232 || c == 8233 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn submission_url(value: str) -> bool fails { http.BadUrl } {
+    let url = http.parse_url(value)?
+    url.scheme == .Https && !url.host.is_empty()
+}
+
+priv fn project_answer(method: http.Method, media: str, body: [u8]) -> Answer needs { std.sys.Stdio } {
+    if method != .Post { return error_response(405,"Use POST to suggest a project.") }
+    if std.text.lower(std.text.splitn(media,";",2)[0].trim()) != "application/json" {
+        return error_response(415,"Send application/json.")
+    }
+    if body.len > 16384 { return error_response(413,"Maximum submission size is 16 KiB.") }
+    let text = std.text.from_utf8_slice(body) ?? ""
+    let item: ProjectSubmission = std.json.decode(text) ?? ProjectSubmission { name: "", url: "", description: "" }
+    item.name = item.name.trim().clone()
+    item.url = item.url.trim().clone()
+    item.description = item.description.trim().clone()
+    if !submission_text(item.name,100) || !submission_text(item.description,500) {
+        return error_response(400,"Provide a project name (1–100 characters) and description (1–500 characters).")
+    }
+    if !submission_text(item.url,2048) || !(submission_url(item.url) ?? false) {
+        return error_response(400,"Provide an HTTPS project URL of up to 2048 characters.")
+    }
+    // Log only the validated fields. No network fetch, catalog change or queue.
+    std.sys.Stdio.eprintln("project_submission ${std.json.encode(item)}")
+    Answer { status: 202, fields: "\"accepted\":true,\"stored\":false" }
+}
+
+test "project submissions emit a single structured log without extra fields" {
+    provide { std.sys.Stdio.Capture } {
+        let raw = r#"{"name":"  Scene ","url":"https://example.org/demo","description":"First\nSecond","extra":"ignored"}"#
+        let answer = project_answer(.Post,"Application/JSON; charset=utf-8",raw)
+        assert answer.status == 202
+        let logged = std.sys.Stdio.Capture.stderr_text()?
+        assert logged.contains("\"name\":\"Scene\"")
+        assert logged.contains("First\\nSecond")
+        assert !logged.contains("ignored")
+        assert std.text.count(logged,"\n") <= 1
+    }
+}
+
+test "invalid project requests are never logged" {
+    provide { std.sys.Stdio.Capture } {
+        assert project_answer(.Get,"","").status == 405
+        assert project_answer(.Post,"text/plain","{}").status == 415
+        assert project_answer(.Post,"application/json",std.text.repeat("x",16385)).status == 413
+        for body in [
+            "{",
+            "{}",
+            r#"{"name":"  ","url":"https://example.org","description":"Demo"}"#,
+            r#"{"name":"Scene","url":"javascript:demo","description":"Demo"}"#,
+            r#"{"name":"Scene","url":"https://user:pass@example.org/","description":"Demo"}"#,
+            r#"{"name":"Scene","url":"https://example.org","description":"\u001b[31mred"}"#
+        ] {
+            assert project_answer(.Post,"application/json",body).status == 400
+        }
+        assert std.sys.Stdio.Capture.stderr_text()?.is_empty()
+    }
+}

@@ -6,11 +6,11 @@ Help a developer or coding agent answer “Which Blood package does this, which 
 
 ## Launch decision
 
-Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, the read-only HTTP API and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.
+Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, package lookups and log-only project submissions and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.
 
 ### First local release
 
-The [README](README.md) covers running, refreshing and testing this version. The catalog contains 116 official packages and one reviewed community package across 801 revisions. Each refresh reuses identical manifest blobs across tags and validates the complete snapshot before replacement. The server loads the snapshot at startup. Keep the previous release available for rollback. Candidate discovery requires human review. Durable crawl state and automated publication remain future work.
+The [README](README.md) covers running, refreshing and testing this version. The combined catalog contains 116 official packages, one tagged community package and 2,666 additional third-party manifests. Tagged packages account for 801 revisions. Each refresh reuses identical manifest blobs across tags and validates the complete snapshot before replacement. The server loads the snapshot at startup. Keep the previous release available for rollback. Candidate discovery requires human review. Durable crawl state and automated publication remain future work.
 
 **Launch blocker** — Blood 0.0.25 labels its TLS and cryptography pre-alpha and unaudited. Resolve outbound HTTPS readiness before production indexing or use of production credentials. Review inbound HTTPS termination, resource limits and process supervision separately.
 
@@ -53,7 +53,7 @@ The [saved report](data/census.json) covers 1,233 unique public non-fork reposit
 | Distinct manifest names | 2,326 |
 | Unresolved member entries | 703 across 96 repositories |
 
-The scan used 24 repository search pages and 4,539 raw file requests, including 2,073 explicit workspace member checks. The results represent default branches observed during the run. They include apps and examples, omit untagged repositories and leave glob patterns and excess members unresolved. No candidate was added to the public catalog. Distinct names can collide, so keep repository ID and path with each candidate.
+The scan used 24 repository search pages and 4,539 raw file requests, including 2,073 explicit workspace member checks. The results represent default branches observed during the run. They include apps and examples, omit untagged repositories and leave glob patterns and excess members unresolved. The site and search API include observed manifests by default and label their provenance. The Projects page accepts suggestions in server logs only. Distinct names can collide, so keep repository ID and path with each candidate.
 
 The report occupied about 1 MiB. Keep JSON for the read-only snapshot. Revisit crawl storage when tracking multiple scans, resolving globs and refreshing individual repositories.
 

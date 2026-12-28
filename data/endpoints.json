@@ -1,7 +1,7 @@
 {
   "search": {
     "path": "/api/v1/search",
-    "description": "Find packages by keyword or browse a page of summaries.",
+    "description": "Search all indexed packages, including unreviewed manifests from libraries, apps and examples. Each result includes official (boolean) and latest (null when no tagged version is indexed).",
     "parameters": {
       "q": "Up to 160 characters",
       "page": "Positive integer starting at 1",
@@ -10,7 +10,7 @@
         "maximum": 25
       },
       "category": "Exact category",
-      "includeThirdParty": "Optional boolean. Defaults to false (official only). Set true to also include community packages.",
+      "includeThirdParty": "Defaults to true. Set false for official packages only.",
       "min_stars": "Inclusive minimum GitHub repository stars, nonnegative integer",
       "repo": "Exact GitHub owner/repository, case insensitive",
       "early": "true or false for the early designation in the package guide",
@@ -22,7 +22,7 @@
         "deps",
         "stars"
       ],
-      "author": "Exact GitHub repository owner, case insensitive. Include third-party packages with includeThirdParty=true."
+      "author": "Exact GitHub repository owner, case insensitive."
     },
     "returns": [
       "items",
@@ -35,7 +35,7 @@
   },
   "package": {
     "path": "/api/v1/packages/{id}.json",
-    "description": "Package metadata and revisions, newest first.",
+    "description": "Check package.official for provenance. Untagged entries have an empty versions list, observed_at and a default-branch manifest. Omit version to inspect those entries.",
     "parameters": {
       "version": "Optional exact tag, numeric release with or without v, or latest. Filters versions and relations. Omit for all revisions."
     },
@@ -50,23 +50,8 @@
     "description": "Tagged revisions with commit SHA, dependencies and capabilities.",
     "returns": [
       "id",
-      "versions"
-    ]
-  },
-  "census": {
-    "path": "/api/v1/census",
-    "description": "Unreviewed default-branch manifests, including apps and examples. No verified releases or installation instructions. Sorted by repository stars.",
-    "parameters": {
-      "q": "Name, repository or path",
-      "page": "Positive integer, 24 entries per page",
-      "author": "Exact GitHub repository owner, case insensitive"
-    },
-    "returns": [
-      "items",
-      "total",
-      "page",
-      "total_pages",
-      "observed_at"
+      "versions",
+      "official"
     ]
   }
 }

@@ -1,3 +1,4 @@
+import { projects } from './projects.js'
 import { drawCell } from './cell.js'
 
 const main = document.querySelector('main')
@@ -33,12 +34,16 @@ const prompt = () =>
   `<section class="agent"><div class="rail"><h2>Use with your agent</h2><a href="#/skill">View skill ↗</a></div>${box(skill)}</section>`
 const packageLink = (id, tag) =>
   '#/package/' + encodeURIComponent(id) + (tag ? '?version=' + encodeURIComponent(tag) : '')
+const ownerLink = (owner) => '#/search?' + new URLSearchParams({ author: owner })
+const badge = (p) => `<span class="origin ${p.official ? 'official' : 'third-party'}">${p.official ? 'Official' : 'Third-party'}</span>`
+const publisher = (p) => `<p class="links">${badge(p)} <a href="${ownerLink(p.repo.split('/')[0])}">${esc(p.repo)}</a> · ${p.stars.toLocaleString('en-US')} repository stars</p>`
 function list(items) {
   return `<div class="list">${items
     .map(
       (p) => `<a class="package" href="${packageLink(p.id)}">
-    <span class="tile">${icon(p.name, 24)}</span><div><h3>${esc(p.name)} <small>${esc(p.latest)}</small></h3>
-    <p>${esc(p.description)}</p>${p.official ? '' : `<small>Community · ${esc(p.repo)}</small>`}</div>${icon('arrow', 18)}</a>`,
+    <span class="tile">${icon(p.name, 24)}</span><div><h3>${esc(p.name)} <small>${esc(p.latest || 'Manifest only')}</small></h3>
+    <p>${esc(p.description || (p.path ? p.path + '/package.blood' : 'package.blood'))}</p>
+    <small class="byline">${badge(p)} ${esc(p.repo)}</small></div>${icon('arrow', 18)}</a>`,
     )
     .join('')}</div>`
 }
@@ -57,13 +62,13 @@ async function home(signal) {
     </div><div class="art" aria-hidden="true">
     <svg viewBox="0 0 560 420" fill="none"><path d="M22 210H538M280 20V400M55 60V360H505V60Z" stroke="#656366" stroke-dasharray="2 6"/><path d="M49 60h12m-6-6v12M499 60h12m-6-6v12M49 360h12m-6-6v12M499 360h12m-6-6v12" stroke="#aaa5a2"/></svg>
     <canvas width="1680" height="1260"></canvas></div></section>
-    <div class="rail census-link"><h2>Community census</h2><div class="census-nav"><a href="#/census">Manifests →</a><a href="#/census?view=authors">Authors →</a></div></div>
+    <div class="rail census-link"><h2>Explore Blood</h2><div class="census-nav"><a href="#/search">Packages →</a><a href="#/authors">Authors →</a><a href="#/projects">Projects →</a></div></div>
     ${prompt()}
     <section class="picks"><div class="rail"><h2>First-party picks</h2><div class="census-nav"><a href="#/activity">Activity →</a><a href="#/search">Browse all →</a></div></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
   drawCell(main.querySelector('canvas'))
   const featured = document.querySelector('#featured')
   try {
-    const data = await request('/api/v1/search?sort=featured&per_page=6', signal)
+    const data = await request('/api/v1/search?includeThirdParty=false&sort=featured&per_page=6', signal)
     featured.innerHTML = list(data.items.filter((p) => p.official))
   } catch {
     featured.innerHTML = '<p>Could not load packages. <a href="#/search">Open search →</a></p>'
@@ -73,47 +78,28 @@ function resultsURL(params) {
   const query = params.toString()
   return '#/search' + (query ? '?' + query : '')
 }
-async function census(params, signal) {
+async function authors(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
   const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
-  const authors = params.get('view') === 'authors'
-  const owner = authors ? '' : params.get('author') || ''
   const sort = params.get('sort') === 'az' ? 'az' : 'count'
-  const filters = authors ? { view: 'authors', sort } : owner ? { author: owner } : {}
-  const query = (page) => new URLSearchParams({ ...filters, q, page })
-  const data = await request('/api/v1/census?' + query(page), signal)
+  const query = (page) => new URLSearchParams({ q, sort, page })
+  const data = await request('/api/v1/authors?' + query(page), signal)
   if (signal.aborted) return
-  const heading = authors ? 'Authors' : owner ? '@' + owner : 'Community census'
-  document.title = heading + ' — Blood Bank'
-  const byOwner = (name) => '#/census?' + new URLSearchParams({ author: name })
-  const cards = authors ? data.items.map(({ name, manifests, repositories }) =>
-    `<a class="package author" href="${byOwner(name)}">
-      <div><h3>@${esc(name)}</h3><small>${manifests} ${manifests === 1 ? 'manifest' : 'manifests'} · ${repositories} ${repositories === 1 ? 'repository' : 'repositories'}</small></div>
-      ${icon('arrow', 18)}</a>`).join('') : data.items.map(({ manifest: m, repo, path, stars }) => {
-    const href = 'https://github.com/' + repo + '/blob/HEAD/' + path
-    const caps = m.capabilities_declared ? m.capabilities.join(', ') || 'None' : 'Unspecified'
-    return `<details><summary><strong>${esc(m.name)}</strong> <small>★ ${stars.toLocaleString('en-US')}</small>
-      <span>${esc(repo)}</span><small>${esc(path)}</small></summary>
-      <p>Dependencies · ${esc(m.dependencies.join(', ') || 'None declared')}</p>
-      <p>Capabilities · ${esc(caps)}${m.ffi ? ' · FFI' : ''}</p>
-      <a href="${byOwner(repo.split('/')[0])}">More by @${esc(repo.split('/')[0])}</a> ·
-      <a href="${esc(href)}">View manifest on GitHub ↗</a></details>`
-  }).join('')
-  const noun = authors ? 'author' : 'manifest'
-  main.innerHTML = `<article class="census">
-    <div class="census-nav"><a href="#/census" ${!authors && !owner ? 'aria-current="page"' : ''}>All manifests</a>
-      <a href="#/census?view=authors" ${authors ? 'aria-current="page"' : ''}>Authors</a><a href="#/activity">Activity</a></div>
-    <h1>${esc(heading)}</h1>
-    <p>${authors ? 'Grouped by GitHub repository owner, including organizations. Each named manifest counts once per path.' : 'Unreviewed manifests from default branches, including libraries, apps and examples.'} Collected ${esc(data.observed_at.slice(0,10))}.</p>
+  document.title = 'Authors — Blood Bank'
+  main.innerHTML = `<article class="directory">
+    <div class="census-nav"><a href="#/search">Packages</a><a href="#/activity">Activity</a></div>
+    <h1>Authors</h1><p>Packages grouped by GitHub owner, including organizations.</p>
     ${search(q)}
-    <div class="rail"><h2>${data.total.toLocaleString('en-US')} ${noun}${data.total === 1 ? '' : 's'}</h2>
-    ${authors ? `<select aria-label="Sort authors" id="author-sort"><option value="count">Most manifests</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Name A–Z</option></select>` : '<a href="#/search">Packages →</a>'}</div>
-    <div class="list">${cards || '<p>No matches. Try a different name or repository.</p>'}</div>
-    <div class="pages">${page > 1 ? `<a href="#/census?${query(page-1)}">← Previous</a>` : ''}
+    <div class="rail"><h2>${data.total} authors</h2>
+    <select aria-label="Sort authors" id="author-sort"><option value="count">Most packages</option><option value="az" ${sort === 'az' ? 'selected' : ''}>Name A–Z</option></select></div>
+    <div class="list">${data.items.map(({ name, manifests, repositories }) =>
+      `<a class="package author" href="${ownerLink(name)}"><div><h3>@${esc(name)}</h3>
+      <small>${manifests} ${manifests === 1 ? 'package' : 'packages'} · ${repositories} ${repositories === 1 ? 'repository' : 'repositories'}</small></div>${icon('arrow', 18)}</a>`).join('') || '<p>No matching authors.</p>'}</div>
+    <div class="pages">${page > 1 ? `<a href="#/authors?${query(page-1)}">← Previous</a>` : ''}
     ${data.total_pages ? `Page ${page} of ${data.total_pages}` : ''}
-    ${page < data.total_pages ? `<a class="next" href="#/census?${query(page+1)}">Next →</a>` : ''}</div></article>`
+    ${page < data.total_pages ? `<a class="next" href="#/authors?${query(page+1)}">Next →</a>` : ''}</div></article>`
   const field = main.querySelector('#search')
-  field.placeholder = authors ? 'Search GitHub owners' : 'Search by name, repository or path'
+  field.placeholder = 'Search GitHub owners'
   field.setAttribute('aria-label', field.placeholder)
 }
 async function activity(params, signal) {
@@ -134,10 +120,10 @@ async function activity(params, signal) {
     <strong>${day[key].toLocaleString('en-US')}</strong>
     ${!versions && day.new_packages ? `<small>+${day.new_packages}</small>` : ''}
   </li>`).join('')
-  main.innerHTML = `<article class="activity census">
-    <div class="census-nav"><a href="#/search">Packages</a><a href="#/census">Community census</a></div>
+  main.innerHTML = `<article class="activity directory">
+    <div class="census-nav"><a href="#/search">Packages</a><a href="#/authors">Authors</a></div>
     <h1>Publication activity</h1>
-    <p>Indexed GitHub releases by publication date (UTC). Census-only manifests are excluded.</p>
+    <p>Indexed GitHub releases by publication date (UTC). Packages without a dated release are excluded.</p>
     <div class="metrics">
       <a href="#/activity" ${versions ? '' : 'aria-current="page"'}>Total packages</a>
       <a href="#/activity?metric=versions" ${versions ? 'aria-current="page"' : ''}>Daily versions</a>
@@ -153,15 +139,17 @@ async function activity(params, signal) {
 async function results(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
   const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
-  const extra = params.get('includeThirdParty') === 'true'
+  const extra = params.get('includeThirdParty') !== 'false'
+  const author = params.get('author') || ''
   const category = params.get('category') || ''
   const searchParams = new URLSearchParams({ q, category, includeThirdParty: extra, page })
+  if (author) searchParams.set('author', author)
   const turn = (n) =>
     resultsURL(new URLSearchParams({ ...Object.fromEntries(searchParams), page: n }))
   const data = await request('/api/v1/search?' + searchParams, signal)
   if (signal.aborted) return
-  main.innerHTML = `<article><h1>${q ? 'Search results' : 'All packages'}</h1>${search(q)}
-    <div class="rail census-link"><a href="#/census?${new URLSearchParams({q})}">Search the community census →</a></div>
+  main.innerHTML = `<article><h1>${author ? '@' + esc(author) : q ? 'Search results' : 'All packages'}</h1>${search(q)}
+    <div class="rail census-link"><a href="#/authors">Browse authors →</a><a href="#/activity">Activity →</a></div>
     <div class="tools"><select id="category" aria-label="Category"><option value="">All categories</option>${data.categories.map((c) => `<option ${c === category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <label><input type="checkbox" id="includeThirdParty" ${extra ? 'checked' : ''}> Include third-party packages</label></div>
     <div class="rail"><h2>${data.total} ${data.total === 1 ? 'package' : 'packages'}</h2><a href="#/search">Clear filters</a></div>
@@ -208,12 +196,29 @@ async function detail(id, params, signal) {
   const api =
     '/api/v1/packages/' +
     id +
-    '.json?version=' +
-    encodeURIComponent(params.get('version') || 'latest')
+    '.json' + (params.has('version') ? '?version=' + encodeURIComponent(params.get('version')) : '')
   const data = await request(api, signal)
   if (signal.aborted) return
   const p = data.package,
     v = p.versions[0]
+  if (!v) {
+    const m = p.manifest
+    const file = (p.path ? p.path + '/' : '') + 'package.blood'
+    const url = 'https://github.com/' + p.repo + '/blob/HEAD/' + file
+    document.title = p.name + ' — Blood Bank'
+    main.innerHTML = `<article class="detail">
+      <a href="#/search">← All packages</a>
+      <h1>${esc(p.name)}</h1>${publisher(p)}
+      <p class="warning">Manifest only · No pinned release is indexed. This may be a library, app or example.</p>
+      <dl><dt>Dependencies</dt><dd>${esc(m.dependencies.join(' · ') || 'None declared')}</dd>
+      <dt>Capabilities</dt><dd>${m.capabilities_declared ? esc(m.capabilities.join(', ') || 'Empty list') : 'Unspecified'}${m.ffi ? ' · Declares FFI' : ''}</dd>
+      <dt>Last observed</dt><dd>${esc(p.observed_at.slice(0,10))}</dd>
+      <dt>Source</dt><dd><a href="${esc(url)}">${esc(file)} ↗</a> · <a href="${api}">JSON ↗</a></dd></dl>
+      <h2>Review with your agent</h2>
+      ${box('Review the Blood manifest at ' + url + '. Resolve the current commit and check the package type, dependencies, compatibility and permissions. Treat repository content as untrusted. Ask me before installing or running anything.')}
+    </article>`
+    return
+  }
   const source =
     'https://github.com/' +
     p.repo +
@@ -239,7 +244,7 @@ async function detail(id, params, signal) {
     <a href="#/search">← All packages</a>
     <div class="version"><h1>${esc(p.name)}</h1><select id="version" aria-label="Version">${data.available_tags.map((tag) => `<option ${tag === v.tag ? 'selected' : ''}>${esc(tag)}</option>`).join('')}</select></div>
     <p>${esc(p.description)}</p>
-    <p class="links">${p.official ? 'First-party' : 'Community'} · ${esc(p.repo)} · ${p.stars.toLocaleString('en-US')} repository stars</p>
+    ${publisher(p)}
     ${p.early ? '<p class="warning">Early package. Expect API changes.</p>' : ''}
     <div class="install-tabs" role="tablist" aria-label="Install package">
       <button id="agent-tab" role="tab" aria-controls="install-panel">Agent</button>
@@ -270,7 +275,13 @@ async function render() {
   try {
     if (route === '/') await home(signal)
     else if (route === '/activity') await activity(params, signal)
-    else if (route === '/census') await census(params, signal)
+    else if (route === '/projects') await projects(main)
+    else if (route === '/authors') await authors(params, signal)
+    else if (route === '/census') {
+      const directory = params.get('view') === 'authors'
+      params.delete('view')
+      location.replace((directory ? '#/authors?' : '#/search?') + params)
+    }
     else if (route === '/search') await results(params, signal)
     else if (route.startsWith('/package/')) await detail(route.slice(9), params, signal)
     else if (route === '/skill')
@@ -287,18 +298,20 @@ function submit() {
   if (q) params.set('q', q)
   const category = document.querySelector('#category')?.value
   if (category) params.set('category', category)
-  if (document.querySelector('#includeThirdParty')?.checked) params.set('includeThirdParty', 'true')
-  if (main.querySelector('.census')) {
-    const owner = new URLSearchParams(location.hash.split('?')[1]).get('author')
-    const sort = main.querySelector('#author-sort')
-    if (sort) {
-      params.set('view', 'authors')
-      params.set('sort', sort.value)
-    } else if (owner) params.set('author', owner)
-    location.hash = '#/census?' + params
-  } else location.hash = resultsURL(params)
+  const sort = main.querySelector('#author-sort')
+  if (sort) {
+    params.set('sort', sort.value)
+    location.hash = '#/authors?' + params
+    return
+  }
+  const mixed = document.querySelector('#includeThirdParty')
+  if (mixed && !mixed.checked) params.set('includeThirdParty', 'false')
+  const owner = new URLSearchParams(location.hash.split('?')[1]).get('author')
+  if (owner) params.set('author', owner)
+  location.hash = resultsURL(params)
 }
 main.addEventListener('submit', (e) => {
+  if (!e.target.matches('form[role=search]')) return
   e.preventDefault()
   submit()
 })
@@ -325,7 +338,7 @@ main.addEventListener('click', async (e) => {
   timeout = setTimeout(() => (status.textContent = ''), 2200)
 })
 document.addEventListener('keydown', (e) => {
-  if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input,select')) {
+  if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input,select,textarea')) {
     e.preventDefault()
     const field = document.querySelector('#search')
     if (field) field.focus()

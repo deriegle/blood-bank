@@ -328,9 +328,7 @@ h3 small {
   margin-top: 7px;
   overflow-wrap: anywhere;
 }
-.package p:first-letter {
-  text-transform: uppercase;
-}
+
 footer.wrap {
   border-top: 1px solid var(--line);
   padding: 28px 0 40px;
@@ -677,35 +675,23 @@ dt {
   }
 }
 
-.census-link, .census .rail {
+.census-link, .directory .rail {
   margin: 24px 0;
   flex-wrap: wrap;
   gap: 10px;
 }
-.census > p, .census details p {
+.directory > p {
   color: var(--muted);
   line-height: 1.6;
   margin-bottom: 12px;
 }
-.census details {
-  border-top: 1px solid var(--line);
-  padding: 20px 0;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.census summary { cursor: pointer; }
-.census summary::marker, .census details a { color: var(--red); }
-.census summary span { display: block; margin: 8px 0 3px; color: var(--muted); }
-.census details[open] summary { margin-bottom: 16px; }
-.census details p, .census details a { font-size: 14px; }
-
 .census-nav {
   display: flex;
   flex-wrap: wrap;
   gap: 18px;
   font-size: 14px;
 }
-.census .census-nav {
+.directory .census-nav {
   margin-bottom: 24px;
   color: var(--muted);
 }
@@ -713,7 +699,7 @@ dt {
   color: var(--red);
 }
 .author h3 { margin-bottom: 6px; }
-.census .rail { flex-wrap: wrap; gap: 10px; }
+.directory .rail { flex-wrap: wrap; gap: 10px; }
 
 .activity { max-width: 850px; margin: auto; }
 .metrics {
@@ -749,3 +735,23 @@ dt {
 .activity small { color: #ff858a; font-size: inherit; }
 .track, .track span { display: block; height: 12px; border-radius: 3px; background: var(--line); }
 .track span { background: linear-gradient(90deg, #b42632, var(--red)); }
+
+.origin {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 5px;
+  font: 600 11px/1.6 Inter, sans-serif;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.origin.official { background: #391d22; color: #ff979d; }
+.origin.third-party { background: #292938; color: #ccccff; }
+.byline { display: block; grid-column: 1/-1; margin-top: 10px; overflow-wrap: anywhere; }
+.picks .byline { margin: 0; }
+.links { overflow-wrap: anywhere; }
+.links a:hover { color: white; }
+.picks .rail { flex-wrap: wrap; gap: 12px; }
+@media (max-width: 400px) {
+  header nav { flex-wrap: wrap; height: auto; padding: 14px 0; justify-content: space-between; }
+  header .brand { flex-basis: 100%; }
+}

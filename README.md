@@ -1,6 +1,6 @@
 # Blood Bank
 
-A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The catalog includes first-party libraries and the community [eventemitter](https://github.com/R3DIANCE/blood-eventemitter/tree/v0.3.0/eventemitter) package.
+A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The index combines tagged packages with observed default-branch manifests.
 
 ## Preview
 
@@ -19,7 +19,7 @@ The copy button creates a setup prompt using the current site origin. A loopback
 
 ## Repository census
 
-Run `./bank census` from the project root. This anonymous survey is independent of the published catalog. It never installs anything or automatically selects community packages.
+Run `./bank census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.
 
 * With a saved [census](data/census.json), the command reads it locally and prints counts without contacting GitHub.
 * On a first run it searches public non-forks with the `blood-lang` topic. It splits creation dates to stay under GitHub’s 1,000-result ceiling, checks for paging drift and deduplicates by repository ID. Repository search pages are spaced at least seven seconds apart.
@@ -37,14 +37,14 @@ Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a s
 - [Catalog generator](refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
 - [Community selections](data/community.json) pin reviewed repository IDs, paths and tags. A changed identity, moved tag or mismatched package name aborts the refresh.
 - [Candidate discovery](discover.blood) is optional. `./bank discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
-- [Server](server.blood) serves an allowlist of website assets, the skill and the read-only API. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
+- [Server](server.blood) serves an allowlist of website assets, the skill, read-only package endpoints and a log-only project form. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
 
 ## Deployment status
 
 Local development only. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
 
-For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
+For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
 
 ## API
 
@@ -57,13 +57,17 @@ curl -fsS http://127.0.0.1:4173/api/v1/packages/redis.json
 curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 ```
 
-Search defaults to official packages. Add `includeThirdParty=true` to also include community packages. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
+Search includes third-party results by default. Set `includeThirdParty=false` for official packages only. Check `official` on each summary and package. When `latest` is null, fetch details without `version` to see the observed `manifest`, `observed_at` and an empty `versions` list. Use the returned ID because package names may repeat. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
 
-[Publication activity](http://127.0.0.1:4173/#/activity) uses GitHub release publication dates in UTC. Each package enters the count on its first dated release in the current catalog. Versions count each package and tag pair. The chart excludes undated tags and census-only manifests. Census author browsing remains available in the website and is omitted from API discovery.
+[Publication activity](http://127.0.0.1:4173/#/activity) uses GitHub release publication dates in UTC. Each package enters the count on its first dated release in the current catalog. Versions count each package and tag pair. The chart excludes undated tags and census-only manifests. Author browsing remains available in the website and is omitted from API discovery.
 
 Package details accept `?version=v0.0.25`, `?version=0.0.25`, or `?version=latest`. The response narrows `package.versions` and `relations` to one revision and retains `available_tags`. Omit the parameter to include all versions. Unknown versions return 404.
 
 Snapshot IDs must match across requests. Review the pinned manifest before accepting grants. The install prompt on each package page follows the selected tag.
+
+## Projects
+
+[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The preview writes the validated suggestion to stderr and returns HTTP 202 with `{"accepted":true,"stored":false}`. Host logs may retain that information. There is no project database, publication, or review queue.
 
 ## Verification
 

@@ -5,19 +5,35 @@ priv struct Index {
     meta: str
     categories: str
     endpoints: str
-    census: Directory = Directory {}
+    authors: Vec<Author> = []
+    by_id: Map<str,u64> = Map.new()
 }
 
 priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.Malformed } {
+    combined_index(raw,endpoints,"")?
+}
+
+priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fails { std.json.Bad, std.Malformed } {
     let catalog = decode_catalog(raw)?
+    if !observations.is_empty() {
+        let census: Census = std.json.decode(observations)?
+        merge_manifests(mut catalog,census)
+    }
+    let authors = group_authors(catalog.packages)
+    let by_id: Map<str,u64> = Map.new()
+    for i in 0..catalog.packages.len() {
+        let id = catalog.packages[i].id
+        if by_id.contains(id) { fail std.Malformed { at: i } }
+        by_id.insert(id.clone(),i)
+    }
     let names: Vec<str> = []
     for p in catalog.packages {
         if !names.contains(p.category) { names.push(p.category.clone()) }
     }
     names.sort()
-    let hash = std.enc.hex_32(std.crypto.sha256(raw.trim()))
+    let hash = std.enc.hex_32(std.crypto.sha256(std.json.encode(catalog)))
     let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
-    Index { catalog: move catalog, meta: move meta, categories: std.json.encode(names), endpoints: endpoints.clone() }
+    Index { authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), endpoints: endpoints.clone() }
 }
 
 priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {
@@ -43,7 +59,10 @@ priv fn number(s: str, max: u64) -> u64 fails { std.Malformed } {
 
 priv fn score(p: Library, sort: str, term: str, words: Vec<str>) -> u64 {
     if sort == "stars" { return 9007199254740991 - p.stars }
-    if sort == "deps" { return std.u64.MAX - p.versions[0].dependencies.len() }
+    if sort == "deps" {
+        if p.manifest is .Some(m) { return std.u64.MAX - m.dependencies.len() }
+        return std.u64.MAX - p.versions[0].dependencies.len()
+    }
     if sort != "featured" { return 0 }
     if !term.is_empty() && std.text.lower(p.name) == term { return 0 }
     if !words.is_empty() && std.text.lower(p.name).starts_with(words[0]) { return 1 }
@@ -67,7 +86,12 @@ priv struct Summary {
     @std.Json(omit_empty)
     early: Option<bool>
     ffi: bool
-    latest: str
+    latest: Option<str>
+}
+
+priv fn has_ffi(p: Library) -> bool {
+    if p.manifest is .Some(m) { return m.ffi }
+    p.versions[0].ffi
 }
 
 priv struct Hit { at: u64, rank: u64, name: str }
@@ -101,7 +125,7 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
     let limit = number(size, 25)?
     let term = std.text.lower(q.trim())
     let words = std.text.split_whitespace(term)
-    let mixed = (params.get("includeThirdParty") ?? "false") == "true"
+    let mixed = (params.get("includeThirdParty") ?? "true") == "true"
     let early = params.get("early") ?? ""
     let ffi = params.get("ffi") ?? ""
     let hits: Vec<Hit> = []
@@ -113,11 +137,18 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
         if !repo.is_empty() && std.text.lower(p.repo) != repo { continue }
         if !category.is_empty() && p.category != category { continue }
         if !early.is_empty() && p.early != .Some(early == "true") { continue }
-        if !ffi.is_empty() && p.versions[0].ffi != (ffi == "true") { continue }
-        let text = std.text.lower("${p.name} ${p.description} ${p.category} ${p.repo}")
+        if !ffi.is_empty() && has_ffi(p) != (ffi == "true") { continue }
+        let text = std.text.lower("${p.name} ${p.description} ${p.category} ${p.repo} ${p.path}")
         let found = true
         for word in words { if !text.contains(word) { found = false } }
-        if found { hits.push(Hit { at: i, rank: score(p,sort,term,words), name: p.name.clone() }) }
+        if found {
+            let rank = score(p,sort,term,words)
+            if sort == "featured" {
+                rank *= 3
+                if !p.official { rank += if p.versions.is_empty() { 2 } else { 1 } }
+            }
+            hits.push(Hit { at: i, rank: rank, name: "${p.name} ${p.repo} ${p.path}" })
+        }
     }
     hits.sort_by({ a,b =>
         if a.rank < b.rank { Ordering.Less }
@@ -130,10 +161,11 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
     for i in start..(start + limit) {
         if i >= hits.len() { break }
         let p = packages[hits[i].at]
+        let latest: Option<str> = if p.versions.is_empty() { .None } else { .Some(p.versions[0].tag.clone()) }
         items.push(Summary {
             id: p.id.clone(), name: p.name.clone(), repo: p.repo.clone(), path: p.path.clone(),
             description: p.description.clone(), category: p.category.clone(), official: p.official,
-            stars: p.stars, early: p.early, ffi: p.versions[0].ffi, latest: p.versions[0].tag.clone()
+            stars: p.stars, early: p.early, ffi: has_ffi(p), latest: move latest
         })
     }
     let pages = (hits.len() + limit - 1) / limit

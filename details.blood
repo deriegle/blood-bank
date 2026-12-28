@@ -77,10 +77,9 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/v1/activity" {
         return Answer { status: 200, fields: "\"activity\":${std.json.encode(history(index.catalog))}" }
     }
-    if path == "/api/v1/census" {
-        if index.census.observed.is_empty() { return error_response(404,"No saved census") }
-        let fields = browse(index.census,raw) ?? ""
-        if fields.is_empty() { return error_response(400,"Invalid census parameters") }
+    if path == "/api/v1/authors" {
+        let fields = browse_authors(index.authors,raw) ?? ""
+        if fields.is_empty() { return error_response(400,"Invalid author parameters") }
         return Answer { status: 200, fields: move fields }
     }
     if path == "/api/v1/search" {
@@ -88,10 +87,15 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
         if fields.is_empty() { return error_response(400,"Invalid search parameters. See /api/discovery for supported keys and limits.") }
         return Answer { status: 200, fields: move fields }
     }
-    for p in index.catalog.packages {
-        if path == "/api/v1/packages/${p.id}.json" { return details(index.catalog,p,raw) }
-        if path == "/api/v1/versions/${p.id}.json" {
-            return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"versions\":${std.json.encode(p.versions)}" }
+    let parts = path.split("/")
+    if parts.len() == 5 && parts[1] == "api" && parts[2] == "v1" && parts[4].ends_with(".json") {
+        let id = parts[4][0..parts[4].len() - 5].clone()
+        if index.by_id.get_cloned(id) is .Some(i) {
+            let p = index.catalog.packages[i]
+            if parts[3] == "packages" { return details(index.catalog,p,raw) }
+            if parts[3] == "versions" {
+                return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"official\":${p.official},\"versions\":${std.json.encode(p.versions)}" }
+            }
         }
     }
     error_response(404,"Unknown endpoint or package")
