@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Find packages for Blood. Tap the heart to discover a library or search the Blood Bank index.">
+  <title>Flow — Blood Bank</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./flow.css">
+  <script type="module" src="./flow.js"></script>
+</head>
+<body>
+  <div class="top">
+    <header class="wrap">
+      <a href="./" class="brand"><img src="/logo.svg" alt="" width="27" height="32">Blood Bank</a>
+      <nav><a href="/#/search">Packages</a><a href="/#/projects">Projects</a><a href="/#/skill">Agent skill</a></nav>
+      <a href="https://blood-lang.org/" class="external">Blood <span aria-hidden="true">↗</span></a>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div class="intro">
+          <div class="eyebrow"><span></span><a id="count" href="/#/search">Explore the package index</a></div>
+          <h1>Packages<br>for <em>Blood.</em></h1>
+          <p>Discover libraries for <a href="https://blood-lang.org/">Blood ↗</a>, a fast, memory-safe programming language.</p>
+          <form role="search" action="/" method="get">
+            <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+            <input name="q" id="search" maxlength="160" type="search" placeholder="Search packages" aria-label="Search packages" autocomplete="off">
+            <kbd>/</kbd>
+            <button aria-label="Search" type="submit"><svg width="25" height="25" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></svg></button>
+          </form>
+          <div class="try">Try <a href="/#/search?q=redis">redis</a><a href="/#/search?q=http">http</a><a href="/#/search?q=image">image</a></div>
+        </div>
+        <section class="monitor" aria-label="Interactive package picker">
+          <div class="stage">
+            <i></i><i></i><i></i><i></i>
+            <div class="target" aria-hidden="true"></div>
+            <button id="pulse" type="button" aria-label="Tap the heart to discover an official package" aria-describedby="tip">
+              <canvas id="heart" width="600" height="600" aria-hidden="true"></canvas>
+            </button>
+            <button id="tip" type="button"><span>Tap for a package</span> ↗</button>
+            <a id="sample" hidden aria-live="polite"></a>
+          </div>
+          <div class="ecg">
+            <span><b id="bpm">68</b> BPM</span>
+            <canvas id="trace" width="600" height="90" aria-hidden="true"></canvas>
+            <button id="pause" aria-label="Pause motion" type="button"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M5 3v10m6-10v10"/></svg></button>
+          </div>
+        </section>
+      </section>
+      <section class="agent">
+        <h2>Use with<br> your agent</h2>
+        <div class="snippet"><code></code><button data-copy type="button"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24"><path d="M4 15V4h11M9 9h11v11H9z"/></svg><span>Copy</span></button></div>
+        <p role="status"></p>
+      </section>
+    </main>
+  </div>
+  <section class="picks wrap">
+    <div class="rail"><h2>First-party <em>picks.</em></h2><a href="/#/search?includeThirdParty=false">See all ↗</a></div>
+    <div id="packages"><a href="/#/search">Explore packages →</a></div>
+  </section>
+  <footer class="wrap"><span>Independent index for Blood</span><a href="/#/authors">Authors</a><a href="/#/activity">Activity</a><a href="/api/discovery">API ↗</a></footer>
+</body>
+</html>

@@ -17,6 +17,15 @@ Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
+### Landing page experiments
+
+Open [design review](http://127.0.0.1:4173/designs/) to switch between Spin, Flow and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
+
+- [Spin](http://127.0.0.1:4173/spin/) lets you drag a centrifuge or spin it for a package. Focus the rotor and use the arrow keys to step through vials.
+- [Flow](http://127.0.0.1:4173/flow/) uses a beating heart to reveal packages. Tap the heart and follow the package link. The monitor includes a pause control.
+
+Both prototypes load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
+
 ## Repository census
 
 Run `./bank census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.

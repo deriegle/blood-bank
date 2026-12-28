@@ -1,3 +1,4 @@
+import { designChecks } from './designs.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 
@@ -139,6 +140,7 @@ try {
   await form.locator('[name=description]').fill('Local test only')
   await form.locator('button[type=submit]').click()
   await form.getByText(/Logged for this preview/).waitFor()
+  await designChecks(page, base)
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {
