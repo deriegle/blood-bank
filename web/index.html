@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Discover Blood packages, inspect dependencies and source manifests, and set up package search for your coding agent.">
+<title>Blood Bank — Blood package index</title>
+<link rel="icon" href="/logo.svg">
+<link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="logo" href="#/"><img src="/logo.svg" width="27" height="32" alt="">Blood Bank</a>
+<nav><a href="#/packages">Packages</a><a href="#/agents">For agents</a><a href="#/api">API</a></nav>
+<a class="external" href="https://blood-lang.org/">Blood language ↗</a>
+</div></header>
+<main id="main" class="wrap"><p>Loading packages…</p><noscript>Enable JavaScript for interactive search, or <a href="/api/v1/index.json">open the JSON catalog</a>.</noscript></main>
+<footer class="wrap"><a class="logo" href="#/"><img src="/logo.svg" width="20" height="24" alt="">Blood Bank</a><span>Independent community index</span><a href="#/agents">Agent skill</a><a href="#/api">API</a></footer>
+<div id="toast" role="status"></div>
+<dialog><form method="dialog"><button class="btn">Close</button></form><h2>Copy manually</h2><textarea readonly aria-label="Text to copy"></textarea></dialog>
+</body></html>
