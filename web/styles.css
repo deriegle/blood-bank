@@ -70,7 +70,6 @@ nav,
 footer,
 .ideas,
 .btn,
-.agent,
 .toolbar,
 .card > div,
 .pages,
@@ -186,13 +185,11 @@ label:hover {
   border-color: #aba69f;
 }
 .agent {
-  gap: 16px;
-  padding: 22px 25px;
+  padding: 18px 22px 15px;
   border: 1px solid #f5cfc5;
   background: #fff1eb;
   border-radius: 13px;
 }
-.agent-icon,
 .mark {
   display: grid;
   place-items: center;
@@ -203,15 +200,59 @@ label:hover {
   background: var(--red);
   color: white;
 }
-.agent strong {
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  font-size: 17px;
+.setup-head, .setup-tabs, .setup-box, .setup-target:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
-.agent p {
-  font-size: 14px;
+.setup-head {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.setup-tabs {
+  gap: 20px;
+}
+.setup-tabs button {
+  padding: 3px 0 7px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--gray);
+  font: 600 13px var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.setup-tabs button[aria-pressed=true] {
+  color: var(--ink);
+  border-color: var(--red);
+}
+.setup-box {
+  justify-content: space-between;
+  align-items: center;
+  background: #fffdfa;
+  border: 1px solid #efd8ce;
+  border-radius: 9px;
+  padding: 14px 16px;
+}
+.setup-box code {
+  order: -1;
+  font: 14px/1.65 var(--mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.setup-box code span {
+  color: #c51d21;
+}
+.agent .setup-tip, .setup-target {
   color: #695751;
-  margin-top: 2px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.setup-target select {
+  appearance: auto;
+  padding: 4px;
+  border: 1px solid #e6c6be;
+  background: white;
 }
 .btn,
 label {
@@ -550,13 +591,6 @@ dd {
     padding: 44px 0;
     grid-template-columns: 58% 42%;
   }
-  .agent {
-    padding: 20px;
-    gap: 12px;
-  }
-  .agent p {
-    font-size: 13px;
-  }
   #cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -604,17 +638,29 @@ dd {
     height: 53px;
   }
   .agent {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 14px;
+    padding: 14px;
   }
-  .agent-icon {
+  .setup-box {
+    display: flow-root;
+    padding: 12px;
+  }
+  .setup-box code {
+    font-size: 13px;
+  }
+  .setup-box .btn {
+    float: right;
+    margin: 0 0 4px 10px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+  .setup-box .btn svg {
     display: none;
   }
-  .agent > div {
-    grid-column: 1/-1;
+  .setup-tabs {
+    gap: 13px;
   }
-  .agent .btn {
+  .agent a {
+    font-size: 12px;
     margin: 0;
   }
   .toolbar {

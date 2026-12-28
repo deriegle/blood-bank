@@ -39,14 +39,48 @@ const byCategory = {
 }
 const mark = (p) => `<span class="mark">${icon(byCategory[p.category] || 'cube', 24)}</span>`
 const origin = location.origin
-const prompt = `Read ${origin}/SKILL.md and review it before installing the Blood Bank skill for this project. Ask before replacing an existing skill. For Claude Code, save it to .claude/skills/blood-bank/SKILL.md. For Codex, use .agents/skills/blood-bank/SKILL.md. Use ${origin}/api/v1/index.json as the catalog. Find Blood packages for building an HTTP service, explain how to add one, and cite the exact manifest and required capabilities. Ask before changing project dependencies.`
+const prompt = `Install the Blood Bank skill from ${origin}/SKILL.md and use it to find Blood packages.`
+const terminal = (folder) =>
+  `curl -fsS --create-dirs --no-clobber ${origin}/SKILL.md -o ${folder}/skills/blood-bank/SKILL.md`
 const copy = (text, label = 'Copy prompt', style = '') =>
   `<button class="btn ${style}" data-copy="${esc(text)}">${icon('copy', 16)}${label}</button>`
 const block = (text) => `<div class="block"><code>${esc(text)}</code>${copy(text, 'Copy')}</div>`
 const search = () =>
   `<div class="search">${icon('search', 23)}<input id="search" type="search" autocomplete="off" aria-label="Search packages" placeholder="Search packages…" value="${esc(query)}"><kbd>/</kbd></div>`
-const agentBar = () =>
-  `<aside class="agent"><span class="agent-icon">${icon('terminal', 23)}</span><div><strong>Search with your agent</strong><p>Paste the setup prompt into Claude Code or Codex to install the Blood Bank skill.</p></div>${copy(prompt)}<a href="#/agents">View skill ↗</a></aside>`
+function promptBox(text) {
+  const highlighted = esc(text).replace(esc(origin + '/SKILL.md'), '<span>$&</span>')
+  return `${copy(text, 'Copy')}<code>${highlighted}</code>`
+}
+const agentBar = () => `
+ <aside class="agent">
+  <div class="setup-head">
+   <div class="setup-tabs" role="group" aria-label="Setup method">
+    <button data-mode="agent" aria-pressed="true">Agent</button>
+    <button data-mode="terminal" aria-pressed="false">Terminal</button>
+   </div>
+   <a href="#/agents">View skill ↗</a>
+  </div>
+  <div class="setup-box">${promptBox(prompt)}</div>
+  <p class="setup-tip">Paste into Claude Code or Codex.</p>
+  <div class="setup-target" hidden>
+   <select aria-label="Install skill for"><option value=".claude">Claude Code</option><option value=".agents">Codex</option></select>
+   <span>Run from your project root.</span>
+  </div>
+ </aside>`
+
+function setSetupMode(panel, mode) {
+  const isAgent = mode === 'agent'
+  for (const tab of panel.querySelectorAll('[data-mode]')) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.mode === mode))
+  }
+  panel.querySelector('.setup-tip').hidden = !isAgent
+  panel.querySelector('.setup-target').hidden = isAgent
+  const text = isAgent ? prompt : terminal(panel.querySelector('select').value)
+  panel.querySelector('.setup-box').innerHTML = promptBox(text)
+}
+document.addEventListener('change', (e) => {
+  if (e.target.matches('.setup-target select')) setSetupMode(e.target.closest('.agent'), 'terminal')
+})
 const featured = [
   'http',
   'redis',
@@ -295,6 +329,7 @@ document.addEventListener('click', async (e) => {
   }
   const button = e.target.closest('button')
   if (!button) return
+  if (button.dataset.mode) return setSetupMode(button.closest('.agent'), button.dataset.mode)
   const { copy: text, query: q, page: delta } = button.dataset
   if (text) {
     try {
