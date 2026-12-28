@@ -1,0 +1,42 @@
+namespace bank
+
+priv fn census_fixture() -> str {
+    r#"{"total_count":1,"incomplete_results":false,"items":[{"id":17,"full_name":"owner/name","private":false,"fork":false,"created_at":"2026-01-01T00:00:00Z","stargazers_count":1,"default_branch":"main"}]}"#
+}
+
+test "census resumes after a root miss and reopens the finished report offline" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("data/census-cache")?
+        http.ClientStubCtrl.on_get("/search/repositories",200,census_fixture())
+        http.ClientStubCtrl.on_get("/owner/name/HEAD/package.blood",404,"missing")
+        let head = census_page("2008-01-01..2099-12-31",1)?
+        assert inspect_file(head.items[0],"package.blood")?.status == 404
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/owner/name/HEAD/workspace.blood",200,r#"Workspace { members: ["lib", "lib", "pkg/*", "../outside"] }"#)
+        http.ClientStubCtrl.on_get("/owner/name/HEAD/lib/package.blood",200,r#"Package { name: "example", caps: [.Fs] }"#)
+        census()?
+        let saved: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        assert saved.repositories.len() == 1
+        assert saved.repositories[0].files.len() == 3
+        assert saved.repositories[0].unresolved == ["pkg/*","../outside"]
+        assert saved.repositories[0].files[2].manifest is .Some(_)
+        http.ClientStubCtrl.clear_routes()
+        census()?
+        assert http.ClientStubCtrl.request_count() == 4
+    }
+}
+
+test "census fails closed on persistent HTTP errors" {
+    provide { http.Client.Stub(.empty()), std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        http.ClientStubCtrl.on_get("/file",429,"pause")
+        let result = observe("https://raw.githubusercontent.com/file",false) ?? Observation { status: 0, text: "", at: "" }
+        assert result.status == 0
+        assert http.ClientStubCtrl.request_count() == 4
+    }
+}
+
+test "census chooses a split strictly before the upper bound" {
+    let head: CensusPage = std.json.decode(census_fixture())?
+    assert boundary("2008-01-01","2099-12-31",head.items)? == "2026-01-01"
+    assert boundary("2025-12-31","2026-01-01",head.items)? == "2025-12-31"
+}

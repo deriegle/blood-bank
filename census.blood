@@ -1,0 +1,142 @@
+namespace bank
+
+@derive(std.Json)
+priv struct CensusRepo {
+    id: u64
+    full_name: str
+    created_at: str
+    stargazers_count: u64
+    default_branch: str
+    fork: bool
+    private: bool
+}
+
+@derive(std.Json)
+priv struct CensusPage {
+    total_count: u64
+    incomplete_results: bool
+    items: Vec<CensusRepo>
+}
+
+@derive(std.Json)
+priv struct Observation {
+    status: u16
+    at: str
+    text: str
+}
+
+// Anonymous GETs only. Never treat throttling, network errors or redirects as misses.
+priv fn observe(url: str, search: bool) -> Observation needs { http.Client, std.sys.Clock, std.sys.Stdio } fails { http.ClientError, http.InvalidHeader, std.Malformed } {
+    let pause: i64 = if search { 7000 } else { 500 }
+    let limit: u64 = if search { 8388608 } else { 262144 }
+    for attempt in 0..4 {
+        std.sys.Clock.sleep(std.time.millis(pause))
+        let request = http.ClientRequest.get(url).with_max_response_bytes(limit).with_header("User-Agent","blood-bank-census")?
+        let response = http.Client.execute(request) ?? http.ClientResponse { status: 0 }
+        let code = response.status
+        if code == 200 || (!search && code == 404) {
+            let text = if code == 200 { response.text()? } else { "" }
+            return Observation { status: code, at: std.time.format_rfc3339(std.sys.Clock.wall()), text: move text }
+        }
+        std.sys.Stdio.eprintln("Census request failed ($code) $url")
+        if attempt == 3 || (code != 0 && code != 403 && code != 429 && code < 500) { break }
+        let delay: u64 = if code == 403 || code == 429 { 65 } else { 2 }
+        if response.headers.get("Retry-After") is .Some(value) {
+            let seconds = std.num.parse_u64(value) ?? 3601
+            if seconds > 3600 { break }
+            if seconds > delay { delay = seconds }
+        }
+        std.sys.Clock.sleep(std.time.seconds(delay.to_i64()))
+    }
+    fail std.Malformed { at: 0 }
+}
+
+priv fn census_page(range: str, page: u64) -> CensusPage needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let file = "data/census-cache/repos-$range-$page.json"
+    if std.sys.Fs.exists(file)? { return std.json.decode(std.sys.Fs.read_text(file)?)? }
+    let query = "topic%3Ablood-lang+fork%3Afalse+created%3A$range"
+    let url = "https://api.github.com/search/repositories?q=$query&sort=stars&order=desc&per_page=100&page=$page"
+    let result = observe(url,true)?
+    let data: CensusPage = std.json.decode(result.text)?
+    if data.incomplete_results { fail std.Malformed { at: page } }
+    for repo in data.items {
+        if repo.private || repo.fork || repo.id == 0 || !valid(repo.full_name) { fail std.Malformed { at: page } }
+    }
+    std.sys.Fs.write_atomic(file,std.json.encode(data))?
+    std.sys.Stdio.eprintln("$range page $page of ${data.total_count} matches")
+    data
+}
+
+// Split crowded creation ranges at a sampled median, keeping the two dates disjoint.
+priv fn boundary(first: str, last: str, items: Vec<CensusRepo>) -> str fails { std.Malformed } {
+    if first == last || items.is_empty() { fail std.Malformed { at: 0 } }
+    let dates: Vec<str> = []
+    for repo in items {
+        if repo.created_at.len() < 10 { fail std.Malformed { at: 0 } }
+        dates.push(repo.created_at[0..10].clone())
+    }
+    dates.sort()
+    let mid = dates[dates.len() / 2]
+    if mid > first && mid < last { return mid.clone() }
+    let start = std.time.parse_date(first)?
+    let days = std.time.days_from_civil(std.time.parse_date(last)?) - std.time.days_from_civil(start)
+    std.time.format_date(std.time.add_days(start,days / 2))
+}
+
+priv fn enumerate_repos(first: str, last: str, mut repos: Map<u64,CensusRepo>) -> u64 needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let range = "$first..$last"
+    let head = census_page(range,1)?
+    let total = head.total_count
+    let before = repos.len()
+    if total <= 1000 {
+        for repo in head.items { repos.insert(repo.id,repo.clone()) }
+        let page: u64 = 2
+        while page <= (total + 99) / 100 {
+            let data = census_page(range,page)?
+            page += 1
+            for repo in data.items { repos.insert(repo.id, repo.clone()) }
+        }
+    }
+    // A moving ranking can duplicate or skip IDs between pages. Retry in smaller ranges.
+    if total > 1000 || (repos.len() - before != total && first != last) {
+        let mid = boundary(first,last,head.items)?
+        let next = std.time.format_date(std.time.add_days(std.time.parse_date(mid)?,1))
+        let nested: Map<u64,CensusRepo> = Map.new()
+        let left = enumerate_repos(first,mid,mut nested)?
+        let right = enumerate_repos(next,last,mut nested)?
+        for id in nested.keys() {
+            if nested.get_cloned(id) is .Some(item) { repos.insert(id,move item) }
+        }
+        return left + right
+    }
+    total
+}
+
+priv fn census() needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let path = "data/census.json"
+    if std.sys.Fs.exists(path)? {
+        let saved: Census = std.json.decode(std.sys.Fs.read_text(path)?)?
+        std.sys.Stdio.eprintln("Using saved $path from ${saved.observed_at}")
+        summarize(saved)
+        return
+    }
+    std.sys.Fs.make_dir_all("data/census-cache")?
+    let repos: Map<u64,CensusRepo> = Map.new()
+    let expected = enumerate_repos("2008-01-01","2099-12-31",mut repos)?
+    std.sys.Stdio.eprintln("Found ${repos.len()} unique repositories ($expected expected)")
+    if expected == 0 || repos.len() < expected {
+        std.sys.Stdio.eprintln("Search changed during pagination. Check cached search pages before continuing.")
+        fail std.Malformed { at: repos.len() }
+    }
+    let ids = repos.keys()
+    ids.sort()
+    let surveys: Vec<Survey> = []
+    for id in ids {
+        let .Some(repo) = repos.get_cloned(id) else { fail std.Malformed { at: id } }
+        surveys.push(survey(repo)?)
+        if surveys.len() % 50 == 0 { std.sys.Stdio.eprintln("Checked ${surveys.len()} of $expected") }
+    }
+    let data = Census { observed_at: std.time.format_rfc3339(std.sys.Clock.wall()), query: "topic:blood-lang fork:false", expected: expected, repositories: move surveys }
+    std.sys.Fs.write_atomic(path,"${std.json.encode(data)}\n")?
+    summarize(data)
+}

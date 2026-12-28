@@ -99,6 +99,10 @@ pub fn main() -> u8 fails { http.RouteConflict, std.sys.IoError, std.json.Bad, s
 
 priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.RouteConflict, std.sys.IoError, std.json.Bad, std.Malformed, http.InvalidHeader, http.ClientError } {
     let args = std.os.args()
+    if args.len() == 1 && args[0] == "census" {
+        census()?
+        return 0
+    }
     if args.len() == 1 && args[0] == "verify" {
         verify()?
         return 0
@@ -139,7 +143,7 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         return 0
     }
     if args.len() != 1 || !valid(args[0]) {
-        std.sys.Stdio.eprintln("Usage: bank serve [PORT] | verify | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
+        std.sys.Stdio.eprintln("Usage: bank serve [PORT] | verify | census | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
         return 2
     }
     let data = std.json.encode(scan(args[0])?)

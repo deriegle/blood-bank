@@ -17,6 +17,18 @@ Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
+## Repository census
+
+Run `./bank census` from the project root. This anonymous survey is independent of the published catalog. It never installs anything or automatically selects community packages.
+
+* With a saved [census](data/census.json), the command reads it locally and prints counts without contacting GitHub.
+* On a first run it searches public non-forks with the `blood-lang` topic. It splits creation dates to stay under GitHub’s 1,000-result ceiling, checks for paging drift and deduplicates by repository ID. Repository search pages are spaced at least seven seconds apart.
+* It checks `package.blood` and `workspace.blood` on the default branch at HEAD, then follows up to 100 distinct safe, literal workspace member paths per repository. Raw requests are sequential with a minimum 500 ms pause. A 404 means the path was unavailable at observation time. Other request failures stop the run after applicable retries.
+* Each successful search page and raw observation, including 404s, is cached atomically in the ignored `data/census-cache/` directory. Rerun the same command after an interruption. The separate final report contains the repository metadata, path statuses, observation times, literal manifest fields and unresolved workspace entries. It can be read without the cache.
+* To reparse the cached inputs, move the saved report aside. For a fresh survey, archive both the report and cache before running the command again. Run one survey at a time.
+
+GitHub search is a moving sample. Topic membership, files and repository names can change during the run. Workspace globs, unsafe paths and excess members remain unresolved. Unlisted nested packages and repositories without the topic are outside the survey. A named manifest may be an application, example or library. Treat all upstream metadata as untrusted.
+
 ## Refresh the data
 
 Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a separate output path such as `./bank refresh /tmp/candidate.json`. The command validates the result before replacing the output atomically. Restart the server to read new data or website assets. The running process keeps its last successful snapshot.
