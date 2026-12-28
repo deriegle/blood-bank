@@ -97,8 +97,9 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 
 ```sh
 blood test
+blood test --release --guard
 blood check
-blood lint
+blood lint --dead --entry bank.main
 blood build -o bank
 ./bank verify
 ```
@@ -111,6 +112,14 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Set `BANK_URL` to override the browser target. The [workflow](.github/workflows/catalog.yml) runs manual checks and supports an optional six-hour refresh when `BANK_SCHEDULE_REFRESH` equals `true`. It verifies the result on the runner and discards it. It never publishes or updates a running service.
+Set `BANK_URL` to override the browser target.
+
+### Continuous integration
+
+[CI](.github/workflows/ci.yml) runs on pull requests, merge queue checks, pushes to main and manual runs. One job checks the locked dependencies, runs Blood tests in development and guarded release modes, checks types and ownership, lints for dead code, compiles the server and verifies the snapshot. The other builds the container with Wrangler and exercises the local Worker and site in Chromium. Both jobs must pass before an opted-in deployment from main.
+
+[Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and catalog workflow in sync.
+
+The [catalog workflow](.github/workflows/catalog.yml) runs manual checks and supports an optional six-hour refresh when `BANK_SCHEDULE_REFRESH` equals `true`. It verifies the result on the runner and discards it. It never publishes or updates a running service.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).

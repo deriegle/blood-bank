@@ -1,6 +1,7 @@
 name: Check Blood Bank
 
 on:
+  workflow_call:
   workflow_dispatch:
     inputs:
       refresh:
@@ -14,16 +15,17 @@ permissions:
   contents: read
 
 concurrency:
-  group: bank-catalog
+  group: bank-catalog-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.event_name == 'workflow_dispatch' || vars.BANK_SCHEDULE_REFRESH == 'true'
+    name: Blood tests, lint and build
+    if: github.event_name != 'schedule' || vars.BANK_SCHEDULE_REFRESH == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - name: Install pinned Blood release
@@ -36,20 +38,27 @@ jobs:
           echo '0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood.tar.gz' | sha256sum --check
           tar -xzf blood.tar.gz -C blood-sdk
           echo "$RUNNER_TEMP/blood-sdk" >> "$GITHUB_PATH"
-      - name: Test and compile Blood Bank
+      - name: Fetch locked dependencies
         run: |
           blood --version
           blood pkg fetch
+          git diff --exit-code -- package.blood package.lock
+      - name: Test in development and guarded release modes
+        run: |
           blood test
+          blood test --release --guard
+      - name: Check types, ownership, lint and dead code
+        run: |
           blood check
-          blood lint
-          blood build -o bank
+          blood lint --dead --entry bank.main
+      - name: Compile server
+        run: blood build -o bank
       - name: Refresh public data
         if: github.event_name == 'schedule' || inputs.refresh
         run: ./bank refresh
       - name: Verify the catalog, API and assets
         run: ./bank verify
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: github.event_name == 'workflow_dispatch'
         with:
           node-version: 24
