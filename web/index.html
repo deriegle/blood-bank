@@ -3,52 +3,38 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Blood Bank — Package discovery</title>
     <meta
       name="description"
-      content="Discover Blood packages, inspect dependencies and source manifests, and set up package search for your coding agent."
+      content="Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
     />
-    <title>Blood Bank — Blood package index</title>
     <link rel="icon" href="/logo.svg" />
     <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
-    <script src="/theme.js"></script>
-    <link rel="stylesheet" href="/styles.css" />
-    <script type="module" src="/app.js"></script>
+    <link rel="stylesheet" href="./signal.css" />
+    <script type="module" src="./signal.js"></script>
   </head>
   <body>
     <header>
-      <div class="wrap bar">
-        <a class="logo" href="#/"
-          ><img src="/logo.svg" width="27" height="32" alt="" />Blood Bank</a
-        >
-        <nav>
-          <a href="#/packages">Packages</a><a href="#/agents">For agents</a><a href="#/api">API</a>
-        </nav>
-        <a class="external" href="https://blood-lang.org/">Blood language ↗</a>
-        <button id="theme" type="button" aria-label="Dark mode" aria-pressed="false">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path class="moon" d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/>
-            <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
-          </svg>
-        </button>
-      </div>
+      <nav class="wrap">
+        <a href="#/" class="brand">
+          <img src="/logo.svg" width="27" height="32" alt="" />Blood Bank
+        </a>
+        <a href="#/search">Packages</a>
+        <a href="#/skill">Agent skill</a>
+        <a class="external" href="https://blood-lang.org/">Blood ↗</a>
+      </nav>
     </header>
-    <main id="main" class="wrap">
-      <p>Loading packages…</p>
+    <main class="wrap" tabindex="-1">
       <noscript
-        >Enable JavaScript for interactive search, or
-        <a href="/api/discovery">view the API guide</a>.</noscript
+        >Enable JavaScript for search or visit
+        <a href="/api/discovery">the package API</a>.</noscript
       >
     </main>
     <footer class="wrap">
-      <a class="logo" href="#/"><img src="/logo.svg" width="20" height="24" alt="" />Blood Bank</a
-      ><span>Independent community index</span><a href="#/agents">Agent skill</a
-      ><a href="#/api">API</a>
+      <span>Independent community index for Blood</span>
+      <a href="/api/discovery">API ↗</a>
+      <a href="https://blood-lang.org/">blood-lang.org ↗</a>
     </footer>
-    <div id="toast" role="status"></div>
-    <dialog>
-      <form method="dialog"><button class="btn">Close</button></form>
-      <h2>Copy manually</h2>
-      <textarea readonly aria-label="Text to copy"></textarea>
-    </dialog>
+    <div role="status" id="status"></div>
   </body>
 </html>

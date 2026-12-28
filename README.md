@@ -13,19 +13,9 @@ blood build -o bank
 ./bank serve
 ```
 
-Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/agents) or [API documentation](http://127.0.0.1:4173/#/api). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
+Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [agent setup](http://127.0.0.1:4173/#/skill) or [API discovery](http://127.0.0.1:4173/api/discovery). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
-
-## Design previews
-
-Use [design review](http://127.0.0.1:4173/designs/) to compare the landing pages, the same package, or the same search. Mobile sets the frame to 390 pixels wide. Open launches the active design at full width. The original homepage is still at `/`.
-
-- [Studio](http://127.0.0.1:4173/studio/)
-- [Signal](http://127.0.0.1:4173/signal/)
-- [Atlas](http://127.0.0.1:4173/atlas/)
-
-Each design uses its own directory under `web/` and the shared search, package and skill endpoints. Featured selections are editorial picks. Repository stars are shared across first-party libraries.
 
 ## Refresh the data
 
