@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Design review · Blood Bank</title>
+  <link rel="icon" href="/logo.svg">
+  <style>
+    @font-face{font-family:Inter;src:url(/inter.woff2) format('woff2');font-weight:100 900}
+    *{box-sizing:border-box}
+    body{margin:0;font:14px Inter,system-ui,sans-serif;display:flex;flex-direction:column;height:100vh;height:100dvh;color:#201e1d;background:#eae9e7}
+    header,nav,section,a,button{display:flex;align-items:center}
+    header{gap:18px;border-bottom:1px solid #cecac6;background:#fff;padding:10px 20px;flex-wrap:wrap}
+    a,button,select{color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
+    a{gap:8px;font-weight:630;text-decoration:none}
+    a:hover{color:#cb2725}
+    button,select{border:1px solid #dfdddb;background:white;gap:6px;border-radius:7px;height:34px;padding:0 12px}
+    section{margin-left:auto;gap:12px}
+    nav{padding:3px;background:#f2f1ef;border-radius:9px;gap:3px}
+    nav button{font-weight:560;border-color:transparent;background:none}
+    button:hover{background:#faf9f9}
+    button[aria-pressed=true]{background:#211f1e;color:white;border-color:#211f1e}
+    main{flex:1;min-height:0;display:grid;place-items:center}
+    iframe{width:100%;height:100%;border:none;background:white}
+    .phone iframe{width:min(390px,100%);height:min(844px,100%);box-shadow:0 0 35px #22181420}
+    @media(max-width:850px){
+      header{padding:8px 14px;gap:8px;justify-content:space-between}
+      nav{order:3;width:100%}
+      nav button{justify-content:center;flex:1}
+      section{margin-left:0}
+    }
+    @media(max-width:540px){
+      header{font-size:13px}
+      button,select{padding:0 8px}
+      #phone{display:none}
+      section{gap:8px}
+    }
+    @media(max-width:380px){.brand span{display:none}}
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" aria-label="Open original Blood Bank"><img src="/logo.svg" width="19" height="23" alt="">Blood Bank<span> / Review</span></a>
+    <nav aria-label="Design">
+      <button value="studio">Studio</button>
+      <button value="signal">Signal</button>
+      <button value="atlas">Atlas</button>
+    </nav>
+    <section>
+      <select aria-label="Preview page" id="scene">
+        <option value="">Home</option>
+        <option value="#/search?q=http">Search</option>
+        <option value="#/package/redis">Package</option>
+      </select>
+      <button id="phone" aria-pressed="false">Mobile</button>
+      <a id="open" target="_blank" rel="noopener">Open ↗</a>
+    </section>
+  </header>
+  <main><iframe title="Blood Bank preview"></iframe></main>
+  <script type="module">
+    const frame = document.querySelector('iframe')
+    const designs = [...document.querySelectorAll('nav button')]
+    const scene = document.querySelector('#scene')
+    const open = document.querySelector('#open')
+    const phone = document.querySelector('#phone')
+    let current
+    // Keep the user's actual search term or selected release when comparing layouts.
+    function sync() {
+      const hash = frame.contentWindow.location.hash
+      const page = hash.split(/[/?]/)[1]
+      scene.selectedIndex = page === 'search' ? 1 : page === 'package' ? 2 : 0
+      open.href = '/' + current + '/' + hash
+    }
+    function show(design, hash) {
+      current = design
+      history.replaceState(null,'','#'+design)
+      for(const button of designs) button.setAttribute('aria-pressed',button.value===design)
+      open.href = '/' + design + '/' + hash
+      frame.src = open.href
+    }
+    frame.addEventListener('load',()=>{
+      try {
+        frame.contentWindow.addEventListener('hashchange',sync)
+        sync()
+      } catch { /* External links may navigate the preview away from this origin. */ }
+    })
+    for(const button of designs) button.onclick = () => show(button.value,open.hash)
+    scene.onchange = () => show(current,scene.value)
+    phone.onclick = () => phone.setAttribute('aria-pressed', document.body.classList.toggle('phone'))
+    show(designs.find(button=>button.value===location.hash.slice(1))?.value ?? 'studio','')
+  </script>
+</body>
+</html>

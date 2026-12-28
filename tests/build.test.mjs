@@ -59,6 +59,8 @@ test('server reads static files, supports HEAD and rejects writes and directory 
   const { root, dist } = await fixture(t);
   await build(root);
   await symlink(join(root, 'data'), join(dist, 'leak'));
+  await mkdir(join(dist, 'preview'));
+  await writeFile(join(dist, 'preview/index.html'), 'Design preview');
   const server = await siteServer(dist);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

@@ -31,7 +31,15 @@ export async function siteServer(directory) {
         response.writeHead(result.status, Object.fromEntries(result.headers));
         return response.end(request.method === 'HEAD' ? undefined : await result.text());
       }
-      const file = await realpath(join(base, path === '/' ? 'index.html' : path));
+      // Resolve directory previews without exposing directory listings.
+      if (/^\/[a-z0-9-]+$/.test(path)) {
+        const index = join(base, path, 'index.html');
+        if (await stat(index).then(s => s.isFile(), () => false)) {
+          const { search } = new URL(request.url, 'http://localhost');
+          return response.writeHead(308, { Location: path + '/' + search }).end();
+        }
+      }
+      const file = await realpath(join(base, path, path.endsWith('/') ? 'index.html' : ''));
       if (!file.startsWith(base + sep) || !(await stat(file)).isFile()) {
         return response.writeHead(404).end('Not found');
       }
