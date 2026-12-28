@@ -5,6 +5,7 @@ priv struct Index {
     meta: str
     categories: str
     endpoints: str
+    census: Directory = Directory {}
 }
 
 priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.Malformed } {

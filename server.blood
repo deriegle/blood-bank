@@ -59,7 +59,12 @@ priv layer Web(move index: Index, move files: Map<str,Asset>): http.App {
 priv fn load_index() -> Index needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
     let endpoints = std.sys.Fs.read_text("data/endpoints.json")?
     let _ = std.json.Doc.parse(endpoints)?
-    make_index(std.sys.Fs.read_text("data/catalog.json")?,endpoints)?
+    let index = make_index(std.sys.Fs.read_text("data/catalog.json")?,endpoints)?
+    if std.sys.Fs.exists("data/census.json")? {
+        let data: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        index.census = directory(data)
+    }
+    index
 }
 
 priv fn load_assets() -> Map<str,Asset> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {

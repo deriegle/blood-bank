@@ -74,6 +74,12 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/discovery" {
         return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.catalog.packages.len()}" }
     }
+    if path == "/api/v1/census" {
+        if index.census.observed.is_empty() { return error_response(404,"No saved census") }
+        let fields = browse(index.census,raw) ?? ""
+        if fields.is_empty() { return error_response(400,"Invalid census parameters") }
+        return Answer { status: 200, fields: move fields }
+    }
     if path == "/api/v1/search" {
         let fields = search(index,raw) ?? ""
         if fields.is_empty() { return error_response(400,"Invalid search parameters. See /api/discovery for supported keys and limits.") }

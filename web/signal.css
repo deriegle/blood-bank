@@ -676,3 +676,25 @@ dt {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+.census-link, .census .rail {
+  margin: 24px 0;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.census > p, .census details p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 12px;
+}
+.census details {
+  border-top: 1px solid var(--line);
+  padding: 20px 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.census summary { cursor: pointer; }
+.census summary::marker, .census details a { color: var(--red); }
+.census summary span { display: block; margin: 8px 0 3px; color: var(--muted); }
+.census details[open] summary { margin-bottom: 16px; }
+.census details p, .census details a { font-size: 14px; }

@@ -51,5 +51,20 @@
       "id",
       "versions"
     ]
+  },
+  "census": {
+    "path": "/api/v1/census",
+    "description": "Unreviewed default-branch manifests, including apps and examples. No verified releases or installation instructions. Sorted by repository stars.",
+    "parameters": {
+      "q": "Name, repository or path",
+      "page": "Positive integer, 24 entries per page"
+    },
+    "returns": [
+      "items",
+      "total",
+      "page",
+      "total_pages",
+      "observed_at"
+    ]
   }
 }

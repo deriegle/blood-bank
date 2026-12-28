@@ -1,0 +1,70 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Entry {
+    repo: str
+    stars: u64
+    path: str
+    manifest: Manifest
+}
+
+priv struct Directory {
+    observed: str = ""
+    entries: Vec<Entry> = []
+}
+
+priv fn directory(census: Census) -> Directory {
+    let entries: Vec<Entry> = []
+    for survey in census.repositories {
+        for file in survey.files {
+            let .Some(item) = file.manifest else { continue }
+            if !valid(survey.repo.full_name) || !safe_path(file.path) { continue }
+            entries.push(Entry { repo: survey.repo.full_name.clone(), stars: survey.repo.stargazers_count, path: file.path.clone(), manifest: item.clone() })
+        }
+    }
+    entries.sort_by({ a,b =>
+        if a.stars > b.stars { Ordering.Less }
+        else if a.stars < b.stars { Ordering.Greater }
+        else { std.text.cmp(a.manifest.name,b.manifest.name) }
+    })
+    Directory { observed: census.observed_at.clone(), entries: move entries }
+}
+
+priv fn browse(dir: Directory, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    for key in params.keys() {
+        if key != "q" && key != "page" { fail std.Malformed { at: 0 } }
+    }
+    let page = number(params.get("page") ?? "1",360287970189639)?
+    let q = params.get("q") ?? ""
+    if page == 0 || q.len() > 640 { fail std.Malformed { at: 0 } }
+    let words = std.text.split_whitespace(std.text.lower(q))
+    let start = (page - 1) * 24
+    let total: u64 = 0
+    let items: Vec<Entry> = []
+    for entry in dir.entries {
+        if !words.is_empty() {
+            let text = std.text.lower("${entry.manifest.name} ${entry.repo} ${entry.path}")
+            let found = true
+            for word in words { if !text.contains(word) { found = false } }
+            if !found { continue }
+        }
+        if total >= start && items.len() < 24 { items.push(entry.clone()) }
+        total += 1
+    }
+    "\"items\":${std.json.encode(items)},\"total\":$total,\"page\":$page,\"total_pages\":${(total + 23) / 24},\"observed_at\":${std.json.encode(dir.observed)}"
+}
+
+test "census pages cap results and retain duplicate names across repositories" {
+    let dir = Directory {}
+    for i in 0..25 {
+        dir.entries.push(Entry { repo: "test/repo$i", stars: i, path: "package.blood", manifest: parse_manifest("Package { name: \"abc\" }") })
+    }
+    let fields = browse(dir,"page=2")?
+    let body = "{$fields}"
+    let items: Vec<Entry> = std.json.Cursor.new(body).field("items")?.decode()?
+    assert items.len() == 1
+    assert browse(dir,"q=ABC+repo24")?.contains("\"total\":1")
+    assert (browse(dir,"page=0") ?? "") == ""
+    assert (browse(dir,"q=x&q=y") ?? "") == ""
+}

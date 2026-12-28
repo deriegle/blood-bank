@@ -57,6 +57,7 @@ async function home(signal) {
     </div><div class="art" aria-hidden="true">
     <svg viewBox="0 0 560 420" fill="none"><path d="M22 210H538M280 20V400M55 60V360H505V60Z" stroke="#656366" stroke-dasharray="2 6"/><path d="M49 60h12m-6-6v12M499 60h12m-6-6v12M49 360h12m-6-6v12M499 360h12m-6-6v12" stroke="#aaa5a2"/></svg>
     <canvas width="1680" height="1260"></canvas></div></section>
+    <div class="rail census-link"><h2>Community census</h2><a href="#/census">Browse manifests →</a></div>
     ${prompt()}
     <section class="picks"><div class="rail"><h2>First-party picks</h2><a href="#/search">Browse all →</a></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
   drawCell(main.querySelector('canvas'))
@@ -72,6 +73,32 @@ function resultsURL(params) {
   const query = params.toString()
   return '#/search' + (query ? '?' + query : '')
 }
+async function census(params, signal) {
+  const q = (params.get('q') || '').slice(0, 160)
+  const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
+  const query = (page) => new URLSearchParams({ q, page })
+  const data = await request('/api/v1/census?' + query(page), signal)
+  if (signal.aborted) return
+  document.title = 'Community census — Blood Bank'
+  const cards = data.items.map(({ manifest: m, repo, path, stars }) => {
+    const href = 'https://github.com/' + repo + '/blob/HEAD/' + path
+    const caps = m.capabilities_declared ? m.capabilities.join(', ') || 'None' : 'Unspecified'
+    return `<details><summary><strong>${esc(m.name)}</strong> <small>★ ${stars.toLocaleString('en-US')}</small>
+      <span>${esc(repo)}</span><small>${esc(path)}</small></summary>
+      <p>Dependencies · ${esc(m.dependencies.join(', ') || 'None declared')}</p>
+      <p>Capabilities · ${esc(caps)}${m.ffi ? ' · FFI' : ''}</p>
+      <a href="${esc(href)}">View manifest on GitHub ↗</a></details>`
+  }).join('')
+  main.innerHTML = `<article class="census"><h1>Community census</h1>
+    <p>Unreviewed manifests from default branches, including libraries, apps and examples. Collected ${esc(data.observed_at.slice(0,10))}.</p>
+    ${search(q)}
+    <div class="rail"><h2>${data.total.toLocaleString('en-US')} ${data.total === 1 ? 'manifest' : 'manifests'}</h2><a href="#/search">Packages →</a></div>
+    <div class="list">${cards || '<p>No matches. Try a different name or repository.</p>'}</div>
+    <div class="pages">${page > 1 ? `<a href="#/census?${query(page-1)}">← Previous</a>` : ''}
+    ${data.total_pages ? `Page ${page} of ${data.total_pages}` : ''}
+    ${page < data.total_pages ? `<a class="next" href="#/census?${query(page+1)}">Next →</a>` : ''}</div></article>`
+  main.querySelector('#search').placeholder = 'Search by name, repository or path'
+}
 async function results(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
   const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
@@ -83,6 +110,7 @@ async function results(params, signal) {
   const data = await request('/api/v1/search?' + searchParams, signal)
   if (signal.aborted) return
   main.innerHTML = `<article><h1>${q ? 'Search results' : 'All packages'}</h1>${search(q)}
+    <div class="rail census-link"><a href="#/census?${new URLSearchParams({q})}">Search the community census →</a></div>
     <div class="tools"><select id="category" aria-label="Category"><option value="">All categories</option>${data.categories.map((c) => `<option ${c === category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
     <label><input type="checkbox" id="includeThirdParty" ${extra ? 'checked' : ''}> Include third-party packages</label></div>
     <div class="rail"><h2>${data.total} ${data.total === 1 ? 'package' : 'packages'}</h2><a href="#/search">Clear filters</a></div>
@@ -190,6 +218,7 @@ async function render() {
   main.focus({ preventScroll: true })
   try {
     if (route === '/') await home(signal)
+    else if (route === '/census') await census(params, signal)
     else if (route === '/search') await results(params, signal)
     else if (route.startsWith('/package/')) await detail(route.slice(9), params, signal)
     else if (route === '/skill')
@@ -207,7 +236,7 @@ function submit() {
   const category = document.querySelector('#category')?.value
   if (category) params.set('category', category)
   if (document.querySelector('#includeThirdParty')?.checked) params.set('includeThirdParty', 'true')
-  location.hash = resultsURL(params)
+  location.hash = main.querySelector('.census') ? '#/census?' + params : resultsURL(params)
 }
 main.addEventListener('submit', (e) => {
   e.preventDefault()
