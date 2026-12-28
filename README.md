@@ -14,6 +14,16 @@ Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
+## Design previews
+
+Use [design review](http://127.0.0.1:4173/designs/) to compare the landing pages, the same package, or the same search. Mobile sets the frame to 390 pixels wide. Open launches the active design at full width. The original homepage is still at `/`.
+
+- [Studio](http://127.0.0.1:4173/studio/)
+- [Signal](http://127.0.0.1:4173/signal/)
+- [Atlas](http://127.0.0.1:4173/atlas/)
+
+Each design uses its own directory under `web/` and the shared search, package and skill endpoints. Featured selections are editorial picks. Repository stars are shared across first-party libraries.
+
 ## Refresh the data
 
 Use Blood 0.0.25, Python 3.9+, Git, curl and a supported native compiler. Run `npm run refresh` to scan public GitHub metadata, build a temporary partial Git mirror and regenerate the catalog and website. An existing up-to-date mirror can be supplied via `BLOOD_BANK_MIRROR`. GitHub API access is still needed.

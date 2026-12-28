@@ -1,3 +1,4 @@
+import { previewChecks } from './previews.mjs'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
@@ -149,6 +150,7 @@ try {
   assert.equal(await theme(), 'false')
   await navigate('#/package/missing')
   assert.match(await text('h1'), /Page not found/)
+  await previewChecks(page, base)
   assert.deepEqual(errors, [])
   console.log(
     'Browser checks passed for 5 widths, navigation, filtering, clipboard, revisions, dependencies, agent and API pages.',
