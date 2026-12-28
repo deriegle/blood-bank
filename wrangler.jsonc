@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "blood-bank",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "version_metadata": { "binding": "VERSION" },
+  "containers": [{
+    "name": "blood-bank-origin",
+    "class_name": "BankOrigin",
+    "scheduling_policy": "durable_object",
+    "images": { "bank": { "dockerfile": "./Dockerfile" } }
+  }],
+  "durable_objects": {
+    "bindings": [{ "name": "BANK", "class_name": "BankOrigin" }]
+  },
+  "exports": { "BankOrigin": { "type": "durable-object", "storage": "sqlite" } }
+}

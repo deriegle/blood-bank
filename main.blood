@@ -128,10 +128,14 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         refresh(if args.len() == 2 { args[1].clone() } else { "data/catalog.json" })?
         return 0
     }
+    if args.len() == 1 && args[0] == "container" {
+        serve(8080,true)?
+        return 0
+    }
     if args.len() >= 1 && args[0] == "serve" {
         let port: u16 = if args.len() == 2 { std.num.parse_u16(args[1]) ?? 0 } else { 4173 }
         if port == 0 || args.len() > 2 { return 2 }
-        serve(port)?
+        serve(port,false)?
         return 0
     }
     if args.len() == 2 && args[0] == "--parse" {
@@ -145,7 +149,7 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         return 0
     }
     if args.len() != 1 || !valid(args[0]) {
-        std.sys.Stdio.eprintln("Usage: bank serve [PORT] | verify | census | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
+        std.sys.Stdio.eprintln("Usage: bank serve [PORT] | container | verify | census | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
         return 2
     }
     let data = std.json.encode(scan(args[0])?)

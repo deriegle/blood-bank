@@ -1,0 +1,61 @@
+name: Cloudflare
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: cloudflare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.event_name == 'workflow_dispatch' || vars.BANK_CLOUDFLARE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check:cloudflare
+      - name: Exercise the Worker and Blood container locally
+        run: |
+          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in {1..150}; do
+            kill -0 "$server"
+            if curl -fs --max-time 10 http://127.0.0.1:8787/api/discovery >/dev/null; then
+              npm run test:cloudflare
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+  deploy:
+    needs: preview
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BANK_CLOUDFLARE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Deploy Worker and container
+        run: node_modules/.bin/wrangler deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

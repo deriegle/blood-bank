@@ -64,6 +64,8 @@ Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a s
 
 ## Deployment status
 
+See the [Cloudflare guide](cloudflare/README.md) for local Wrangler testing and the opt-in GitHub Actions workflow.
+
 Local development only. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
 
 For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
