@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0e0e11">
+  <title>Blood Bank · Claw</title>
+  <meta name="description" content="Find packages for Blood. Use the claw for a surprise pick or search the index.">
+  <link rel="icon" href="/logo.svg">
+  <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/spin/spin.css">
+  <link rel="stylesheet" href="/spin-v2/lab.css">
+  <link rel="stylesheet" href="/spin-v3/dark.css">
+  <link rel="stylesheet" href="/machines/lab.css">
+  <script type="module" src="/machines/picker.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7 7 7-7-7-7"/></symbol>
+    <symbol id="turn" viewBox="0 0 24 24"><path d="M12 2v6m-5 0h10l4 8-5 5m-9-13-4 8 5 5M12 8v6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+  </svg>
+  <header>
+    <nav class="wrap" aria-label="Main">
+      <a class="brand" href="/claw/"><img src="/logo.svg" alt="" width="26" height="31">Blood Bank</a>
+      <a href="/#/search">Packages</a>
+      <a href="/#/projects">Projects</a>
+      <a class="nav-skill" href="/#/skill">Agent skill</a>
+      <a class="external" href="https://blood-lang.org/">Blood <svg class="diag"><use href="#arrow"/></svg></a>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="hero">
+      <section class="intro">
+        <a class="status label" href="/#/search"><span></span><b id="count">Package index</b></a>
+        <h1>Packages<br>for <em>Blood.</em></h1>
+        <p>Discover libraries for <a href="https://blood-lang.org/">Blood</a>, a fast, memory-safe language with typed effects and built-in verification.</p>
+        <form role="search" action="/#/search">
+          <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input name="q" id="search" type="search" placeholder="Search packages" aria-label="Search packages" maxlength="160" autocomplete="off">
+          <kbd>/</kbd>
+          <button type="submit" aria-label="Search"><svg><use href="#arrow"/></svg></button>
+        </form>
+      </section>
+      <section class="instrument" data-model="claw" aria-label="Claw package picker">
+        <button type="button" id="machine" disabled aria-label="Use the claw for a random package">
+          <canvas width="800" height="540" aria-hidden="true"></canvas>
+          <span class="label">Fig. 05 &nbsp; / &nbsp; Claw</span>
+          <span class="label" id="state">Ready</span>
+        </button>
+        <div class="scope">
+          <label><input type="checkbox" id="third" checked> Include third-party</label>
+          <a id="pool" href="/#/search">All packages ↗</a>
+        </div>
+        <div class="controls">
+          <button id="spin" type="button" disabled><svg><use href="#turn"/></svg><span>Grab a package</span></button>
+          <a id="sample" href="/#/search"><strong>Loading</strong><svg class="diag"><use href="#arrow"/></svg></a>
+        </div>
+        <a id="result" aria-live="polite"></a>
+        <span class="sr" id="announcement" role="status"></span>
+      </section>
+    </div>
+    <section class="agent" aria-labelledby="agent-title">
+      <div><h2 id="agent-title">Use with your agent</h2><a href="/#/skill">View skill <svg class="diag"><use href="#arrow"/></svg></a></div>
+      <div class="snippet">
+        <code id="prompt"></code>
+        <button data-copy type="button"><svg><use href="#copy"/></svg><span>Copy</span></button>
+      </div>
+    </section>
+    <section class="packages" aria-labelledby="picks">
+      <div class="rail"><h2 id="picks">First-party picks</h2><a href="/#/search">All packages <svg><use href="#arrow"/></svg></a></div>
+      <div id="featured">Loading packages…</div>
+    </section>
+  </main>
+  <footer class="wrap"><small>Independent community index for Blood</small><a href="/#/authors">Authors</a><a href="/#/activity">Activity</a><a href="/api/discovery">API</a></footer>
+</body>
+</html>

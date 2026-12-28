@@ -19,17 +19,19 @@ The copy button creates a setup prompt using the current site origin. A loopback
 
 ### Landing page experiments
 
-Open [design review](http://127.0.0.1:4173/designs/) to switch between all versions of Spin and Flow and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
+Open [design review](http://127.0.0.1:4173/designs/) to switch between the Spin, Conveyor, Claw and Flow previews and the current Signal homepage. The phone control limits the preview to 390 pixels wide. Use Open for a standalone tab. Search results and package links open in the main application.
 
 - [Spin](http://127.0.0.1:4173/spin/) lets you drag a centrifuge or spin it for a package. Focus the rotor and use the arrow keys to step through vials.
 - [Spin V2](http://127.0.0.1:4173/spin-v2/) draws from all packages by default. Clear Include third-party to draw only from official packages. The nine stations visualize the draw. Every package in the selected pool has equal odds, including those on the last page.
 - [Spin V3](http://127.0.0.1:4173/spin-v3/) pairs the same full-catalog draw and official filter with a dark theme.
+- [Conveyor](http://127.0.0.1:4173/conveyor/) moves numbered glass vials along a curved belt and stops one under a scanner.
+- [Claw](http://127.0.0.1:4173/claw/) returns a vial to its slot, moves to another slot and lifts the selected vial. Both machines use the same random draw as Spin V3. Tap again to skip the animation and reveal the same result.
 - [Flow](http://127.0.0.1:4173/flow/) uses a beating heart to reveal packages. Tap the heart and follow the package link. The monitor includes a pause control.
 - [Flow V2](http://127.0.0.1:4173/flow-v2/) rewards five taps with a random package. Match the 68 BPM pulse to score up to 500 points. The best score stays in this browser. Pause motion to play without scoring.
 
 Both V2 designs use paginated search to fetch the selected group of eight. Package pages use a still of the Flow heart to link to GitHub, where the visitor can star the repository.
 
-The prototypes load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
+The two machines use Canvas 2D. Spin and Flow load the local ES modules from Three.js 0.180.0 ([MIT license](web/vendor/three/LICENSE.txt)). They respect reduced motion and include fallbacks for browsers without WebGL 2. The main homepage remains independent of these assets.
 
 ## Repository census
 

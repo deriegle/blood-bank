@@ -1,3 +1,4 @@
+import { packageUrl, showFeatured } from './landing.js'
 const $ = (id) => document.getElementById(id)
 const lab = $('third') ? await import('/spin-v2/lab.js') : null
 const rotor = $('rotor')
@@ -6,73 +7,6 @@ const sample = $('sample')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const fallbackNames = ['http', 'redis', 'ui', 'csv', 'grpc', 'image', 'pg', 'regex']
 let samples = fallbackNames.map((name) => ({ id: name, name }))
-
-document.querySelector('form').addEventListener('submit', (event) => {
-  event.preventDefault()
-  const q = $('search').value.trim()
-  location.href = '/#/search' + (q ? '?' + new URLSearchParams({ q }) : '')
-})
-document.addEventListener('keydown', (event) => {
-  if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target !== $('search')) {
-    event.preventDefault()
-    $('search').focus()
-  }
-})
-
-const prompt = $('prompt')
-const source = document.createElement('b')
-source.textContent = location.origin + '/SKILL.md'
-prompt.append('Install the Blood Bank skill from ', source, ' and use it to find Blood packages.')
-const copy = document.querySelector('[data-copy]')
-let reset
-copy.addEventListener('click', async () => {
-  const text = copy.querySelector('span')
-  const icon = copy.querySelector('use')
-  clearTimeout(reset)
-  try {
-    await navigator.clipboard.writeText(prompt.textContent)
-    text.textContent = 'Copied'
-    icon.setAttribute('href', '#tick')
-    $('announcement').textContent = 'Agent prompt copied'
-  } catch {
-    const range = document.createRange()
-    range.selectNodeContents(prompt)
-    getSelection().removeAllRanges()
-    getSelection().addRange(range)
-    text.textContent = 'Select & copy'
-    $('announcement').textContent = 'Text selected. Copy it manually.'
-  }
-  reset = setTimeout(() => {
-    text.textContent = 'Copy'
-    icon.setAttribute('href', '#copy')
-  }, 2200)
-})
-
-const packageUrl = (item) => '/#/package/' + encodeURIComponent(item.id)
-async function populate() {
-  const result = await fetch('/api/v1/search?includeThirdParty=false&sort=featured&per_page=8')
-  if (!result.ok) throw Error()
-  const data = await result.json()
-  const official = data.items.filter((pkg) => pkg.official)
-  if (!lab && official.length === 8) {
-    samples = official
-    setSample(selection)
-  }
-  const cards = official.slice(0, 6).map((pkg) => {
-    const link = document.createElement('a')
-    link.className = 'card'
-    link.href = packageUrl(pkg)
-    link.innerHTML = '<h3><span></span><small class="label"></small><svg class="diag"><use href="#arrow"/></svg></h3><p></p>'
-    link.querySelector('span').textContent = pkg.name
-    link.querySelector('small').textContent = pkg.latest
-    link.querySelector('p').textContent = pkg.description
-    return link
-  })
-  $('featured').replaceChildren(...cards)
-}
-fetch('/api/discovery').then((response) => response.json()).then((meta) => {
-  if (meta.package_count) $('count').textContent = meta.package_count.toLocaleString('en-US') + ' packages indexed'
-}).catch(() => {})
 
 let selection = 0
 function setSample(index) {
@@ -87,8 +21,11 @@ function setSample(index) {
   rotor.setAttribute('aria-valuetext', item.name)
 }
 if (!lab) setSample(0)
-populate().catch(() => {
-  $('featured').innerHTML = '<a href="/#/search">Browse packages →</a>'
+showFeatured(official => {
+  if (!lab && official.length === 8) {
+    samples = official
+    setSample(selection)
+  }
 })
 
 // The front detent is angle zero. While the rotor is moving, numbers follow the
