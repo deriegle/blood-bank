@@ -38,6 +38,25 @@ Measure CPU time, memory, bandwidth and request counts during staging. At four r
 4. **Resolve versions.** Inspect each tagged tree once across the repository. A tag counts for a package only when its manifest exists there. Keep distinct records for tag, resolved SHA, manifest version and GitHub release. Flag mismatches, prereleases and ambiguous monorepo tags. Show repository stars once per repository. Generate install instructions only for verified paths and refs. Official packages follow the compiler release via `.Blood`.
 5. **Persist and publish.** Use Blood with `pkg/bsqlite` locally for joins and indexing. Persist compact, non-secret checkpoints and history outside ephemeral runners, initially in a dedicated state branch with a single trusted writer. Keep rebuilds possible from seeds and upstream data. Track repositories, packages, tags, releases, versions, dependency edges, daily star counts, jobs and sync state. Validate output before atomic deployment. Never replace good data with a partial empty result.
 
+### December 28, 2026 census
+
+The [saved report](data/census.json) covers 1,233 unique public non-fork repositories tagged `blood-lang`. Run `./bank census` to read the snapshot offline. See [the README](README.md#repository-census) for cache and refresh instructions.
+
+| Observation | Count |
+| --- | ---: |
+| Root package files | 698 |
+| Root workspaces | 388 |
+| Both root files | 99 |
+| Neither root file | 246 |
+| Repositories with at least one named manifest | 942 |
+| Named manifests including workspace members | 2,667 |
+| Distinct manifest names | 2,326 |
+| Unresolved member entries | 703 across 96 repositories |
+
+The scan used 24 repository search pages and 4,539 raw file requests, including 2,073 explicit workspace member checks. The results represent default branches observed during the run. They include apps and examples, omit untagged repositories and leave glob patterns and excess members unresolved. No candidate was added to the public catalog. Distinct names can collide, so keep repository ID and path with each candidate.
+
+The report occupied about 1 MiB. Keep JSON for the read-only snapshot. Revisit crawl storage when tracking multiple scans, resolving globs and refreshing individual repositories.
+
 ### Crawl budget
 
 Every six hours run discovery and refresh a prioritized batch. Refresh active repositories daily, dormant ones weekly and collect stars at most daily. A sample batch of 100 repositories at four requests each uses 400 core calls before manifest downloads and pagination. Reserve space for retries and defer historical backfills. [GitHub limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) give the standard Actions token 1,000 requests/hour per repository. Test code search access separately with a least-privilege credential. Limit search to 10 requests/minute or less, honor retry and reset headers, and stop early with 20% quota remaining. Never run secret-bearing workflows on untrusted submissions.
