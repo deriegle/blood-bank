@@ -14,19 +14,19 @@ The [README](README.md) covers running, refreshing and testing this version. The
 
 ## Budget and funding
 
-**Launch target of $0/month in new infrastructure costs**, conditional on a public project using standard hosted runners and free static hosting. The domain is already purchased. Record the actual renewal quote and due date from the registrar before announcing a funding goal. Developer time, taxes and any existing subscriptions are excluded.
+**Launch target of $0/month in new infrastructure costs**, conditional on a public project using standard hosted runners and free hosting within the API quota. The domain is already purchased. Record the actual renewal quote and due date from the registrar before announcing a funding goal. Developer time, taxes and any existing subscriptions are excluded.
 
 | Item | Launch assumption | Monthly estimate |
 | --- | --- | ---: |
 | Indexing and generation | Four runs daily on standard Linux runners in a public GitHub repo | $0 |
-| Website and JSON API | Cloudflare Workers Free, static assets only, no Worker code | $0 |
-| Search and storage | Browser filtering, compact files, local SQLite during builds | $0 |
+| Website and JSON API | Static assets and a read-only Cloudflare Worker within free limits | $0 |
+| Search and storage | Server-side filtering over an in-memory snapshot | $0 |
 | Agent access | The reader skill uses the same public files | $0 |
 | Domain reserve | Annual renewal price divided by 12 | TBD |
 
 [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) covers standard public runners. Private repositories, larger runners, artifacts and excess cache storage change the calculation. If the project stays private, start with local builds and manual uploads until the account allowance is checked. At 124 runs per 31-day month and five minutes each, budget 620 runner minutes. Measure actual time before increasing frequency.
 
-[Cloudflare pricing](https://developers.cloudflare.com/workers/platform/pricing/) makes static requests free. [Free limits](https://developers.cloudflare.com/workers/platform/limits/) include 20,000 files per deployment and 25 MiB per asset. At three files per package and 500 shared assets, 5,000 packages use 15,500 files. Bundle versions per package and shard the catalog before reaching 16,000 files or 20 MiB per asset. Aim for a much smaller search download, under 1 MiB compressed. Do not mirror archives or binaries.
+Serve static assets separately from [Worker API requests](https://developers.cloudflare.com/workers/static-assets/routing/worker-script/). Track dynamic requests and CPU consumption against [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/). Debounce searches and cap responses at 25 summaries. The $0 estimate depends on staying within free allowances. A private repository also changes the Actions budget. Do not publish the server-side catalog or its history as a public repository.
 
 **Cost controls.** Keep paid upgrades off. Set the Actions spending budget to zero with usage stopping enabled where available. Bound runs to 15 minutes, serialize deployments, skip unchanged output, and avoid persistent CI artifacts. Log run time, API quota, failures, file count, bytes and oldest record. At 80% of any measured allowance, slow the crawl or split the export and review costs. Avoid provisioning a database service, Redis or model inference at launch. If a dynamic service becomes necessary, compare actual usage first. Workers Paid starts at $5/month plus potential usage charges. It is not a hard $5 cap.
 
@@ -46,17 +46,18 @@ Every six hours run discovery and refresh a prioritized batch. Refresh active re
 
 ## Public API and agent access
 
-The local preview implements v1. Public hosting is pending. Use static GET requests under `https://blood-bank.org/api/v1/`.
+The website and skill use the same endpoints. Serve only the built assets and the API. The server keeps the complete catalog in memory. Pagination limits individual downloads but does not prevent aggregation of public records.
 
-| File | Purpose |
+| GET path | Purpose |
 | --- | --- |
-| `index.json` | Schema version, snapshot ID, generation time, coverage, and complete package records for local search |
-| `packages/{id}.json` | Repository ID, full name, path, package name, source URL, observed time, stars, status and version summaries |
-| `versions/{id}.json` | Tag, release URL, SHA, manifest permalink, dependencies, capabilities, grants, FFI, declared toolchain and evidence per version |
+| `/api/discovery` | Current API version, paths, parameters, categories and limits |
+| `/api/v1/search` | Keyword search with category, sort and numbered pages of summaries |
+| `/api/v1/packages/{id}.json` | Package metadata, revisions, dependencies and reverse dependencies |
+| `/api/v1/versions/{id}.json` | Tags, releases, revisions and manifest declarations |
 
 Assign opaque stable IDs keyed by repository ID and package directory. Treat renames as aliases after review. Never merge packages by name alone. Include schema and snapshot IDs in every file. On mismatch, refresh the index once. Mark stale observations and distinguish missing evidence from a confirmed empty list. Publish machine-readable schemas and sample responses. Expose corrections through the source repository or a reviewed issue.
 
-**Reader skill.** The project-local skill reads v1 and the checked-in catalog. Test it in Claude Code and Codex before wider distribution. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
+**Reader skill.** The project-local skill checks discovery for available APIs at the start of each task. Test it in Claude Code and Codex before wider distribution. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
 
 Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale cache, a malicious README and an outage. The website and skill must agree on the same revision. Never equate a declared toolchain with tested compatibility or a listed package with a security endorsement.
 
@@ -67,7 +68,7 @@ Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale 
 | 1. Repository scanner | Done for public repository scans and the official guide. Unit tests, check, lint and build passed. |
 | 2. Manifest parser and history | A fixture monorepo shows two libraries and one example. An older tag lacks one library. |
 | 3. Repeatable discovery | A second crawl reuses unchanged blobs. Interrupted jobs resume without duplicating records. |
-| 4. Static site and JSON | Search finds a package by name, shows a source-linked version and install command, and survives a failed refresh. |
+| 4. Website and API | Search finds a package by name, shows a source-linked version and install command, and survives a failed refresh. |
 | 5. Agent access | Reader skill and website pass the same fixture queries, including ambiguous results. |
 | 6. Launch review | Verify renewal cost, free-tier settings, recovery from a lost checkpoint, and actual costs over seven days. |
 

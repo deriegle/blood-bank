@@ -1,3 +1,4 @@
+import { createApi } from './api.mjs';
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
@@ -15,6 +16,7 @@ const types = {
 export async function siteServer(directory) {
   const base = await realpath(directory);
   await stat(join(base, 'index.html'));
+  const api = createApi(JSON.parse(await readFile(join(base, '../data/catalog.json'), 'utf8')));
   return createServer(async (request, response) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return response.writeHead(405, { Allow: 'GET, HEAD' }).end();
@@ -24,12 +26,16 @@ export async function siteServer(directory) {
       if (!path.startsWith('/') || path.includes('\\') || path.split('/').includes('..')) {
         return response.writeHead(400).end('Invalid path');
       }
+      if (path.startsWith('/api/')) {
+        const result = api(new URL(request.url, 'http://localhost'), request.method);
+        response.writeHead(result.status, Object.fromEntries(result.headers));
+        return response.end(request.method === 'HEAD' ? undefined : await result.text());
+      }
       const file = await realpath(join(base, path === '/' ? 'index.html' : path));
       if (!file.startsWith(base + sep) || !(await stat(file)).isFile()) {
         return response.writeHead(404).end('Not found');
       }
       const data = await readFile(file);
-      if (path.startsWith('/api/v1/')) response.setHeader('Access-Control-Allow-Origin', '*');
       response.writeHead(200, {
         'Content-Type': types[extname(file)] || 'application/octet-stream',
         'Content-Length': data.length,

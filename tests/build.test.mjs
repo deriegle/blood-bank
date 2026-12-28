@@ -28,26 +28,18 @@ async function fixture(t) {
   return { root, catalog, dist: join(root, 'dist') };
 }
 
-test('build produces deterministic, consistent API snapshots and removes stale records', async t => {
-  const { root, dist, catalog } = await fixture(t);
-  const read = async file => JSON.parse(await readFile(join(dist, 'api/v1', file), 'utf8'));
-  const first = await build(root);
-  assert.deepEqual(await build(root), first);
-  const index = await read('index.json');
-  assert.equal(index.schema_version, 1);
-  assert.equal(index.snapshot_id, first.snapshot_id);
-  assert.deepEqual(index.packages, [item]);
-  const detail = await read('packages/queue.events.json');
-  const history = await read('versions/queue.events.json');
-  assert.deepEqual(detail.package, item);
-  assert.deepEqual(history.versions, item.versions);
-  assert.equal(detail.snapshot_id, history.snapshot_id);
-  assert.equal(detail.snapshot_id, first.snapshot_id);
-  await catalog([{ ...item, id: 'other' }]);
-  const second = await build(root);
-  assert.notEqual(first.snapshot_id, second.snapshot_id);
-  await assert.rejects(read('packages/queue.events.json'), { code: 'ENOENT' });
-});
+test('build removes obsolete public catalog files and keeps the source outside dist', async t => {
+  const { root,dist,catalog }=await fixture(t)
+  await mkdir(join(dist,'api/v1'),{recursive:true})
+  await writeFile(join(dist,'api/v1/index.json'),'old snapshot')
+  const first=await build(root)
+  assert.deepEqual(first,await build(root))
+  for (const path of ['api/v1/index.json','data/catalog.json']) {
+    await assert.rejects(readFile(join(dist,path)),{code:'ENOENT'})
+  }
+  await catalog([{...item,id:'other'}])
+  assert.notEqual((await build(root)).snapshot_id,first.snapshot_id)
+})
 
 test('invalid snapshots and missing inputs leave the last successful build intact', async t => {
   const { root, dist, catalog } = await fixture(t);
@@ -78,11 +70,18 @@ test('server reads static files, supports HEAD and rejects writes and directory 
   ]) {
     assert.equal(await (await get(path)).text(), expected);
   }
-  const response = await get('/api/v1/index.json');
+  for(const path of ['/api/v1/index.json','/data/catalog.json','/api/v1/packages/unknown.json']) assert.equal((await get(path)).status,404)
+  const discovery=await (await get('/api/discovery')).json()
+  assert.equal(discovery.package_count,1)
+  const response = await get(discovery.endpoints.search.path+'?q=events');
   assert.equal(response.headers.get('access-control-allow-origin'), '*');
-  assert.match(await readFile(join(dist, '_headers'), 'utf8'), /Access-Control-Allow-Origin: \*/);
+
   assert.match(response.headers.get('content-type'), /^application\/json/);
-  assert.deepEqual((await response.json()).packages, [item]);
+  const {items}=await response.json()
+  assert.equal(items[0].id,item.id)
+  assert.ok(!items[0].versions)
+  const detail=await (await get(discovery.endpoints.package.path.replace('{id}',items[0].id))).json()
+  assert.deepEqual(detail.package,item)
   assert.equal(await (await get('/', 'HEAD')).text(), '');
   assert.equal((await get('/', 'POST')).status, 405);
   assert.equal((await get('/api/v1/missing.json')).status, 404);

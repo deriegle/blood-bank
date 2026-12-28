@@ -1,6 +1,6 @@
 # Blood Bank
 
-A static package index for the Blood programming language. The website and skill read the same [checked-in catalog](data/catalog.json). The first snapshot covers 116 official libraries and 797 package revisions across seven release tags.
+A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The first snapshot covers 116 official libraries and 797 package revisions across seven release tags.
 
 ## Preview
 
@@ -21,11 +21,21 @@ Use Blood 0.0.25, Python 3.9+, Git, curl and a supported native compiler. Run `n
 - [Blood scanner](main.blood) reads GitHub repository metadata and parses literal fields of official manifests. Run `blood run -- OWNER/REPO` for a raw scan of a public repository. Truncated trees stop the scan.
 - [Catalog generator](scripts/index.py) joins stable tags, manifests and the newest package guide. It includes current libraries at their current paths across matching tags. A rename can omit older history. A listed version means its manifest was found. No third-party builds run.
 - [Candidate search](scripts/discover.py) is optional. With a public-read GitHub credential in `GITHUB_TOKEN`, run `python3 scripts/discover.py --pages 1 > /tmp/blood-candidates.json`. Inspect completeness flags and review results before considering inclusion. This command does not add community packages to the catalog.
-- [Static builder](scripts/build.mjs) validates the snapshot, stages a replacement and writes `dist/`. Publish the directory contents at the root of a static host. Preserve `_headers` for cross-origin API reads on supporting hosts. No hosting account is required for local use.
+- [Builder](scripts/build.mjs) validates the catalog and writes public assets to `dist/`. Serve with `npm start`. Restart after refreshing the snapshot. For Cloudflare, [the Worker entry point](scripts/worker.mjs) and [Wrangler configuration](wrangler.jsonc) pair the same API with those assets. Deploying the static directory alone will leave search unavailable.
+- Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
 
 ## API
 
-Read `/api/v1/index.json` for the full catalog. Use the exact package ID in `/api/v1/packages/{id}.json` or `/api/v1/versions/{id}.json`. Every response carries a schema version, snapshot ID and generation time. Check snapshot IDs before combining records. Stars belong to the source repository. Read the manifest to check transitive grants and constraints beyond the extracted fields.
+Start with [discovery](http://127.0.0.1:4173/api/discovery). It lists current GET paths, parameters, limits, categories, and the snapshot ID. Search returns summaries only. Use IDs from the results for details and revision history.
+
+```sh
+curl -fsS http://127.0.0.1:4173/api/discovery
+curl -fsS 'http://127.0.0.1:4173/api/v1/search?q=http&page=1&per_page=12'
+curl -fsS http://127.0.0.1:4173/api/v1/packages/redis.json
+curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
+```
+
+Search accepts `q`, `category`, `sort`, `page` and `per_page` (1–25). Snapshot IDs must match across requests. Review the pinned manifest before accepting grants. The install prompt on each package page follows the selected tag.
 
 ## Verification
 

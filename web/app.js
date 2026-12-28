@@ -44,38 +44,24 @@ const copy = (text, label = 'Copy prompt', style = '') =>
   `<button class="btn ${style}" data-copy="${esc(text)}">${icon('copy', 16)}${label}</button>`
 const block = (text) => `<div class="block"><code>${esc(text)}</code>${copy(text, 'Copy')}</div>`
 const search = () =>
-  `<div class="search">${icon('search', 23)}<input id="search" type="search" autocomplete="off" aria-label="Search packages" placeholder="Search packages…" value="${esc(query)}"><kbd>/</kbd></div>`
+  `<div class="search">${icon('search', 23)}<input id="search" type="search" maxlength="160" autocomplete="off" aria-label="Search packages" placeholder="Search packages…" value="${esc(query)}"><kbd>/</kbd></div>`
 function promptBox(text) {
   const highlighted = esc(text).replace(esc(origin + '/SKILL.md'), '<span>$&</span>')
   return `${copy(text, 'Copy')}<code>${highlighted}</code>`
 }
-const agentBar = () => `
+const agentBar = (text = prompt, title = 'Search with your agent') => `
  <aside class="agent">
   <div class="setup-head">
-   <strong>Search with your agent</strong>
+   <strong>${esc(title)}</strong>
    <a href="#/agents">View skill ↗</a>
   </div>
-  <div class="setup-box">${promptBox(prompt)}</div>
+  <div class="setup-box">${promptBox(text)}</div>
  </aside>`
 
-const featured = [
-  'http',
-  'redis',
-  'ui',
-  'csv',
-  'grpc',
-  'image',
-  'pg',
-  'regex',
-  'git',
-  'svg',
-  'tui',
-  'bsqlite',
-]
-const priority = (p) => (featured.includes(p.name) ? featured.indexOf(p.name) : 999)
 const route = (p) => '#/package/' + p.id
-let catalog,
-  packages,
+let categories = [],
+  active,
+  debounce,
   query = '',
   category = '',
   sort = 'featured',
@@ -89,7 +75,6 @@ const options = (values, current) =>
     )
     .join('')
 function browser(home) {
-  const categories = [...new Set(packages.map((p) => p.category).filter(Boolean))].sort()
   main.innerHTML = home
     ? `<section class="hero">
  <div><h1>The package index<br>for <em>Blood.</em></h1>
@@ -115,12 +100,13 @@ function browser(home) {
   document.querySelector('#search').oninput = (e) => {
     query = e.target.value
     page = 1
-    results()
+    results(180)
     if (home && query && window.innerHeight < 800)
       e.target.closest('.search').scrollIntoView({ block: 'start' })
   }
-  document.querySelector('#search').onkeydown = (e) => {
+  document.querySelector('#search').onkeydown = async (e) => {
     if (e.key === 'Enter') {
+      if (!(await results())) return
       const first = document.querySelector('.card')
       if (first && !document.querySelector('.card + .card')) location.hash = first.hash
       else {
@@ -141,66 +127,71 @@ function browser(home) {
   }
   results()
 }
-function results() {
-  const words = query.toLowerCase().trim().split(/\s+/)
-  const matches = packages.filter(
-    (p) =>
-      (!category || p.category === category) &&
-      words.every((w) =>
-        [p.name, p.description, p.category, p.repo].join(' ').toLowerCase().includes(w),
-      ),
-  )
-  const score = (p) =>
-    p.name === query.trim().toLowerCase()
-      ? -2
-      : query.trim() && p.name.startsWith(words[0])
-        ? -1
-        : priority(p)
-  matches.sort(
-    (a, b) =>
-      (sort === 'featured'
-        ? score(a) - score(b)
-        : sort === 'deps'
-          ? b.versions[0].dependencies.length - a.versions[0].dependencies.length
-          : 0) || (sort === 'za' ? -1 : 1) * a.name.localeCompare(b.name),
-  )
-  const start = (page - 1) * 12
+function results(delay = 0) {
+  clearTimeout(debounce)
+  active?.abort()
+  const controller = (active = new AbortController())
+  const cards = document.querySelector('#cards')
+  cards.setAttribute('aria-busy', 'true')
+  const params = new URLSearchParams({ q: query, category, sort, page })
+  async function load() {
+    try {
+      const response = await fetch('/api/v1/search?' + params, { signal: controller.signal })
+      if (!response.ok) throw Error()
+      const data = await response.json()
+      if (controller.signal.aborted) return false
+      categories = data.categories
+      document.querySelector('#category').innerHTML = options(
+        [['', 'All categories'], ...categories.map((c) => [c, c])],
+        category,
+      )
+      showResults(data)
+      return true
+    } catch {
+      if (!controller.signal.aborted) {
+        cards.innerHTML =
+          '<div class="empty">Search unavailable. <button class="btn" data-retry>Retry</button></div>'
+        document.querySelector('.pages').innerHTML = ''
+      }
+      return false
+    } finally {
+      if (!controller.signal.aborted) cards.removeAttribute('aria-busy')
+    }
+  }
+  if (delay) debounce = setTimeout(load, delay)
+  else return load()
+}
+function showResults({ items, total, total_pages }) {
   document.querySelector('#heading').innerHTML =
-    `${query.trim() ? 'Search results' : 'Explore packages'} <small aria-live="polite">${matches.length}</small>`
+    `${query.trim() ? 'Search results' : 'Explore packages'} <small aria-live="polite">${total}</small>`
   document.querySelector('#cards').innerHTML =
-    matches
-      .slice(start, start + 12)
+    items
       .map(
         (p) =>
-          `<a class="card" href="${route(p)}"><div>${mark(p)}<h3>${esc(p.name)}</h3><code>${esc(p.versions[0].tag)}</code></div>
+          `<a class="card" href="${route(p)}"><div>${mark(p)}<h3>${esc(p.name)}</h3><code>${esc(p.latest)}</code></div>
  <p>${esc(p.description || p.path)}</p><div class="meta">${esc(p.category || 'Other')}<span>→</span></div></a>`,
       )
       .join('') ||
     '<div class="empty"><h3>No packages found</h3><p>Try another keyword or broaden the category.</p><button class="btn" data-query="">Clear filters</button></div>'
   document.querySelector('.pages').innerHTML =
-    matches.length <= 12
+    total_pages <= 1
       ? ''
-      : `<button class="btn" data-page="-1" ${page === 1 ? 'disabled' : ''}>← Previous</button>Page ${page} of ${Math.ceil(matches.length / 12)}<button class="btn" data-page="1" ${start + 12 >= matches.length ? 'disabled' : ''}>Next →</button>`
+      : `<button class="btn" data-page="-1" ${page === 1 ? 'disabled' : ''}>← Previous</button>Page ${page} of ${total_pages}<button class="btn" data-page="1" ${page >= total_pages ? 'disabled' : ''}>Next →</button>`
 }
-function detail(p, tag) {
+function detail({ package: p, relations }, tag) {
   const v = tag ? p.versions.find((v) => v.tag === tag) : p.versions[0]
   if (!v) return missing()
   const base = 'https://github.com/' + p.repo
   const folder = p.path ? '/' + p.path : ''
   const evidence = base + '/blob/' + v.sha + folder + '/package.blood'
-  const usedBy = packages.filter(
-    (x) =>
-      x.versions.some((t) => t.tag === v.tag && t.dependencies.includes(p.name)) &&
-      x.repo === p.repo,
-  )
+  const { direct, usedBy } = relations.find((r) => r.tag === v.tag)
   const command = p.official
     ? 'blood pkg add ' + p.name
     : 'blood pkg add github:' + p.repo + '@' + v.sha + (p.path ? ' --path ' + p.path : '')
+  const install = `Install ${p.name} ${v.tag} from ${p.repo} in this Blood project using ${command}. ${p.official ? 'Check that the project uses Blood ' + v.tag.replace(/^v/, '') + ' first. Ask before changing the toolchain. ' : ''}Review ${evidence} and ask before granting permissions. Verify the project after installation.`
   const deps = v.dependencies
     .map((d) => {
-      const target = packages.find(
-        (x) => x.name === d && x.repo === p.repo && x.versions.some((t) => t.tag === v.tag),
-      )
+      const target = direct.find((x) => x.name === d)
       return target
         ? `<a class="chip" href="${route(target)}/${encodeURIComponent(v.tag)}">${esc(d)} ↗</a>`
         : `<code class="chip">${esc(d)}</code>`
@@ -213,6 +204,7 @@ function detail(p, tag) {
    v.tag,
  )}</select></label></div>
  <p class="lead">${esc(p.description)}</p>
+ ${agentBar(install, 'Install with your agent')}
  <div class="columns"><section>
  <h2>Install</h2>${block(command)}
  <p>${p.official ? 'Official packages follow your compiler version. Use Blood ' + esc(v.tag.replace(/^v/, '')) + ' for this revision. ' : ''}Review any requested grants before accepting them.</p>
@@ -228,7 +220,7 @@ function detail(p, tag) {
  <dl><dt>Repository stars</dt><dd>☆ ${p.stars.toLocaleString('en-US')}</dd><dt>Commit</dt><dd><a href="${base}/commit/${v.sha}">${v.sha.slice(0, 8)} ↗</a></dd><dt>Versions</dt><dd>${p.versions.length}</dd></dl>
  ${v.release_url ? `<a href="${base}/releases/tag/${encodeURIComponent(v.tag)}">Release notes ↗</a><br>` : ''}
  <a href="${evidence}">package.blood ↗</a><br><a href="/api/v1/packages/${p.id}.json">View JSON ↗</a>
- </aside></div></article>${agentBar()}`
+ </aside></div></article>`
   document.querySelector('#version').onchange = (e) => {
     location.hash = route(p) + '/' + encodeURIComponent(e.target.value)
   }
@@ -242,28 +234,50 @@ function agents() {
  <h2>Try a question</h2>${block('Compare Redis and PostgreSQL support in Blood. Show each package’s dependencies and link to the versioned manifests.')}
 </article>`
 }
-function api() {
-  const example = (packages.find((p) => p.name === 'redis') || packages[0]).id
-  main.innerHTML = `<article class="docs"><h1>Catalog API</h1><p class="lead">Read the same public JSON snapshot as the website. No API key required.</p>
- <h2>Current snapshot</h2><p>${packages.length} packages · Indexed ${esc(new Date(catalog.generated_at).toUTCString())}</p>
- <p>This edition covers packages from the Blood repository. Stars belong to the whole repository. Tags identify revisions where a manifest was found.</p>
- ${[
-   ['index', 'All packages'],
-   ['packages/' + example, 'One package'],
-   ['versions/' + example, 'Version history'],
- ]
-   .map(
-     ([path, title]) =>
-       `<h2>${title}</h2><a href="/api/v1/${path}.json">GET /api/v1/${path}.json ↗</a>${block('curl -fsSL ' + origin + '/api/v1/' + path + '.json')}`,
-   )
-   .join('')}
- <p>Use IDs from the index. Compare <code>snapshot_id</code> across files and refresh if they differ. Filter results locally. Explore the catalog with the <a href="#/agents">Blood Bank skill</a>.</p></article>`
+function api(data) {
+  const paths = [
+    ['/api/discovery', 'Discover the API'],
+    [data.endpoints.search.path + '?q=http&page=1&per_page=12', 'Search packages'],
+    [data.endpoints.package.path.replace('{id}', 'redis'), 'Package details'],
+    [data.endpoints.versions.path.replace('{id}', 'redis'), 'Version history'],
+  ]
+  main.innerHTML = `<article class="docs"><h1>Package API</h1>
+  <p class="lead">Find packages and inspect their releases. No API key required.</p>
+  <p>${data.package_count} packages · Indexed ${esc(new Date(data.generated_at).toUTCString())}</p>
+  ${paths
+    .map(
+      ([
+        path,
+        title,
+      ]) => `<h2>${title}</h2><a href="${esc(path)}">GET ${esc(path)} ↗</a>${block('curl -fsS "' + origin + path + '"')}
+  ${title === 'Search packages' ? '<p>Use <code>q</code> for keywords and <code>category</code> for an exact category. Sort by <code>featured</code>, <code>az</code>, <code>za</code> or <code>deps</code>. Pages start at 1, with 12 results by default and a maximum of 25. Follow <code>total_pages</code> for more results.</p>' : ''}`,
+    )
+    .join('')}
+  <p>Use the package ID from a search result. Compare <code>snapshot_id</code> across requests to check freshness. Explore the API with the <a href="#/agents">Blood Bank skill</a>.</p></article>`
+}
+async function loadPage(path, show) {
+  const controller = (active = new AbortController())
+  main.innerHTML = '<p>Loading…</p>'
+  try {
+    const response = await fetch(path, { signal: controller.signal })
+    if (controller.signal.aborted) return
+    if (response.status === 404) return missing()
+    if (!response.ok) throw Error()
+    const data = await response.json()
+    if (!controller.signal.aborted) show(data)
+  } catch {
+    if (!controller.signal.aborted)
+      main.innerHTML =
+        '<article>Unable to load data. <button class="btn" data-retry>Retry</button></article>'
+  }
 }
 function missing() {
   main.innerHTML =
     '<article><h1>Page not found</h1><a class="back" href="#/packages">Browse packages →</a></article>'
 }
 function render() {
+  active?.abort()
+  clearTimeout(debounce)
   const [, path, id, tag] = location.hash.split('/')
   document.title = 'Blood Bank — Blood package index'
   document
@@ -282,13 +296,11 @@ function render() {
       })
       .then((raw) => (preview.textContent = raw))
       .catch(() => (preview.textContent = 'The skill is currently unavailable.'))
-  } else if (path === 'api') api()
-  else if (path === 'package' && packages.some((p) => p.id === id)) {
+  } else if (path === 'api') loadPage('/api/discovery', api)
+  else if (path === 'package' && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*$/.test(id || '')) {
     try {
-      detail(
-        packages.find((p) => p.id === id),
-        tag && decodeURIComponent(tag),
-      )
+      const revision = tag && decodeURIComponent(tag)
+      loadPage('/api/v1/packages/' + id + '.json', (data) => detail(data, revision))
     } catch {
       missing()
     }
@@ -304,6 +316,7 @@ document.addEventListener('click', async (e) => {
   }
   const button = e.target.closest('button')
   if (!button) return
+  if (button.hasAttribute('data-retry')) return render()
   const { copy: text, query: q, page: delta } = button.dataset
   if (text) {
     try {
@@ -346,14 +359,5 @@ document.addEventListener('keydown', (e) => {
     setTimeout(() => document.querySelector('#search')?.focus(), 0)
   }
 })
-try {
-  const response = await fetch('/api/v1/index.json')
-  if (!response.ok) throw Error('Catalog unavailable')
-  catalog = await response.json()
-  packages = catalog.packages
-  window.addEventListener('hashchange', render)
-  render()
-} catch {
-  main.innerHTML =
-    '<article><h2>Unable to load the catalog</h2><p>Check the connection and <a href="">try again</a>.</p></article>'
-}
+window.addEventListener('hashchange', render)
+render()

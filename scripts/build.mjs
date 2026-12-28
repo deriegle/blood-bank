@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { metadata } from './api.mjs';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -39,28 +39,13 @@ function validate({ generated_at, packages }) {
 }
 
 async function generate(root, output, catalog) {
-  const { generated_at, packages } = catalog;
-  const snapshot_id = createHash('sha256').update(JSON.stringify(catalog)).digest('hex');
-  const meta = { schema_version: 1, snapshot_id, generated_at };
-  const api = join(output, 'api/v1');
-  const json = (file, body) => writeFile(join(api, file), JSON.stringify({ ...meta, ...body }) + '\n');
-
   await cp(join(root, 'web'), output, { recursive: true });
   if (!(await stat(join(output, 'index.html'))).isFile()) throw new Error('Missing site entry');
   const skill = 'skills/blood-bank/SKILL.md';
   await mkdir(dirname(join(output, skill)), { recursive: true });
   await copyFile(join(root, skill), join(output, skill));
   await copyFile(join(root, skill), join(output, 'SKILL.md'));
-  // Cloudflare static hosting reads this file when deploying the directory.
-  await writeFile(join(output, '_headers'), '/api/v1/*\n  Access-Control-Allow-Origin: *\n');
-  await mkdir(join(api, 'packages'), { recursive: true });
-  await mkdir(join(api, 'versions'), { recursive: true });
-  await json('index.json', { packages });
-  for (const item of packages) {
-    await json(`packages/${item.id}.json`, { package: item });
-    await json(`versions/${item.id}.json`, { id: item.id, versions: item.versions });
-  }
-  return { ...meta, count: packages.length };
+  return { ...metadata(catalog), count: catalog.packages.length };
 }
 
 export async function build(root = project) {
