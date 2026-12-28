@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-18 -18 36 36">
+ <g stroke="#e83020" stroke-width="5.1">
+  <path id="bars" d="M0-18v13M0 5v13M-18 0h13M5 0h13"/>
+  <use href="#bars" transform="rotate(30)"/>
+  <use href="#bars" transform="rotate(60)"/>
+ </g>
+</svg>
