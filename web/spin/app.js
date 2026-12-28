@@ -3,6 +3,7 @@ import { packageUrl, showFeatured } from './landing.js'
 const $ = (id) => landing.querySelector('#' + id)
 const lab = $('third') ? await import('/spin-v2/lab.js') : null
 const rotor = $('rotor')
+const gauge = $('gauge')
 const spin = $('spin')
 const sample = $('sample')
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -44,7 +45,7 @@ function render(speed = 0) {
   const index = indexAt(angle)
   if (index !== selection) setSample(index)
   draw(angle, Math.min(1, Math.abs(speed) / 9))
-  $('gauge').textContent = Math.round(Math.abs(speed) * 60 / turn) + ' rpm'
+  if (gauge) gauge.textContent = Math.round(Math.abs(speed) * 60 / turn) + ' rpm'
 }
 function stop(destination) {
   cancelAnimationFrame(frame)

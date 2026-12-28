@@ -54,6 +54,18 @@ try {
   )
   for (const width of [320, 390, 768, 1024, 1440]) await resize(page, width)
 
+  assert.equal(await page.locator('#count, #pool, .instrument-label, #gauge').count(), 0)
+  await page.route('**/api/v1/activity', route => route.abort('blockedbyclient'))
+  const activityPath = '**/api/v1/release-history'
+  await page.route(activityPath, route => route.abort(), { times: 1 })
+  await page.getByRole('link', { name: 'Release activity' }).click()
+  await page.locator('.activity time').first().waitFor()
+  await page.goBack()
+  await page.route(activityPath, route => route.abort(), { times: 2 })
+  await page.getByRole('link', { name: 'Release activity' }).click()
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await page.locator('.activity time').first().waitFor()
+  await page.goBack()
   await search.fill('redis')
   assert.equal(page.url(), url)
   await search.press('Enter')

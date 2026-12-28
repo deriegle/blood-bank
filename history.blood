@@ -57,6 +57,9 @@ test "release activity counts distinct packages and separate same-day versions" 
     index.catalog.packages[0].versions[1].published_at = "2026-01-01T05:00:00Z"
     index.catalog.packages[1].versions[0].published_at = "2026-01-03T01:00:00Z"
     let report = history(index.catalog)
+    let response = api(index,"/api/v1/release-history","")
+    assert response.status == 200
+    assert response.fields == api(index,"/api/v1/activity","").fields
     assert report.days.len() == 2
     assert report.days[0].packages == 1
     assert report.days[1].packages == 2

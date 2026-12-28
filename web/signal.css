@@ -769,3 +769,5 @@ dt {
   .star-repo:is(:hover,:focus-visible) img { animation:heartbeat .78s ease-in-out 2; }
   @keyframes heartbeat { 18%,46% {transform:scale(1.18)} 33%,68% {transform:scale(1)} }
 }
+
+.activity button { width: auto; padding-inline: 16px; }

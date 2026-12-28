@@ -74,7 +74,7 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/discovery" {
         return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.catalog.packages.len()}" }
     }
-    if path == "/api/v1/activity" {
+    if path == "/api/v1/release-history" || path == "/api/v1/activity" {
         return Answer { status: 200, fields: "\"activity\":${std.json.encode(history(index.catalog))}" }
     }
     if path == "/api/v1/authors" {

@@ -61,8 +61,9 @@ async function populate(onFeatured) {
   })
   $('featured').replaceChildren(...cards)
 }
-fetch('/api/discovery').then((response) => response.json()).then((meta) => {
-  if (meta.package_count) $('count').textContent = meta.package_count.toLocaleString('en-US') + ' packages indexed'
+const count = $('count')
+if (count) fetch('/api/discovery').then((response) => response.json()).then((meta) => {
+  if (meta.package_count) count.textContent = meta.package_count.toLocaleString('en-US') + ' packages indexed'
 }).catch(() => {})
 
 

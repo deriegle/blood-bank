@@ -20,8 +20,10 @@ function fill(items) {
 }
 async function load() {
   first = await page(third.checked)
-  pool.textContent = first.total.toLocaleString('en-US') + ' packages ↗'
-  pool.href = third.checked ? '/#/search' : '/#/search?includeThirdParty=false'
+  if (pool) {
+    pool.textContent = first.total.toLocaleString('en-US') + ' packages ↗'
+    pool.href = third.checked ? '/#/search' : '/#/search?includeThirdParty=false'
+  }
   return fill(first.items)
 }
 

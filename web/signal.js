@@ -104,7 +104,26 @@ async function authors(params, signal) {
   field.setAttribute('aria-label', field.placeholder)
 }
 async function activity(params, signal) {
-  const { activity: report } = await request('/api/v1/activity', signal)
+  let report
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      report = (await request('/api/v1/release-history', signal)).activity
+      break
+    } catch (error) {
+      if (signal.aborted) return
+      if (attempt === 0 && error instanceof TypeError) {
+        await new Promise(resolve => setTimeout(resolve, 350))
+        continue
+      }
+      main.innerHTML = `<article class="activity directory">
+        <h1>Publication activity</h1>
+        <p role="alert">Couldn’t load the release history.</p>
+        <button type="button">Try again</button>
+      </article>`
+      main.querySelector('button').onclick = render
+      return
+    }
+  }
   if (signal.aborted) return
   document.title = 'Publication activity — Blood Bank'
   const versions = params.get('metric') === 'versions'
