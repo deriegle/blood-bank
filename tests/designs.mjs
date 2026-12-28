@@ -111,6 +111,8 @@ async function pickerChecks(page, root) {
         await page.locator('#spin').click()
         await page.locator('#field[hidden]').waitFor({state:'attached'})
       } else {
+        const canvas = page.locator('#machine canvas')
+        assert.ok(await canvas.evaluate(el => el.width > 0 && el.height > 0))
         await page.locator('#machine').press('Enter')
         await page.locator('#machine.running').waitFor()
         assert.ok(await page.locator('#third').isDisabled())
@@ -123,6 +125,9 @@ async function pickerChecks(page, root) {
         assert.equal(await page.locator('#sample').getAttribute('href'),chosen)
         assert.equal(await page.locator('#state').innerText().then(s=>s.toLowerCase()),'selected')
         assert.ok(await page.locator('#third').isEnabled())
+        await page.goto(new URL(variant+'/?v=1',root).href)
+        await page.locator('#machine.classic:enabled').waitFor()
+        assert.ok(await page.locator('#machine canvas').evaluate(el => !!el.getContext('2d')))
       }
       await page.emulateMedia({ reducedMotion: 'reduce' })
     } else {

@@ -1,13 +1,18 @@
 import { draw, page } from '/draw.js'
 import { showFeatured, packageUrl } from '/spin/landing.js'
-import { conveyor, claw } from './scene.js'
 
 showFeatured()
 const $ = id => document.getElementById(id)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const machine = $('machine')
 const grab = machine.closest('.instrument').dataset.model === 'claw'
-const scene = (grab ? claw : conveyor)(machine.querySelector('canvas'))
+const canvas = machine.querySelector('canvas')
+const model = grab ? 'claw' : 'conveyor'
+const classic = new URLSearchParams(location.search).get('v') === '1'
+const gl = !classic && canvas.getContext('webgl2',{powerPreference:'low-power'})
+machine.classList.toggle('classic',classic)
+const module = gl ? await import('./equipment.js') : await import('./scene.js')
+const scene = module[model](canvas,gl)
 const button = $('spin')
 const title = button.querySelector('span')
 const label = title.textContent
