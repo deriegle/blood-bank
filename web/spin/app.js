@@ -1,4 +1,5 @@
 const $ = (id) => document.getElementById(id)
+const lab = $('third') ? await import('/spin-v2/lab.js') : null
 const rotor = $('rotor')
 const spin = $('spin')
 const sample = $('sample')
@@ -53,8 +54,10 @@ async function populate() {
   if (!result.ok) throw Error()
   const data = await result.json()
   const official = data.items.filter((pkg) => pkg.official)
-  if (official.length === 8) samples = official
-  setSample(selection)
+  if (!lab && official.length === 8) {
+    samples = official
+    setSample(selection)
+  }
   const cards = official.slice(0, 6).map((pkg) => {
     const link = document.createElement('a')
     link.className = 'card'
@@ -76,13 +79,14 @@ function setSample(index) {
   selection = index
   const item = samples[index]
   sample.href = packageUrl(item)
+  lab?.describe(item, sample.href)
   sample.title = 'Open ' + item.name
   $('number').textContent = String(index + 1).padStart(2, '0')
   sample.querySelector('strong').textContent = item.name
   rotor.setAttribute('aria-valuenow', index + 1)
   rotor.setAttribute('aria-valuetext', item.name)
 }
-setSample(0)
+if (!lab) setSample(0)
 populate().catch(() => {
   $('featured').innerHTML = '<a href="/#/search">Browse packages →</a>'
 })
@@ -106,11 +110,13 @@ function render(speed = 0) {
 }
 function stop(destination) {
   cancelAnimationFrame(frame)
+  lab?.finish()
   angle = destination % turn
   motion = grab = null
   $('stage').classList.remove('moving')
   spin.querySelector('span').textContent = 'Spin for a package'
   render()
+  if (lab) setSample(indexAt(angle))
   $('announcement').textContent = 'Selected ' + samples[selection].name
 }
 function update(now) {
@@ -122,6 +128,7 @@ function update(now) {
   const df = spinUp ? 12*t*(1-t)**2 : 3*(1-t)**2
   angle = from + (target - from) * f
   render((target - from) * df * 1000 / duration)
+  lab?.scan(t)
   frame = requestAnimationFrame(update)
 }
 function moveTo(target, duration, spinUp = false, welcome = false) {
@@ -134,10 +141,20 @@ function moveTo(target, duration, spinUp = false, welcome = false) {
   }
   frame = requestAnimationFrame(update)
 }
-function surprise() {
+async function surprise() {
+  if (spin.disabled) return
   touched = true
   if (motion?.spinUp && !motion?.welcome) {
-    stop(Math.round(angle / step) * step)
+    stop(lab ? motion.target : Math.round(angle / step) * step)
+    return
+  }
+  if (lab) {
+    stop(angle)
+    try {
+      const { items, slot } = await lab.pick()
+      samples = items
+      moveTo((Math.ceil(angle / turn) + 4) * turn - slot * step, 3450, true)
+    } catch { lab.error() }
     return
   }
   const increment = 1 + Math.floor(Math.random() * 7)
@@ -150,6 +167,7 @@ rotor.addEventListener('keydown', (event) => {
     if (!event.repeat) surprise()
     return
   }
+  if (lab && motion?.spinUp && !motion.welcome) return
   const next = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key]
   if (!next) return
   event.preventDefault()
@@ -160,6 +178,7 @@ rotor.addEventListener('keydown', (event) => {
 rotor.addEventListener('pointerdown', (event) => {
   if (event.button !== 0 || !event.isPrimary) return
   touched = true
+  if (lab && motion?.spinUp && !motion.welcome) return stop(motion.target)
   stop(angle)
   rotor.setPointerCapture(event.pointerId)
   grab = { id: event.pointerId, x: event.clientX, start: angle, last: performance.now(), velocity: 0 }
@@ -185,6 +204,11 @@ rotor.addEventListener('pointercancel', () => stop(Math.round(angle/step)*step))
 reduced.addEventListener('change', () => stop(motion?.target ?? Math.round(angle/step)*step))
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && motion) stop(motion.target)
+})
+
+lab?.init(items => {
+  samples = items
+  stop(0)
 })
 
 function mountScene(renderer) {

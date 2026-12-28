@@ -36,7 +36,7 @@ const packageLink = (id, tag) =>
   '#/package/' + encodeURIComponent(id) + (tag ? '?version=' + encodeURIComponent(tag) : '')
 const ownerLink = (owner) => '#/search?' + new URLSearchParams({ author: owner })
 const badge = (p) => `<span class="origin ${p.official ? 'official' : 'third-party'}">${p.official ? 'Official' : 'Third-party'}</span>`
-const publisher = (p) => `<p class="links">${badge(p)} <a href="${ownerLink(p.repo.split('/')[0])}">${esc(p.repo)}</a> · ${p.stars.toLocaleString('en-US')} repository stars</p>`
+const publisher = (p) => `<p class="links">${badge(p)} <a href="${ownerLink(p.repo.split('/')[0])}">${esc(p.repo)}</a> <a class="star-repo" href="https://github.com/${esc(p.repo)}" target="_blank" rel="noopener noreferrer" title="Star ${esc(p.repo)} on GitHub" aria-label="${p.stars.toLocaleString('en-US')} repository stars. Star ${esc(p.repo)} on GitHub (opens in a new tab)"><img src="/heart.png" width="29" height="29" alt="">${p.stars.toLocaleString('en-US')} <span>Star on GitHub ↗</span></a></p>`
 function list(items) {
   return `<div class="list">${items
     .map(

@@ -755,3 +755,11 @@ dt {
   header nav { flex-wrap: wrap; height: auto; padding: 14px 0; justify-content: space-between; }
   header .brand { flex-basis: 100%; }
 }
+
+.star-repo { display:inline-flex; align-items:center; gap:5px; vertical-align:middle; padding:2px 10px 2px 2px; border:1px solid #ffffff28; border-radius:40px; font-size:13px; color:#f7f4f2; }
+.star-repo span { margin-left:4px; padding-left:9px; border-left:1px solid #ffffff30; color:#ccc; }
+.star-repo:hover { border-color:#f56565; background:#f33a3a14; }
+@media (prefers-reduced-motion:no-preference) {
+  .star-repo:is(:hover,:focus-visible) img { animation:heartbeat .78s ease-in-out 2; }
+  @keyframes heartbeat { 18%,46% {transform:scale(1.18)} 33%,68% {transform:scale(1)} }
+}

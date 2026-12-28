@@ -1,0 +1,18 @@
+#game { margin:16px 0 0 6%; font:12px/1.4 var(--mono); color:#ffc3bc }
+.scoreboard { display:flex; justify-content:space-between; gap:8px }
+#score { white-space:nowrap; color:var(--paper); font-variant-numeric:tabular-nums }
+#feedback { font-weight:500 }
+#beats { display:flex; gap:6px; margin-top:11px }
+#beats i { flex:1; height:5px; border-radius:8px; background:#ffffff21 }
+#beats .hit { background:#ff504b; box-shadow:0 0 12px #ff4a488c }
+#beats .perfect { background:#ffd4b1; box-shadow:0 0 12px #ff997d99 }
+#beats .off { background:#a56b70 }
+#sample { max-width:65%; font-size:14px }
+#sample small { display:block; margin-top:5px; font-size:11px; font-weight:400 }
+#tip { font-size:12px }
+.target::after { border:1px solid #ff665b; opacity:var(--flash,.25); transform:scale(var(--ring,1)) }
+#heart:not(.loaded) { background-image:url(/heart.png); background-size:60% }
+@media(max-width:800px) { #game { margin-left:0; font-size:11px } }
+
+.target::after { border-width:2px; box-shadow:0 0 16px #ff464466, inset 0 0 12px #ff37374d }
+#pulse { height:104% }

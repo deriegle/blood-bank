@@ -1,4 +1,5 @@
 const $ = selector=>document.querySelector(selector)
+const game = $('#game') ? await import('/flow-v2/game.js') : null
 const url = location.origin + '/SKILL.md'
 const skill = $('code')
 const highlight = document.createElement('b')
@@ -95,6 +96,7 @@ function animate(now){
   const bpm=68+boost
   if($('#bpm').textContent!==String(Math.round(bpm))) $('#bpm').textContent=Math.round(bpm)
   phase=(phase+bpm*dt/60)%1
+  if (game) phase=game.tick(phase,paused)
   x+=(tx-x)*Math.min(dt*8,1)
   y+=(ty-y)*Math.min(dt*8,1)
   pulse=gaussian(phase-.105,.075)+.38*gaussian(phase-.31,.078)
@@ -106,6 +108,7 @@ function reset(){
   cancelAnimationFrame(frame)
   pause.setAttribute('aria-label',paused?'Play motion':'Pause motion')
   pause.querySelector('path').setAttribute('d',paused?'M4 3l8 5-8 5z':'M5 3v10m6-10v10')
+  game?.setPaused(paused)
   last=performance.now()
   if(visible) animate(last)
 }
@@ -135,7 +138,7 @@ function reveal(){
     $('.target').animate([{transform:'scale(.7)',opacity:.35},{transform:'scale(1.12)',opacity:1},{transform:'scale(1)'}],{duration:490})
   }
 }
-button.onclick=$('#tip').onclick=reveal
+button.onclick=$('#tip').onclick=game ? game.tap : reveal
 reset()
 import('./heart.js').then(({makeHeart})=>{
   draw=makeHeart($('#heart'))

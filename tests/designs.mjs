@@ -51,6 +51,7 @@ export async function designChecks(page, base) {
     assert.equal(new URL(page.url()).pathname, '/')
     await page.locator('a[href="#/package/redis"]').first().waitFor()
   }
+  await v2Checks(page, root)
   await page.goto(new URL('designs/', root).href)
   const checkFrame = async (path) => {
     await page.waitForFunction(
@@ -63,7 +64,7 @@ export async function designChecks(page, base) {
   await checkFrame('/spin/')
   await page.click('#phone')
   assert.equal(await page.locator('iframe').evaluate((el) => el.clientWidth), 390)
-  for (const variant of ['flow', 'signal']) {
+  for (const variant of ['flow', 'signal', 'spin-v2', 'flow-v2']) {
     await page.click('button[value="' + variant + '"]')
     await checkFrame(variant === 'signal' ? '/' : '/' + variant + '/')
     await page.reload()
@@ -72,4 +73,66 @@ export async function designChecks(page, base) {
   await page.setViewportSize({ width: 320, height: 768 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
   console.log('Prototype landing pages and design review passed.')
+}
+
+async function v2Checks(page, root) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const variant of ['spin-v2','flow-v2']) {
+    await page.goto(new URL(variant+'/',root).href)
+    for (const width of [320,390,768,1024,1440]) {
+      await page.setViewportSize({width,height:860})
+      await page.evaluate(() => document.fonts.ready)
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width)
+    }
+    if (variant === 'spin-v2') {
+      await page.locator('#result[href*="package/"]').waitFor()
+      // Force the last slot, even on a partially filled final page.
+      await page.evaluate(() => { Math.random = () => 0.99999999 })
+      for (const include of [true,false]) {
+        await page.locator('#third').setChecked(include)
+        await page.locator('#spin:enabled').waitFor()
+        const search = new URL('/api/v1/search?sort=az&per_page=8&includeThirdParty='+include,root)
+        const {total_pages,total} = await (await page.request.get(search.href)).json()
+        search.searchParams.set('page',total_pages)
+        const last = (await (await page.request.get(search.href)).json()).items.at(-1)
+        assert.ok((await page.locator('#pool').innerText()).includes(total.toLocaleString('en-US')))
+        await page.locator('#spin').click()
+        await page.waitForFunction(id => document.querySelector('#sample').hash === '#/package/'+encodeURIComponent(id),last.id)
+        assert.ok((await page.locator('#result').innerText()).includes(last.repo))
+        if (!include) assert.ok(last.official)
+      }
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await page.locator('#spin').click()
+      await page.locator('#field:not([hidden])').waitFor({timeout:12000})
+      await page.locator('#spin').click()
+      await page.locator('#field[hidden]').waitFor({state:'attached'})
+      await page.emulateMedia({ reducedMotion: 'reduce' })
+    } else {
+      for (let i=0;i<5;i++) await page.locator('#pulse').press('Enter')
+      await page.locator('#sample').waitFor()
+      assert.equal(await page.locator('#score').innerText(),'5 / 5')
+      assert.match(await page.locator('#sample').getAttribute('href'),/^\/#\/package\//)
+      await page.locator('#tip').click()
+      assert.equal(await page.locator('#score').innerText(),'1 / 5')
+      assert.ok(await page.locator('#sample').isHidden())
+      await page.locator('#pause').click()
+      await page.evaluate(() => {
+        const start = performance.now()
+        try {
+          for (let i=0;i<5;i++) {
+            performance.now = () => start + i*60000/68
+            document.querySelector('#pulse').click()
+          }
+        } finally { delete performance.now }
+      })
+      await page.locator('#sample').waitFor()
+      assert.match(await page.locator('#feedback').innerText(),/500 \/ 500 points/)
+      assert.equal(await page.evaluate(() => localStorage.getItem('flow.best')), '500')
+    }
+  }
+  await page.goto(new URL('/#/package/http',root).href)
+  const heart = page.locator('.star-repo')
+  assert.equal(await heart.getAttribute('href'),'https://github.com/anomalyco/blood')
+  assert.equal(await heart.getAttribute('target'),'_blank')
+  await page.waitForFunction(() => document.querySelector('.star-repo img')?.naturalWidth > 0)
 }
