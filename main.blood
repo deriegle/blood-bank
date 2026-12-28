@@ -52,6 +52,7 @@ priv struct Tag {
 priv struct Release {
     tag: str
     prerelease: bool
+    published_at: str = ""
     url: str
 }
 
@@ -82,7 +83,8 @@ priv fn scan(repo: str) -> Snapshot needs { http.Client } fails { http.InvalidHe
                 if endpoint == "tags" {
                     tags.push(Tag { name: item.field("name")?.as_str()?, sha: item.field("commit")?.field("sha")?.as_str()? })
                 } else {
-                    releases.push(Release { tag: item.field("tag_name")?.as_str()?, prerelease: item.field("prerelease")?.as_bool()?, url: item.field("html_url")?.as_str()? })
+                    let published = item.field("published_at")?.as_str() ?? ""
+                    releases.push(Release { published_at: move published, tag: item.field("tag_name")?.as_str()?, prerelease: item.field("prerelease")?.as_bool()?, url: item.field("html_url")?.as_str()? })
                 }
                 count += 1
             }

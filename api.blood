@@ -74,7 +74,7 @@ priv struct Hit { at: u64, rank: u64, name: str }
 
 priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
-    let allowed: Vec<str> = ["q","page","per_page","sort","repo","min_stars","category","includeThirdParty","early","ffi"]
+    let allowed: Vec<str> = ["q","page","per_page","sort","repo","author","min_stars","category","includeThirdParty","early","ffi"]
     for key in params.keys() {
         if !allowed.contains(key) { fail std.Malformed { at: 0 } }
     }
@@ -88,6 +88,8 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
     let length: u64 = 0
     for c in q.chars() { length += if c > 65535 { 2 } else { 1 } }
     let repo = std.text.lower(params.get("repo") ?? "")
+    let author = std.text.lower(params.get("author") ?? "")
+    if params.contains("author") && (!slug(author) || author.contains(".")) { fail std.Malformed { at: 0 } }
     let category = params.get("category") ?? ""
     let page_text = params.get("page") ?? "1"
     let size = params.get("per_page") ?? "12"
@@ -107,6 +109,7 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
     for i in 0..packages.len() {
         let p = packages[i]
         if (!mixed && !p.official) || p.stars < stars { continue }
+        if !author.is_empty() && std.text.lower(p.repo.split("/")[0]) != author { continue }
         if !repo.is_empty() && std.text.lower(p.repo) != repo { continue }
         if !category.is_empty() && p.category != category { continue }
         if !early.is_empty() && p.early != .Some(early == "true") { continue }

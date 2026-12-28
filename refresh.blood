@@ -48,11 +48,15 @@ priv fn newest(a: Tag, b: Tag) -> Ordering {
 
 priv fn revision(snapshot: Snapshot, tag: Tag, record: Manifest) -> Revision {
     let url = ""
+    let published = ""
     for release in snapshot.releases {
-        if release.tag == tag.name && !release.prerelease { url = release.url.clone() }
+        if release.tag == tag.name && !release.prerelease {
+            url = release.url.clone()
+            published = release.published_at.clone()
+        }
     }
     Revision {
-        tag: tag.name.clone(), sha: tag.sha.clone(), release_url: move url,
+        tag: tag.name.clone(), sha: tag.sha.clone(), release_url: move url, published_at: move published,
         dependencies: record.dependencies.clone(), capabilities: record.capabilities.clone(),
         capabilities_declared: record.capabilities_declared, ffi: record.ffi
     }

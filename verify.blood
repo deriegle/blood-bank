@@ -124,3 +124,16 @@ test "tag history skips examples and reuses unchanged manifests" {
         assert http.ClientStubCtrl.request_count() == 6
     }
 }
+
+test "public search matches exact owners and respects source and repository filters" {
+    let index = fixture()?
+    let path = "/api/v1/search"
+    assert api(index,path,"author=OWNER&per_page=1&page=2").fields.contains("\"id\":\"b\"")
+    assert api(index,path,"author=own").fields.contains("\"total\":0")
+    assert api(index,path,"author=org").fields.contains("\"total\":0")
+    assert api(index,path,"author=ORG&includeThirdParty=true").fields.contains("\"id\":\"c\"")
+    assert api(index,path,"author=owner&repo=org%2Fapp&includeThirdParty=true").fields.contains("\"total\":0")
+    for query in ["author=","author=x%2Fy","author=a&author=b","author=bad.name","author=two+names"] {
+        assert api(index,path,query).status == 400
+    }
+}

@@ -59,7 +59,7 @@ async function home(signal) {
     <canvas width="1680" height="1260"></canvas></div></section>
     <div class="rail census-link"><h2>Community census</h2><div class="census-nav"><a href="#/census">Manifests →</a><a href="#/census?view=authors">Authors →</a></div></div>
     ${prompt()}
-    <section class="picks"><div class="rail"><h2>First-party picks</h2><a href="#/search">Browse all →</a></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
+    <section class="picks"><div class="rail"><h2>First-party picks</h2><div class="census-nav"><a href="#/activity">Activity →</a><a href="#/search">Browse all →</a></div></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
   drawCell(main.querySelector('canvas'))
   const featured = document.querySelector('#featured')
   try {
@@ -102,7 +102,7 @@ async function census(params, signal) {
   const noun = authors ? 'author' : 'manifest'
   main.innerHTML = `<article class="census">
     <div class="census-nav"><a href="#/census" ${!authors && !owner ? 'aria-current="page"' : ''}>All manifests</a>
-      <a href="#/census?view=authors" ${authors ? 'aria-current="page"' : ''}>Authors</a></div>
+      <a href="#/census?view=authors" ${authors ? 'aria-current="page"' : ''}>Authors</a><a href="#/activity">Activity</a></div>
     <h1>${esc(heading)}</h1>
     <p>${authors ? 'Grouped by GitHub repository owner, including organizations. Each named manifest counts once per path.' : 'Unreviewed manifests from default branches, including libraries, apps and examples.'} Collected ${esc(data.observed_at.slice(0,10))}.</p>
     ${search(q)}
@@ -115,6 +115,40 @@ async function census(params, signal) {
   const field = main.querySelector('#search')
   field.placeholder = authors ? 'Search GitHub owners' : 'Search by name, repository or path'
   field.setAttribute('aria-label', field.placeholder)
+}
+async function activity(params, signal) {
+  const { activity: report } = await request('/api/v1/activity', signal)
+  if (signal.aborted) return
+  document.title = 'Publication activity — Blood Bank'
+  const versions = params.get('metric') === 'versions'
+  const key = versions ? 'versions' : 'packages'
+  const days = report.days
+  const max = days.reduce((n, day) => Math.max(n, day[key]), 1)
+  const total = versions ? days.reduce((n, day) => n + day.versions, 0) : days.at(-1)?.packages || 0
+  const date = (day) => new Date(day + 'T00:00:00Z').toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'
+  })
+  const bars = days.map(day => `<li>
+    <time datetime="${esc(day.date)}">${date(day.date)}</time>
+    <span class="track"><span style="width:${day[key] / max * 100}%"></span></span>
+    <strong>${day[key].toLocaleString('en-US')}</strong>
+    ${!versions && day.new_packages ? `<small>+${day.new_packages}</small>` : ''}
+  </li>`).join('')
+  main.innerHTML = `<article class="activity census">
+    <div class="census-nav"><a href="#/search">Packages</a><a href="#/census">Community census</a></div>
+    <h1>Publication activity</h1>
+    <p>Indexed GitHub releases by publication date (UTC). Census-only manifests are excluded.</p>
+    <div class="metrics">
+      <a href="#/activity" ${versions ? '' : 'aria-current="page"'}>Total packages</a>
+      <a href="#/activity?metric=versions" ${versions ? 'aria-current="page"' : ''}>Daily versions</a>
+    </div>
+    <figure>
+      <figcaption><h2>${total.toLocaleString('en-US')} ${versions ? 'package versions' : 'published packages'}</h2>
+      <p>${versions ? 'Each package tag counts once on its release day.' : 'Each package counts from its earliest indexed release. + shows additions that day.'}</p></figcaption>
+      <ol>${bars || '<li>No dated releases yet.</li>'}</ol>
+    </figure>
+    <p>Without publication dates · ${report.undated_packages} ${report.undated_packages === 1 ? 'package' : 'packages'} · ${report.undated_versions} versions</p>
+  </article>`
 }
 async function results(params, signal) {
   const q = (params.get('q') || '').slice(0, 160)
@@ -235,6 +269,7 @@ async function render() {
   main.focus({ preventScroll: true })
   try {
     if (route === '/') await home(signal)
+    else if (route === '/activity') await activity(params, signal)
     else if (route === '/census') await census(params, signal)
     else if (route === '/search') await results(params, signal)
     else if (route.startsWith('/package/')) await detail(route.slice(9), params, signal)

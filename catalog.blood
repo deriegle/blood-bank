@@ -5,6 +5,8 @@ priv struct Revision {
     tag: str
     sha: str
     release_url: str
+    @std.Json(omit_empty)
+    published_at: str = ""
     dependencies: Vec<str>
     capabilities: Vec<str>
     capabilities_declared: bool
@@ -66,6 +68,10 @@ priv fn validate(catalog: Catalog) fails { std.Malformed } {
         for v in p.versions {
             if v.tag.trim().is_empty() || tags.contains(v.tag) || !commit_id(v.sha) {
                 fail std.Malformed { at: ids.len() }
+            }
+            if !v.published_at.is_empty() {
+                let _ = std.time.parse_rfc3339(v.published_at)?
+                if !v.published_at.ends_with("Z") { fail std.Malformed { at: ids.len() } }
             }
             tags.push(v.tag.clone())
             for dep in v.dependencies { if dep.trim().is_empty() { fail std.Malformed { at: ids.len() } } }

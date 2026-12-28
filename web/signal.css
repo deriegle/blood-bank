@@ -714,3 +714,38 @@ dt {
 }
 .author h3 { margin-bottom: 6px; }
 .census .rail { flex-wrap: wrap; gap: 10px; }
+
+.activity { max-width: 850px; margin: auto; }
+.metrics {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.metrics a { padding: 7px 11px; border-radius: 6px; }
+.metrics a[aria-current] { background: #302e33; color: white; }
+.activity figure {
+  margin: 22px 0;
+  padding: clamp(14px, 3vw, 30px);
+  border: 1px solid var(--line);
+  background: var(--surf);
+  border-radius: 14px;
+}
+.activity figcaption p, .activity figure + p { font-size: 14px; color: var(--muted); }
+.activity ol { margin: 24px 0 0; padding: 0; }
+.activity li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 12ch 1fr 4ch 5ch;
+  gap: 1ch;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+  font: clamp(11px, 2.4vw, 14px)/1.6 var(--mono);
+}
+.activity strong, .activity small { text-align: right; }
+.activity small { color: #ff858a; font-size: inherit; }
+.track, .track span { display: block; height: 12px; border-radius: 3px; background: var(--line); }
+.track span { background: linear-gradient(90deg, #b42632, var(--red)); }

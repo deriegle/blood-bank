@@ -21,7 +21,8 @@
         "za",
         "deps",
         "stars"
-      ]
+      ],
+      "author": "Exact GitHub repository owner, case insensitive. Include third-party packages with includeThirdParty=true."
     },
     "returns": [
       "items",
@@ -58,9 +59,7 @@
     "parameters": {
       "q": "Name, repository or path",
       "page": "Positive integer, 24 entries per page",
-      "view": "manifests (default) or authors. Authors are GitHub repository owners, including organizations.",
-      "author": "Exact GitHub owner, case insensitive, in manifests view",
-      "sort": "Authors only. count (default) or az"
+      "author": "Exact GitHub repository owner, case insensitive"
     },
     "returns": [
       "items",
