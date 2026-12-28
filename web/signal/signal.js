@@ -1,0 +1,207 @@
+import { drawCell } from './cell.js'
+
+const main = document.querySelector('main')
+const origin = location.origin
+const skill = `Install the Blood Bank skill from ${origin}/SKILL.md and use it to find Blood packages.`
+const esc = (value) =>
+  String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+const paths = {
+  search: 'M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6',
+  arrow: 'M3 12h17m-7-7 7 7-7 7',
+  copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
+  http: 'M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2Z',
+  redis: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  ui: 'M2 4h20v16H2zM2 9h20M9 9v11',
+  csv: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18',
+  grpc: 'M4 7h16m-4-4 4 4-4 4M20 17H4l4-4m-4 4 4 4',
+  image: 'M2 3h20v18H2zM3 18l6-6 4 4 5-7 4 6M8 6a2 2 0 1 1 0 4 2 2 0 1 1 0-4',
+  box: 'M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10',
+}
+const icon = (key, size = 20) =>
+  `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[key] || paths.box}"/></svg>`
+function search(q = '') {
+  return `<form role="search">${icon('search', 23)}<input type="search" name="q" id="search" value="${esc(q)}" placeholder="Search Blood packages" aria-label="Search Blood packages" maxlength="160" autocomplete="off"><kbd>/</kbd><button type="submit" aria-label="Search">${icon('arrow', 23)}</button></form>`
+}
+function box(text) {
+  return `<div class="snippet"><code>${esc(text).replace(esc(origin + '/SKILL.md'), '<b>$&</b>')}</code><button data-copy>${icon('copy', 16)}Copy</button></div>`
+}
+const prompt = () =>
+  `<section class="agent"><div class="rail"><h2>Use with your agent</h2><a href="#/skill">View skill ↗</a></div>${box(skill)}</section>`
+const packageLink = (id, tag) =>
+  '#/package/' + encodeURIComponent(id) + (tag ? '?version=' + encodeURIComponent(tag) : '')
+function list(items) {
+  return `<div class="list">${items
+    .map(
+      (p) => `<a class="package" href="${packageLink(p.id)}">
+    <span class="tile">${icon(p.name, 24)}</span><div><h3>${esc(p.name)} <small>${esc(p.latest)}</small></h3>
+    <p>${esc(p.description)}</p>${p.official ? '' : `<small>Community · ${esc(p.repo)}</small>`}</div>${icon('arrow', 18)}</a>`,
+    )
+    .join('')}</div>`
+}
+let controller
+async function request(path, signal) {
+  const r = await fetch(path, { signal })
+  if (!r.ok)
+    throw Error(r.status === 404 ? 'Package or version not found.' : 'Could not load package data.')
+  return r.json()
+}
+async function home(signal) {
+  main.innerHTML = `<section class="hero"><div class="intro">
+    <h1>Packages for<br><em>Blood.</em></h1>
+    <p><a href="https://blood-lang.org/">Blood ↗</a> is a fast, memory-safe language with typed effects and built-in verification.</p>
+    ${search()}
+    </div><div class="art" aria-hidden="true">
+    <svg viewBox="0 0 560 420" fill="none"><path d="M22 210H538M280 20V400M55 60V360H505V60Z" stroke="#656366" stroke-dasharray="2 6"/><path d="M49 60h12m-6-6v12M499 60h12m-6-6v12M49 360h12m-6-6v12M499 360h12m-6-6v12" stroke="#aaa5a2"/></svg>
+    <canvas width="1680" height="1260"></canvas></div></section>
+    ${prompt()}
+    <section class="picks"><div class="rail"><h2>First-party picks</h2><a href="#/search">Browse all →</a></div><div id="featured" aria-live="polite">Loading packages…</div></section>`
+  drawCell(main.querySelector('canvas'))
+  const featured = document.querySelector('#featured')
+  try {
+    const data = await request('/api/v1/search?sort=featured&per_page=6', signal)
+    featured.innerHTML = list(data.items.filter((p) => p.official))
+  } catch {
+    featured.innerHTML = '<p>Could not load packages. <a href="#/search">Open search →</a></p>'
+  }
+}
+function resultsURL(params) {
+  const query = params.toString()
+  return '#/search' + (query ? '?' + query : '')
+}
+async function results(params, signal) {
+  const q = (params.get('q') || '').slice(0, 160)
+  const page = Math.max(1, parseInt(params.get('page'), 10) || 1)
+  const extra = params.get('includeThirdParty') === 'true'
+  const category = params.get('category') || ''
+  const searchParams = new URLSearchParams({ q, category, includeThirdParty: extra, page })
+  const turn = (n) =>
+    resultsURL(new URLSearchParams({ ...Object.fromEntries(searchParams), page: n }))
+  const data = await request('/api/v1/search?' + searchParams, signal)
+  if (signal.aborted) return
+  main.innerHTML = `<article><h1>${q ? 'Search results' : 'All packages'}</h1>${search(q)}
+    <div class="tools"><select id="category" aria-label="Category"><option value="">All categories</option>${data.categories.map((c) => `<option ${c === category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <label><input type="checkbox" id="includeThirdParty" ${extra ? 'checked' : ''}> Include third-party packages</label></div>
+    <div class="rail"><h2>${data.total} ${data.total === 1 ? 'package' : 'packages'}</h2><a href="#/search">Clear filters</a></div>
+    ${data.items.length ? list(data.items) : '<p class="empty">No results on this page. Try another keyword or clear the filters.</p>'}
+    <div class="pages">${page > 1 ? `<a href="${turn(page - 1)}">← Previous</a>` : ''}${data.total_pages ? `Page ${page} of ${data.total_pages}` : ''}${page < data.total_pages ? `<a class="next" href="${turn(page + 1)}">Next →</a>` : ''}</div>
+    </article>`
+}
+async function detail(id, params, signal) {
+  if (!/^[a-z0-9_-][a-z0-9._-]*$/i.test(id)) throw Error('Invalid package ID.')
+  const api =
+    '/api/v1/packages/' +
+    id +
+    '.json?version=' +
+    encodeURIComponent(params.get('version') || 'latest')
+  const data = await request(api, signal)
+  if (signal.aborted) return
+  const p = data.package,
+    v = p.versions[0]
+  const source =
+    'https://github.com/' +
+    p.repo +
+    '/blob/' +
+    v.sha +
+    (p.path ? '/' + p.path : '') +
+    '/package.blood'
+  const command = p.official
+    ? 'blood pkg add ' + p.name
+    : `blood pkg add github:${p.repo}@${v.sha}${p.path ? ' --path ' + p.path : ''} --name ${p.name}`
+  const install = `Install ${p.name} ${v.tag} from ${p.repo} using “${command}”. ${p.official ? 'Check the compiler matches Blood ' + v.tag.slice(1) + ' first. ' : ''}Review ${source} and ask before changing toolchains or granting permissions. Verify the installation.`
+  const links = (items) =>
+    items.map((x) => `<a href="${packageLink(x.id, v.tag)}">${esc(x.name)}</a>`).join(' · ')
+  const { direct, usedBy } = data.relations[0]
+  const deps = v.dependencies
+    .map((name) => {
+      const dep = direct.find((d) => d.name === name)
+      return dep ? links([dep]) : esc(name)
+    })
+    .join(' · ')
+  document.title = p.name + ' — Blood Bank'
+  main.innerHTML = `<article class="detail">
+    <a href="#/search">← All packages</a>
+    <div class="version"><h1>${esc(p.name)}</h1><select id="version" aria-label="Version">${data.available_tags.map((tag) => `<option ${tag === v.tag ? 'selected' : ''}>${esc(tag)}</option>`).join('')}</select></div>
+    <p>${esc(p.description)}</p>
+    <p class="links">${p.official ? 'First-party' : 'Community'} · ${esc(p.repo)} · ${p.stars.toLocaleString('en-US')} repository stars</p>
+    ${p.early ? '<p class="warning">Early package. Expect API changes.</p>' : ''}
+    <h2>Install with your agent</h2>${box(install)}
+    <h2>Install command</h2>${box(command)}
+    <dl><dt>Dependencies</dt><dd>${deps || 'None declared'}</dd><dt>Used by</dt><dd>${links(usedBy) || 'No dependents indexed'}</dd>
+    <dt>Capabilities</dt><dd>${v.capabilities_declared ? esc(v.capabilities.join(', ') || 'Empty list') : 'Unspecified'}${v.ffi ? ' · Declares FFI' : ''}</dd>
+    <dt>Source</dt><dd><a href="${esc(source)}">package.blood ↗</a> · ${esc(v.sha.slice(0, 10))} · <a href="${api}">JSON ↗</a></dd></dl>
+  </article>`
+  document.querySelector('#version').onchange = (e) => {
+    location.hash = packageLink(p.id, e.target.value)
+  }
+}
+async function render() {
+  controller?.abort()
+  controller = new AbortController()
+  const { signal } = controller
+  const [route, query] = (location.hash.slice(1) || '/').split('?')
+  const params = new URLSearchParams(query)
+  document.title = 'Blood Bank — Package discovery'
+  window.scrollTo(0, 0)
+  main.innerHTML = '<p class="empty">Loading…</p>'
+  main.focus({ preventScroll: true })
+  try {
+    if (route === '/') await home(signal)
+    else if (route === '/search') await results(params, signal)
+    else if (route.startsWith('/package/')) await detail(route.slice(9), params, signal)
+    else if (route === '/skill')
+      main.innerHTML = `<article class="detail"><h1>Agent skill</h1><p>Use a coding agent to search packages, check versions and review manifest permissions. Read the <a href="/SKILL.md">skill file ↗</a> before installing.</p><h2>Set up your agent</h2>${box(skill)}<h2>Try a question</h2>${box('Compare HTTP and gRPC for my Blood compiler version. Cite the manifests and explain required capabilities.')}</article>`
+    else throw Error('Page not found.')
+  } catch (error) {
+    if (!signal.aborted)
+      main.innerHTML = `<article><h2>${esc(error.message)}</h2><p><a href="#/">Return home →</a></p></article>`
+  }
+}
+function submit() {
+  const params = new URLSearchParams()
+  const q = document.querySelector('#search').value.trim()
+  if (q) params.set('q', q)
+  const category = document.querySelector('#category')?.value
+  if (category) params.set('category', category)
+  if (document.querySelector('#includeThirdParty')?.checked) params.set('includeThirdParty', 'true')
+  location.hash = resultsURL(params)
+}
+main.addEventListener('submit', (e) => {
+  e.preventDefault()
+  submit()
+})
+main.addEventListener('change', (e) => {
+  if (e.target.matches('#category,#includeThirdParty')) submit()
+})
+let timeout
+main.addEventListener('click', async (e) => {
+  const button = e.target.closest('button[data-copy]')
+  if (!button) return
+  const code = button.previousElementSibling
+  const status = document.querySelector('#status')
+  try {
+    await navigator.clipboard.writeText(code.textContent)
+    status.textContent = 'Copied to clipboard'
+  } catch {
+    const range = document.createRange()
+    range.selectNodeContents(code)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    status.textContent = 'Text selected. Copy it manually.'
+  }
+  clearTimeout(timeout)
+  timeout = setTimeout(() => (status.textContent = ''), 2200)
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.target.matches('input,select')) {
+    e.preventDefault()
+    const field = document.querySelector('#search')
+    if (field) field.focus()
+    else location.hash = '#/search'
+  }
+})
+window.addEventListener('hashchange', render)
+render()

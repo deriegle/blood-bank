@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Blood Bank — Package discovery</title>
+    <meta
+      name="description"
+      content="Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
+    />
+    <link rel="icon" href="/logo.svg" />
+    <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./signal.css" />
+    <script type="module" src="./signal.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav class="wrap">
+        <a href="#/" class="brand">
+          <svg width="38" height="33" viewBox="0 0 38 33" fill="none" aria-hidden="true">
+            <path
+              d="M0 18h8l5-10 5 20L24 5l5 13h9"
+              stroke="currentColor"
+              stroke-width="3.6"
+              stroke-linejoin="round"
+            />
+          </svg>
+          Blood Bank
+        </a>
+        <a href="#/search">Packages</a>
+        <a href="#/skill">Agent skill</a>
+        <a class="external" href="https://blood-lang.org/">Blood ↗</a>
+      </nav>
+    </header>
+    <main class="wrap" tabindex="-1">
+      <noscript
+        >Enable JavaScript for search or visit
+        <a href="/api/discovery">the package API</a>.</noscript
+      >
+    </main>
+    <footer class="wrap">
+      <span>Independent community index for Blood</span>
+      <a href="/api/discovery">API ↗</a>
+      <a href="https://blood-lang.org/">blood-lang.org ↗</a>
+    </footer>
+    <div role="status" id="status"></div>
+  </body>
+</html>
