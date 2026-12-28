@@ -208,7 +208,7 @@ em {
   border-color: var(--red);
   box-shadow: 0 0 0 3px #ec372316;
 }
-input {
+.search input {
   background: transparent;
   width: 0;
   flex: 1;
@@ -360,7 +360,18 @@ label svg {
   left: 12px;
   pointer-events: none;
 }
-label:after {
+label.third-party {
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.third-party input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--red);
+  cursor: pointer;
+}
+label:not(.third-party):after {
   content: '';
   width: 6px;
   height: 6px;

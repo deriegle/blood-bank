@@ -25,7 +25,7 @@ const endpoints = {
       page: 'Positive integer starting at 1',
       per_page: limits,
       category: 'Exact category',
-      first_party: 'true for official Blood packages, false for community packages',
+      includeThirdParty: 'Optional boolean. Defaults to false (official only). Set true to also include community packages.',
       min_stars: 'Inclusive minimum GitHub repository stars, nonnegative integer',
       repo: 'Exact GitHub owner/repository, case insensitive',
       early: 'true or false for the early designation in the package guide',
@@ -62,7 +62,7 @@ function search(packages, params) {
   const {
     q = '',
     category = '',
-    first_party,
+    includeThirdParty = 'false',
     early,
     ffi,
     min_stars = '0',
@@ -74,7 +74,7 @@ function search(packages, params) {
   const valid = (n) => /^[1-9]\d*$/.test(n) && Number.isSafeInteger(Number(n) * limits.maximum)
   if (
     new Set(params.keys()).size !== params.size ||
-    [first_party, early, ffi].some(
+    [includeThirdParty, early, ffi].some(
       (value) => value !== undefined && !['true', 'false'].includes(value),
     ) ||
     !/^\d+$/.test(min_stars) ||
@@ -92,7 +92,7 @@ function search(packages, params) {
   const words = term.split(/\s+/)
   const matches = packages.filter((p) => {
     if (category && p.category !== category) return false
-    if (first_party !== undefined && p.official !== (first_party === 'true')) return false
+    if (!p.official && includeThirdParty !== 'true') return false
     if (early !== undefined && p.early !== (early === 'true')) return false
     if (ffi !== undefined && p.versions[0].ffi !== (ffi === 'true')) return false
     if (repo && p.repo.toLowerCase() !== repo.toLowerCase()) return false

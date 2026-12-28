@@ -64,7 +64,7 @@ let categories = [],
   debounce,
   query = '',
   category = '',
-  source = '',
+  includeThirdParty = false,
   sort = 'featured',
   page = 1,
   timer
@@ -87,14 +87,7 @@ function browser(home) {
     `<section id="browse"><div class="toolbar">
  <h2 id="heading"></h2>
  <label>${icon('filter', 16)}<select id="category" aria-label="Category">${options([['', 'All categories'], ...categories.map((c) => [c, c])], category)}</select></label>
- <label><select id="source" aria-label="Package source">${options(
-   [
-     ['', 'All sources'],
-     ['true', 'First-party'],
-     ['false', 'Community'],
-   ],
-   source,
- )}</select></label>
+ <label class="third-party"><input type="checkbox" id="includeThirdParty" ${includeThirdParty ? 'checked' : ''}>Include third-party packages</label>
  <label><select id="sort" aria-label="Sort packages">${options(
    [
      ['featured', 'Featured'],
@@ -130,8 +123,8 @@ function browser(home) {
     page = 1
     results()
   }
-  document.querySelector('#source').onchange = (e) => {
-    source = e.target.value
+  document.querySelector('#includeThirdParty').onchange = (e) => {
+    includeThirdParty = e.target.checked
     page = 1
     results()
   }
@@ -149,7 +142,7 @@ function results(delay = 0) {
   const cards = document.querySelector('#cards')
   cards.setAttribute('aria-busy', 'true')
   const params = new URLSearchParams({ q: query, category, sort, page })
-  if (source) params.set('first_party', source)
+  if (includeThirdParty) params.set('includeThirdParty', 'true')
   async function load() {
     try {
       const response = await fetch('/api/v1/search?' + params, { signal: controller.signal })
@@ -260,7 +253,7 @@ function api(data) {
   const paths = [
     ['/api/discovery', 'Discover the API'],
     [
-      data.endpoints.search.path + '?q=http&first_party=true&min_stars=100&page=1',
+      data.endpoints.search.path + '?q=http&includeThirdParty=true&min_stars=100&page=1',
       'Search packages',
     ],
     [data.endpoints.package.path.replace('{id}', 'redis') + '?version=v0.0.25', 'Package details'],
@@ -275,7 +268,7 @@ function api(data) {
         path,
         title,
       ]) => `<h2>${title}</h2><a href="${esc(path)}">GET ${esc(path)} ↗</a>${block('curl -fsS "' + origin + path + '"')}
-  ${title === 'Search packages' ? '<p>Use <code>q</code> for keywords and <code>category</code> for an exact category. Filter by <code>repo</code> (owner/repository) or <code>min_stars</code> (inclusive repository stars). Set <code>first_party</code>, <code>early</code> or <code>ffi</code> to true or false. FFI uses the latest indexed manifest. Sort by <code>featured</code>, <code>az</code>, <code>za</code>, <code>stars</code> or <code>deps</code>.</p><p> Pages start at 1, with 12 results by default and a maximum of 25. Follow <code>total_pages</code> for more results.</p>' : title === 'Package details' ? '<p>Set <code>version</code> to an exact tag, a release number like 0.0.25, or <code>latest</code>. Omit it for all revisions. An unknown version returns 404.</p>' : ''}`,
+  ${title === 'Search packages' ? '<p>Use <code>q</code> for keywords and <code>category</code> for an exact category. Filter by <code>repo</code> (owner/repository) or <code>min_stars</code> (inclusive repository stars). Search defaults to official packages. Add <code>includeThirdParty=true</code> to include community packages as well. Set <code>early</code> or <code>ffi</code> to true or false. FFI uses the latest indexed manifest. Sort by <code>featured</code>, <code>az</code>, <code>za</code>, <code>stars</code> or <code>deps</code>.</p><p> Pages start at 1, with 12 results by default and a maximum of 25. Follow <code>total_pages</code> for more results.</p>' : title === 'Package details' ? '<p>Set <code>version</code> to an exact tag, a release number like 0.0.25, or <code>latest</code>. Omit it for all revisions. An unknown version returns 404.</p>' : ''}`,
     )
     .join('')}
   <p>Use the package ID from a search result. Compare <code>snapshot_id</code> across requests to check freshness. Explore the API with the <a href="#/agents">Blood Bank skill</a>.</p></article>`
@@ -334,7 +327,8 @@ function render() {
 }
 document.addEventListener('click', async (e) => {
   if (e.target.closest('.logo')) {
-    query = category = source = ''
+    query = category = ''
+    includeThirdParty = false
     page = 1
     sort = 'featured'
     if (location.hash === '#/') render()
@@ -360,7 +354,7 @@ document.addEventListener('click', async (e) => {
   if (q !== undefined) {
     document.querySelector('#search').value = query = q
     document.querySelector('#category').value = category = ''
-    document.querySelector('#source').value = source = ''
+    document.querySelector('#includeThirdParty').checked = includeThirdParty = false
     page = 1
     results()
     document.querySelector('#search').focus()

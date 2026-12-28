@@ -36,7 +36,7 @@ curl -fsS http://127.0.0.1:4173/api/v1/packages/redis.json
 curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 ```
 
-Search combines `q`, `category`, `first_party=true|false`, `min_stars` (inclusive), `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
+Search defaults to official packages. Add `includeThirdParty=true` to also include community packages. Search combines `q`, `category`, `min_stars` (inclusive), `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
 
 Package details accept `?version=v0.0.25`, `?version=0.0.25`, or `?version=latest`. The response narrows `package.versions` and `relations` to one revision and retains `available_tags`. Omit the parameter to include all versions. Unknown versions return 404.
 

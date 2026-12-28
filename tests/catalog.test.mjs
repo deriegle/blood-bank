@@ -9,7 +9,7 @@ test('search is bounded and returns stable, non-overlapping pages of summaries',
   const discovery = await read('discovery')
   const seen = new Set()
   for (let page = 1; page <= Math.ceil(discovery.package_count / 25); page++) {
-    const result = await read('v1/search?sort=az&per_page=25&page=' + page)
+    const result = await read('v1/search?includeThirdParty=true&sort=az&per_page=25&page=' + page)
     assert.equal(result.snapshot_id, discovery.snapshot_id)
     assert.equal(result.total_pages, Math.ceil(discovery.package_count / 25))
     assert.ok(result.items.length <= 25)
@@ -68,20 +68,27 @@ test('every package has matching detail and version records', async () => {
 })
 
 test('source, stars and package metadata filters combine before pagination', async () => {
-  const { items, total } = await read('v1/search?first_party=false')
+  const defaults = await read('v1/search')
+  assert.equal(defaults.total, catalog.packages.filter(p => p.official).length)
+  assert.deepEqual(await read('v1/search?includeThirdParty=false'), defaults)
+  assert.equal((await read('v1/search?q=eventemitter')).total, 0)
+  const mixed = await read('v1/search?includeThirdParty=true')
+  assert.equal(mixed.total, catalog.packages.length)
+  assert.ok(mixed.items.some(p => p.official))
+  const { items, total } = await read('v1/search?includeThirdParty=true&q=eventemitter')
   assert.equal(total, 1)
   const [community] = items
   assert.equal(community.name, 'eventemitter')
   assert.equal(community.official, false)
-  const path = 'v1/search?repo=r3diance/blood-eventemitter&ffi=false&category=Events&min_stars='
+  const path = 'v1/search?includeThirdParty=true&repo=r3diance/blood-eventemitter&ffi=false&category=Events&min_stars='
   assert.equal((await read(path + community.stars)).total, 1)
   assert.equal((await read(path + (community.stars + 1))).total, 0)
-  const first = await read('v1/search?first_party=true&early=true&per_page=1&sort=stars')
+  const first = await read('v1/search?early=true&per_page=1&sort=stars')
   assert.ok(first.total > 1)
   assert.equal(first.items.length, 1)
   assert.ok(first.items[0].official && first.items[0].early)
   for (const query of [
-    'first_party=yes',
+    'includeThirdParty=yes',
     'min_stars=-1',
     'min_stars=0.5',
     'min_stars=1&min_stars=3',

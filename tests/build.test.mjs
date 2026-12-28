@@ -73,7 +73,7 @@ test('server reads static files, supports HEAD and rejects writes and directory 
   for(const path of ['/api/v1/index.json','/data/catalog.json','/api/v1/packages/unknown.json']) assert.equal((await get(path)).status,404)
   const discovery=await (await get('/api/discovery')).json()
   assert.equal(discovery.package_count,1)
-  const response = await get(discovery.endpoints.search.path+'?q=events');
+  const response = await get(discovery.endpoints.search.path+'?q=events&includeThirdParty=true');
   assert.equal(response.headers.get('access-control-allow-origin'), '*');
 
   assert.match(response.headers.get('content-type'), /^application\/json/);
