@@ -35,6 +35,7 @@ priv fn candidate(item: std.json.Cursor, expected: str) -> Option<Candidate> fai
     if id == 0 || !valid(name) || name.split("/")[0].contains(".") || std.text.lower(name) == "anomalyco/blood" { return .None }
     let path = item.field("path")?.as_str()?
     if path != expected && !path.ends_with("/$expected") { return .None }
+    if path != expected && dependency_path(path[0..path.len() - expected.len() - 1]) { return .None }
     for part in path.split("/") {
         if part == "." || part == ".." || part.is_empty() || part.contains("\\") { return .None }
         for c in part.chars() { if c < 32 || c == 127 { return .None } }
@@ -85,6 +86,7 @@ test "discovery excludes private, internal, official and unsafe paths" {
         r#"{"repository":{"private":true}}"#,
         r#"{"repository":{"private":false,"visibility":"internal"}}"#,
         r#"{"repository":{"private":false,"full_name":"AnomalyCo/Blood","id":1}}"#,
+        r#"{"repository":{"private":false,"full_name":"owner/test","id":1},"path":"app/vendor/lib/package.blood"}"#,
         r#"{"repository":{"private":false,"full_name":"owner/test","id":1},"path":"../package.blood"}"#
     ] {
         assert candidate(std.json.Cursor.new(record),"package.blood")? is .None

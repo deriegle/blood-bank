@@ -63,6 +63,17 @@ priv fn inspect_file(repo: CensusRepo, path: str) -> Finding needs { http.Client
     item
 }
 
+// A dependency directory must contain the package, so tools/vendor itself survives.
+priv fn dependency_path(directory: str) -> bool {
+    let parts = std.text.lower(directory).split("/")
+    for i in 1..parts.len() {
+        let part = parts[i - 1]
+        if part == "vendor" || part == "vendors" || part == "vendored" || part == "deps" ||
+            part == "third_party" || part == "third-party" || part == "thirdparty" || part == "node_modules" { return true }
+    }
+    false
+}
+
 priv fn survey(repo: CensusRepo) -> Survey needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let root = inspect_file(repo,"package.blood")?
     let workspace = inspect_file(repo,"workspace.blood")?
@@ -70,7 +81,7 @@ priv fn survey(repo: CensusRepo) -> Survey needs { http.Client, std.sys.Clock, s
     let unresolved: Vec<str> = []
     let checked: Vec<str> = []
     for member in workspace.members {
-        if member == "." || checked.contains(member) { continue }
+        if member == "." || checked.contains(member) || dependency_path(member) { continue }
         // A raw URL cannot enumerate a glob. Never expand arbitrary paths or unbounded lists.
         if member.is_empty() || !safe_path(member) || member.len() > 512 || checked.len() >= 100 {
             unresolved.push(member.clone())

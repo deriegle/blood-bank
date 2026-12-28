@@ -30,6 +30,10 @@ Both prototypes load the local ES modules from Three.js 0.180.0 ([MIT license](w
 
 Run `./bank census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.
 
+The public index skips packages nested under dependency directories (`vendor`, `vendors`, `vendored`, `deps`, `third_party`, `third-party`, `thirdparty`, or `node_modules`, case insensitive). The directory must be a parent of the package, so a tool at `tools/vendor` remains searchable. New surveys skip those dependencies before fetching files. The same rule applies to GitHub code search candidates.
+
+For copies outside these directories, the merge checks the package name, exact upstream path, dependencies, capabilities, capability declaration and FFI flag against official releases. Reviewed exceptions in `copied_library` cover two relocated or patched copies by repository ID, path and name. These checks use manifest metadata and can miss modified copies or mistake an independently written package with identical metadata for a copy. The saved census retains the original observations for review. Its raw counts precede filtering. Run `./bank verify` for the published count.
+
 * With a saved [census](data/census.json), the command reads it locally and prints counts without contacting GitHub.
 * On a first run it searches public non-forks with the `blood-lang` topic. It splits creation dates to stay under GitHub’s 1,000-result ceiling, checks for paging drift and deduplicates by repository ID. Repository search pages are spaced at least seven seconds apart.
 * It checks `package.blood` and `workspace.blood` on the default branch at HEAD, then follows up to 100 distinct safe, literal workspace member paths per repository. Raw requests are sequential with a minimum 500 ms pause. A 404 means the path was unavailable at observation time. Other request failures stop the run after applicable retries.

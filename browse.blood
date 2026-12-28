@@ -1,9 +1,28 @@
 namespace bank
 
+// Match upstream layout and release metadata together. A shared name alone
+// says nothing about whether a workspace member is an independent project.
+priv fn copied_library(repo: u64, path: str, item: Manifest, upstream: Library) -> bool {
+    if item.name != upstream.name { return false }
+    // vein-engine's zip manifest credits Blood 0.0.23. Sidebench's workspace
+    // documents its patched pkg/ui tree. Scope both to stable GitHub IDs.
+    if repo == 1512270556 && path == "zip" && item.name == "zip" { return true }
+    if repo == 1514062606 && path == "pkg/ui/terminal" && item.name == "ui.terminal" { return true }
+    if path != upstream.path { return false }
+    for v in upstream.versions {
+        if v.dependencies == item.dependencies && v.capabilities == item.capabilities &&
+            v.capabilities_declared == item.capabilities_declared && v.ffi == item.ffi { return true }
+    }
+    false
+}
+
 // Only curated entries can be official or supply immutable release metadata.
 priv fn merge_manifests(mut catalog: Catalog, census: Census) {
     let known: Map<str,bool> = Map.new()
-    for p in catalog.packages {
+    let official: Map<str,u64> = Map.new()
+    for i in 0..catalog.packages.len() {
+        let p = catalog.packages[i]
+        if p.official { official.insert(p.name.clone(),i) }
         known.insert("${std.text.lower(p.repo)}/${p.path}",true)
     }
     for survey in census.repositories {
@@ -16,6 +35,13 @@ priv fn merge_manifests(mut catalog: Catalog, census: Census) {
             if file.path.ends_with("/package.blood") {
                 path = file.path[0..file.path.len() - "/package.blood".len()].clone()
             } else if file.path != "package.blood" { continue }
+            if !path.is_empty() {
+                if dependency_path(path) { continue }
+                let i = official.get(item.name) ?? catalog.packages.len()
+                if i < catalog.packages.len() {
+                    if copied_library(survey.repo.id,path,item,catalog.packages[i]) { continue }
+                }
+            }
             let key = "${std.text.lower(repo)}/$path"
             if known.contains(key) { continue }
             known.insert(move key,true)

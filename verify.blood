@@ -146,7 +146,10 @@ test "one index preserves pins and separates identical names across repos" {
     let survey = Survey { repo: repo.clone(), files: [file.clone()], unresolved: [] }
     repo.id = 3
     repo.full_name = "new/app"
-    let other = Survey { repo: move repo, files: [move file], unresolved: [] }
+    let vendored = file.clone()
+    vendored.path = "app/vendor/c/package.blood"
+    let copy = Finding { path: "pkg/b/package.blood", status: 200, at: "", manifest: .Some(parse_manifest(r#"Package { name: "b", caps: [] }"#)) }
+    let other = Survey { repo: move repo, files: [move file,move vendored,move copy], unresolved: [] }
     let census = Census { observed_at: "", query: "", expected: 2, repositories: [move survey,move other] }
     let index = combined_index(std.json.encode(tagged),"{}",std.json.encode(census))?
     assert index.catalog.packages.len() == 4
@@ -159,4 +162,17 @@ test "one index preserves pins and separates identical names across repos" {
     assert api(index,path,"").fields.contains("\"manifest\":{")
     assert api(index,path,"version=latest").status == 404
     assert api(index,"/api/v1/versions/${added.id}.json","").fields.contains("\"official\":false")
+}
+
+test "upstream detection preserves independent packages with similar metadata" {
+    let catalog = fixture()?.catalog
+    let upstream = catalog.packages[1]
+    let item = parse_manifest(r#"Package { name: "b", caps: [] }"#)
+    assert copied_library(1,"pkg/b",item,upstream)
+    assert !copied_library(1,"tools/b",item,upstream)
+    item.ffi = true
+    assert !copied_library(1,"pkg/b",item,upstream)
+    item.ffi = false
+    item.name = "independent"
+    assert !copied_library(1,"pkg/b",item,upstream)
 }
