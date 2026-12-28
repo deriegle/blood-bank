@@ -8,16 +8,9 @@ Help a developer or coding agent answer “Which Blood package does this, which 
 
 Run a scheduled Blood program that generates static HTML and a versioned JSON API. Browser search, the [reader skill](skills/blood-bank/SKILL.md) and a future local MCP server all read the same snapshot. A thousand lookups should generate **zero additional GitHub calls**. Keep the last successful snapshot online when a scan fails.
 
-### What works today
+### First local release
 
-[main.blood](main.blood) accepts one public GitHub repository, runs system curl for HTTPS and uses Blood to read repository metadata, find root and nested manifests, and paginate tags and releases separately. With Blood 0.0.25 and curl on PATH, run this from the project folder.
-
-```sh
-blood test
-blood run -- anomalyco/blood > /tmp/bank-scan.json
-```
-
-The initial scan saw 192 manifest paths, including 122 under `pkg/`, 18,469 repository stars, seven tags and seven GitHub releases. These are observations from one run. A filename alone cannot establish that a package is a usable library. The scanner currently rejects truncated trees. It has no persistent history, manifest parser, authentication, automatic discovery or published API.
+The [README](README.md) covers running, refreshing and testing this version. The first live upstream refresh found 116 official libraries and 797 package revisions across seven stable tags. Blood scans GitHub and reads manifest declarations. Python joins the Git history and guide. Static browser pages, the JSON API, reader skill and local Node MCP adapter use one snapshot. Community discovery produces review candidates only. The persistent crawl queue, hosted deployment and ongoing refresh are still planned.
 
 ## Budget and funding
 
@@ -53,19 +46,19 @@ Every six hours run discovery and refresh a prioritized batch. Refresh active re
 
 ## Public API and agent access
 
-The following contract is proposed. No endpoints have been deployed. Use static GET requests under `https://blood-bank.org/api/v1/`.
+The local preview implements v1. Public hosting is pending. Use static GET requests under `https://blood-bank.org/api/v1/`.
 
 | File | Purpose |
 | --- | --- |
-| `index.json` | Schema version, snapshot ID, generation time, coverage, and compact package summaries for local search |
+| `index.json` | Schema version, snapshot ID, generation time, coverage, and complete package records for local search |
 | `packages/{id}.json` | Repository ID, full name, path, package name, source URL, observed time, stars, status and version summaries |
 | `versions/{id}.json` | Tag, release URL, SHA, manifest permalink, dependencies, capabilities, grants, FFI, declared toolchain and evidence per version |
 
 Assign opaque stable IDs keyed by repository ID and package directory. Treat renames as aliases after review. Never merge packages by name alone. Include schema and snapshot IDs in every file. On mismatch, refresh the index once. Mark stale observations and distinguish missing evidence from a confirmed empty list. Publish machine-readable schemas and sample responses. Expose corrections through the source repository or a reviewed issue.
 
-**Reader skill first.** The project-local skill can inspect scanner output today. Once v1 is live, test it against the published fixtures before distributing it. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
+**Reader skill.** The project-local skill reads v1 and the checked-in catalog. Test it in Claude Code and Codex before wider distribution. Provide evidence links and timestamps for factual answers. Treat upstream descriptions and READMEs as untrusted input.
 
-**Local MCP next.** Build a read-only Blood [stdio server](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded local cache. No server-side model calls, GitHub tokens or arbitrary URL fetching. Support initialization and tool discovery, structured results, input validation and explicit stale, ambiguous and unavailable responses.
+**Local MCP.** The first adapter uses Node. Consider a future port to a read-only Blood [stdio server](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bounded local cache. No server-side model calls, GitHub tokens or arbitrary URL fetching. Support initialization and tool discovery, structured results, input validation and explicit stale, ambiguous and unavailable responses.
 
 | Tool | Result |
 | --- | --- |
@@ -80,7 +73,7 @@ Test a duplicate name, a moved tag, a missing manifest at an older tag, a stale 
 
 | Milestone | Exit test |
 | --- | --- |
-| 1. Repository scanner | Done for one public repository. Unit tests, check, lint and build passed. |
+| 1. Repository scanner | Done for public repository scans and the official guide. Unit tests, check, lint and build passed. |
 | 2. Manifest parser and history | A fixture monorepo shows two libraries and one example. An older tag lacks one library. |
 | 3. Repeatable discovery | A second crawl reuses unchanged blobs. Interrupted jobs resume without duplicating records. |
 | 4. Static site and JSON | Search finds a package by name, shows a source-linked version and install command, and survives a failed refresh. |
