@@ -47,6 +47,7 @@ jobs:
           blood lint
           blood build -o "$RUNNER_TEMP/bank"
           python3 scripts/index_test.py
+          python3 scripts/discover_test.py
       - name: Refresh public data
         if: github.event_name == 'schedule' || inputs.refresh
         run: ./scripts/index.sh
@@ -54,9 +55,16 @@ jobs:
         run: |
           npm run build
           npm test
+      - name: Check user journeys
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          node tests/browser.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: blood-bank-static
           path: dist/
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
