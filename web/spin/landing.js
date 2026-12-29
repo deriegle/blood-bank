@@ -1,18 +1,5 @@
 import { landing } from './root.js'
 const $ = id => landing.querySelector('#' + id)
-landing.querySelector('form').addEventListener('submit', (event) => {
-  event.preventDefault()
-  const q = $('search').value.trim()
-  location.href = '/#/search' + (q ? '?' + new URLSearchParams({ q }) : '')
-})
-document.addEventListener('keydown', (event) => {
-  if (!landing.isConnected) return
-  if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target !== $('search')) {
-    event.preventDefault()
-    $('search').focus()
-  }
-})
-
 const prompt = $('prompt')
 const source = document.createElement('b')
 source.textContent = location.origin + '/SKILL.md'
@@ -42,26 +29,4 @@ copy.addEventListener('click', async () => {
   }, 2200)
 })
 
-export const packageUrl = (item) => '/#/package/' + encodeURIComponent(item.id)
-async function populate() {
-  const result = await fetch('/api/v1/search?includeThirdParty=false&sort=featured&per_page=6')
-  if (!result.ok) throw Error()
-  const data = await result.json()
-  const official = data.items.filter((pkg) => pkg.official)
-  const cards = official.slice(0, 6).map((pkg) => {
-    const link = document.createElement('a')
-    link.className = 'card'
-    link.href = packageUrl(pkg)
-    link.innerHTML = '<h3><span></span><small class="label"></small><svg><use href="#chevron"/></svg></h3><p></p>'
-    link.querySelector('span').textContent = pkg.name
-    link.querySelector('small').textContent = pkg.latest
-    link.querySelector('p').textContent = pkg.description
-    return link
-  })
-  $('featured').replaceChildren(...cards)
-}
-export function showFeatured() {
-  populate().catch(() => {
-    $('featured').innerHTML = '<a href="/#/search">Browse packages</a>'
-  })
-}
+export const packageUrl = (item) => '/package/' + encodeURIComponent(item.id)

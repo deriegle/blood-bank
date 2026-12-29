@@ -1,0 +1,28 @@
+<article class="projects">
+    <h1>Projects built with <em>Blood.</em></h1>
+    <section class="picks" aria-labelledby="project-picks">
+      <div class="rail">
+        <h2 id="project-picks">Featured projects</h2>
+        <button class="project-jump" type="button">Suggest a project</button>
+      </div>
+      <div class="list">
+        <!--cards-->
+      </div>
+    </section>
+    <section class="project-submit" aria-labelledby="project-heading">
+      <div>
+        <h2 id="project-heading">Suggest a project</h2>
+        <p id="project-notice">Share public project details only.</p>
+      </div>
+      <form hx-boost="false" id="project-submission" aria-labelledby="project-heading" aria-describedby="project-notice">
+        <label>Project name<input required name="name" maxlength="100" /></label>
+        <label>Project URL<input required name="url" type="url" maxlength="2048"
+          placeholder="https://github.com/owner/project" spellcheck="false" /></label>
+        <label>Description<textarea required name="description" maxlength="500" rows="3"
+          placeholder="What can people do with it?"></textarea></label>
+        <div class="verification"></div>
+        <button type="submit" disabled>Submit project</button>
+        <p role="status"></p>
+      </form>
+    </section>
+  </article>

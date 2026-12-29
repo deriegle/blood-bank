@@ -29,35 +29,27 @@ try {
     if (!response.ok() && response.status() !== 304) errors.push(response.url())
   })
   const url = new URL('/', base).href
-  const link = (id) => page.locator('a[href*="#/package/' + id + '"]').first()
+  const link = (id) => page.locator('a[href*="/package/' + id + '"]').first()
   const check = page.locator('#includeThirdParty')
   const search = page.locator('#search')
   const version = page.locator('#version')
-  // Pause each startup step so even a fast machine exercises the loading shell.
+  // Delay 3D startup to check that search, picks and the poster are already available.
   if (process.env.GITHUB_ACTIONS === 'true') {
     await page.addInitScript(() => Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }))
   }
-  const shell = Promise.withResolvers()
   const scene = Promise.withResolvers()
-  await page.route('**/signal.js', async route => {
-    await shell.promise
-    await route.continue()
-  }, { times: 1 })
   await page.route('**/spin/app.js', async route => {
     await scene.promise
     await route.continue()
   }, { times: 1 })
   const navigation = page.goto(url)
   try {
-    await page.waitForSelector('main > noscript', { state: 'attached' })
-    assert.equal(await page.locator('footer').isVisible(), false)
-    shell.resolve()
+    await page.waitForSelector('#featured a')
     await page.locator('#rotor-poster').evaluate(img => img.decode())
     assert.ok(await page.locator('#rotor-poster').isVisible())
     assert.ok(await search.isEditable())
     assert.equal(await page.locator('#rotor canvas').count(), 0)
   } finally {
-    shell.resolve()
     scene.resolve()
     await navigation
   }
@@ -87,7 +79,7 @@ try {
     if (!include) assert.ok(last.official)
     await page.click('#spin:enabled')
     await page.waitForSelector('#spin:enabled')
-    assert.equal(await result.getAttribute('href'), url + '#/package/' + encodeURIComponent(last.id))
+    assert.equal(await result.getAttribute('href'), url + 'package/' + encodeURIComponent(last.id))
   }
   const selected = await result.getAttribute('href')
   const repo = (await result.textContent()).split(' · ')[1].split(' / ')[0]
@@ -105,8 +97,8 @@ try {
   await page.click('#spin')
   await page.locator('#field[hidden]').waitFor({ state: 'attached' })
   assert.ok(await page.locator('a[href^="https://blood-lang.org"]').count())
-  assert.ok((await page.locator('a[href*="#/package/"]').count()) >= 3)
-  assert.equal(await page.locator('a[href*="#/package/eventemitter"]').count(), 0)
+  assert.ok((await page.locator('a[href*="/package/"]').count()) >= 3)
+  assert.equal(await page.locator('a[href*="/package/eventemitter"]').count(), 0)
   await page.locator(copyButton).first().click()
   assert.ok(
     (await page.evaluate(() => navigator.clipboard.readText())).includes(base + '/SKILL.md'),
@@ -128,7 +120,7 @@ try {
   await search.fill('redis')
   assert.equal(page.url(), url)
   await search.press('Enter')
-  await page.waitForURL(/#\/search\?.*q=redis/)
+  await page.waitForURL(/\/search\?.*q=redis/)
   await link('redis').waitFor()
   assert.equal(await check.isChecked(), true)
   await page.reload()
@@ -160,17 +152,18 @@ try {
   assert.equal(await page.locator('#install-panel code').textContent(), installation)
   for (const width of [320, 768, 1360]) await resize(page, width)
   await page.goto(url + '#/search?q=eventemitter')
+  await page.waitForURL(url + 'search?q=eventemitter')
   await check.waitFor()
   if (!(await check.isChecked())) await check.check()
   await link('eventemitter').waitFor()
-  await page.goto(url + '#/search')
+  await page.goto(url + 'search')
   await page.locator('a[rel="next"],a.next').first().click()
   await page.waitForURL(/page=2/)
-  await page.waitForSelector('a[href*="#/package/"]')
-  assert.equal(await page.locator('a[href*="#/skill"]').count(), 0)
+  await page.waitForSelector('a[href*="/package/"]')
+  assert.equal(await page.locator('a[href*="/skill"]').count(), 0)
   await page.locator('.brand').click()
   await page.locator('main a[href="/SKILL.md"]').waitFor()
-  assert.equal(await page.locator('a[href*="#/skill"]').count(), 0)
+  assert.equal(await page.locator('a[href*="/skill"]').count(), 0)
   await page.goto(url + '#/skill')
   await page.waitForURL(url)
   await page.waitForFunction(() => document.querySelector('#agent-title').getBoundingClientRect().top < innerHeight)
@@ -189,7 +182,7 @@ try {
   assert.equal(await heart.getAttribute('href'), 'https://github.com/overjt/Wigglet')
   assert.equal(await page.locator('#install-panel').count(), 0)
   await resize(page, 320)
-  await page.goto(url + '#/authors')
+  await page.goto(url + 'authors')
   const author = page.locator('a.author').first()
   await author.waitFor()
   const owner = (await author.locator('h3').textContent()).slice(1)
@@ -210,7 +203,7 @@ try {
     const style = getComputedStyle(el)
     return style.appearance === 'none' && parseFloat(style.paddingRight) >= 32 && style.backgroundImage !== 'none'
   }))
-  await page.locator('main a[href="#/authors"]').click()
+  await page.locator('main a[href="/authors"]').click()
   await page.selectOption('#author-sort', 'az')
   await page.waitForURL(/sort=az/)
   await search.fill(owner)
@@ -222,7 +215,7 @@ try {
   assert.ok(!discovery.endpoints.census && !discovery.endpoints.authors)
   let reports = 0
   page.on('request', req => { if (req.url().endsWith('/api/v1/release-history')) reports++ })
-  await page.locator('a[href="#/activity"]').first().click()
+  await page.locator('a[href="/activity"]').first().click()
   await page.locator('.activity time').first().waitFor()
   const activity = await page.locator('article.activity').elementHandle()
   assert.equal((await activity.boundingBox()).width, packagesWidth)
@@ -234,7 +227,7 @@ try {
   assert.equal(await slider.inputValue(), '0')
   await resize(page, 320)
   assert.equal(reports, 1)
-  await page.locator('nav a[href="#/projects"]').click()
+  await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
   assert.equal(await cards.count(), 6)
@@ -261,7 +254,7 @@ try {
   const layouts = new Map()
   for (const [route, ready] of [['/', '#rotor canvas'], ['/search', '#category'],
     ['/projects', '.project-card'], ['/activity', '.plot']]) {
-    await page.evaluate(route => { location.hash = route }, route)
+    await page.locator('a[href="' + route + '"]').first().click()
     await page.locator(ready).first().waitFor()
     assert.ok(await header.evaluate(el => el.isConnected), 'Shared header on ' + route)
     for (const width of [320, 390, 768, 1024, 1440]) {
@@ -281,6 +274,27 @@ try {
       else assert.deepEqual(layout, layouts.get(width), route + ' at ' + width)
     }
   }
+  // Direct links serve content even when JavaScript cannot load.
+  const plain = await browser.newPage({ javaScriptEnabled: false })
+  await plain.goto(url + 'search?q=redis')
+  await plain.locator('.package[href="/package/redis"]').click()
+  assert.equal(await plain.locator('.detail h1').textContent(), 'redis')
+  await plain.goto(url + 'projects')
+  assert.equal(await plain.locator('.project-card').count(), 6)
+  await plain.close()
+
+  await page.goto(url + 'search')
+  const original = await page.locator('header').elementHandle()
+  const request = page.waitForRequest(r => r.headers()['hx-request'] === 'true' && r.url().includes('category=Databases'))
+  await page.selectOption('#category', 'Databases')
+  const response = await (await request).response()
+  assert.doesNotMatch(await response.text(), /<header>/)
+  await page.waitForURL(/category=Databases/)
+  assert.ok(await original.evaluate(el => el.isConnected))
+  await page.goBack()
+  await page.waitForFunction(() => document.querySelector('#category')?.value === '')
+  await page.goForward()
+  await page.waitForFunction(() => document.querySelector('#category')?.value === 'Databases')
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {

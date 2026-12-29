@@ -90,7 +90,9 @@ priv fn group_authors(entries: Vec<Library>) -> Vec<Author> {
     authors
 }
 
-priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malformed, http.QueryError } {
+priv struct Owners { items: Vec<Author>, total: u64, page: u64, pages: u64 }
+
+priv fn find_authors(directory: Vec<Author>, raw: str) -> Owners fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     for key in params.keys() {
         if key != "q" && key != "page" && key != "sort" { fail std.Malformed { at: 0 } }
@@ -113,7 +115,12 @@ priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malf
         if i >= total { break }
         authors.push(matches[i].clone())
     }
-    return "\"items\":${std.json.encode(authors)},\"total\":$total,\"page\":$page,\"total_pages\":${(total + 23) / 24}"
+    Owners { items: move authors, total: total, page: page, pages: (total + 23) / 24 }
+}
+
+priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let result = find_authors(directory,raw)?
+    "\"items\":${std.json.encode(result.items)},\"total\":${result.total},\"page\":${result.page},\"total_pages\":${result.pages}"
 }
 
 test "author directory counts packages and distinct repositories" {

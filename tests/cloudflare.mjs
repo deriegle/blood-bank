@@ -13,6 +13,13 @@ if (process.env.EXPECT_LIVE_PROJECTS === 'true') {
   const config = await (await get('/api/v1/projects/config')).json()
   assert.ok(config.mode === 'live' && config.siteKey?.startsWith('0x'))
 }
+const detail = await get('/package/redis?version=v0.0.24')
+assert.match(detail.headers.get('content-type'), /^text\/html/)
+assert.match(await detail.text(), /Install redis v0\.0\.24/)
+await get('/package/not-a-real-package-id', 404)
+await get('/package/redis?version=missing', 404)
+await get('/search?page=0', 400)
+await get('/home.part', 404)
 const meta = await (await get('/api/discovery')).json()
 assert.ok(meta.package_count > 0)
 const page = await (await get('/api/v1/search?q=http&includeThirdParty=false&per_page=2')).json()

@@ -47,6 +47,17 @@ priv fn error_response(status: u16, message: str) -> Answer {
     Answer { status: status, fields: "\"error\":${std.json.encode(message)}" }
 }
 
+priv fn revision_for(p: Library, version: str) -> Option<Revision> {
+    for v in p.versions {
+        if version == "latest" || version == v.tag { return .Some(v.clone()) }
+    }
+    let numeric = numeric_tag(version)
+    if !numeric.is_empty() {
+        for v in p.versions { if numeric == numeric_tag(v.tag) { return .Some(v.clone()) } }
+    }
+    .None
+}
+
 priv fn details(catalog: Catalog, p: Library, raw: str) -> Answer {
     let tags: Vec<str> = []
     for v in p.versions { tags.push(v.tag.clone()) }
@@ -55,14 +66,8 @@ priv fn details(catalog: Catalog, p: Library, raw: str) -> Answer {
         let params = parameters(raw) ?? Map.new()
         let version = params.get("version") ?? ""
         if params.len() != 1 || version.trim().is_empty() { return error_response(400,"Expected a single nonempty version parameter.") }
-        let numeric = numeric_tag(version)
         item.versions = []
-        for v in p.versions {
-            if version == "latest" || version == v.tag || (!tags.contains(version) && !numeric.is_empty() && numeric == numeric_tag(v.tag)) {
-                item.versions.push(v.clone())
-                break
-            }
-        }
+        if revision_for(p,version) is .Some(v) { item.versions.push(move v) }
         if item.versions.is_empty() { return error_response(404,"Version not found for this package.") }
     }
     let relations: Vec<Relations> = []

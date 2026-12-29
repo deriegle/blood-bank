@@ -4,6 +4,7 @@ priv struct Index {
     catalog: Catalog
     meta: str
     categories: str
+    category_names: Vec<str> = []
     endpoints: str
     authors: Vec<Author> = []
     by_id: Map<str,u64> = Map.new()
@@ -33,7 +34,7 @@ priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fai
     names.sort()
     let hash = std.enc.hex_32(std.crypto.sha256(std.json.encode(catalog)))
     let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
-    Index { authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), endpoints: endpoints.clone() }
+    Index { authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
 }
 
 priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {
@@ -96,7 +97,9 @@ priv fn has_ffi(p: Library) -> bool {
 
 priv struct Hit { at: u64, rank: u64, name: str }
 
-priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+priv struct Results { items: Vec<Summary>, total: u64, page: u64, limit: u64, pages: u64 }
+
+priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     let allowed: Vec<str> = ["q","page","per_page","sort","repo","author","min_stars","category","includeThirdParty","early","ffi"]
     for key in params.keys() {
@@ -169,7 +172,12 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
         })
     }
     let pages = (hits.len() + limit - 1) / limit
-    "\"items\":${std.json.encode(items)},\"total\":${hits.len()},\"page\":$page,\"per_page\":$limit,\"total_pages\":$pages,\"categories\":${index.categories}"
+    Results { items: move items, total: hits.len(), page: page, limit: limit, pages: pages }
+}
+
+priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let result = find_packages(index,raw)?
+    "\"items\":${std.json.encode(result.items)},\"total\":${result.total},\"page\":${result.page},\"per_page\":${result.limit},\"total_pages\":${result.pages},\"categories\":${index.categories}"
 }
 
 test "bounded numeric parameters" {
