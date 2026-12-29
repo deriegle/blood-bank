@@ -128,6 +128,10 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         refresh(if args.len() == 2 { args[1].clone() } else { "data/catalog.json" })?
         return 0
     }
+    if args.len() == 5 && args[0] == "import-release" {
+        import_release(args[1],args[2],args[3],args[4])?
+        return 0
+    }
     if args.len() == 1 && args[0] == "container" {
         serve(8080,true)?
         return 0

@@ -1,0 +1,192 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Documentation {
+    excerpt: str = ""
+    license_file: str = ""
+    license_heading: str = ""
+    signatures: Vec<str> = []
+}
+
+priv fn declaration(line: str) -> str {
+    // Keep effect and failure sets. Stop at the first body delimiter.
+    for i in 0..line.len() {
+        if line.byte(i) != 123 { continue }
+        let prefix = line[0..i].trim()
+        if !prefix.ends_with(" needs") && !prefix.ends_with(" fails") { return prefix.clone() }
+    }
+    line.trim().clone()
+}
+
+priv fn prose(line: str) -> str {
+    if line.contains("![") || line.len() > 2048 { return "" }
+    let text = line.clone()
+    while text.contains("](") {
+        let parts = std.text.splitn(text,"](",2)
+        let tail = std.text.splitn(parts[1],")",2)
+        if tail.len() != 2 { return "" }
+        text = "${parts[0]}${tail[1]}"
+    }
+    let summary = clean_summary(std.text.replace(text,"[",""))
+    if summary.len() >= 240 { return "$summary…" }
+    summary
+}
+
+priv fn signature_map(text: str) -> Map<str,Vec<str>> {
+    let groups: Map<str,Vec<str>> = Map.new()
+    for line in std.text.lines(text) {
+        let parts = std.text.splitn(line,":",3)
+        if parts.len() != 3 || parts[1].ends_with("_tests.blood") { continue }
+        let path = parts[1].split("/")
+        let file = path[path.len()-1]
+        let dir = parts[1][0..parts[1].len()-file.len()].clone()
+        let label = declaration(parts[2])
+        if !label.starts_with("pub ") || label.len() > 180 { continue }
+        let found = groups.get_cloned(dir) ?? []
+        if found.len() >= 12 || found.contains(label) { continue }
+        found.push(move label)
+        groups.insert(move dir,move found)
+    }
+    groups
+}
+
+priv fn documentation(root: str, prefix: str, signatures: Map<str,Vec<str>>) -> Documentation needs { std.sys.Fs } fails { std.sys.IoError } {
+    let doc = Documentation { signatures: signatures.get_cloned(prefix) ?? [] }
+    let readme = "$root/${prefix}README.md"
+    if std.sys.Fs.exists(readme)? {
+        for line in std.text.lines(std.sys.Fs.read_text(readme) ?? "") {
+            let text = line.trim()
+            if text.len() < 30 || text.starts_with("#") || text.starts_with("`") || text.starts_with("|") { continue }
+            doc.excerpt = prose(text)
+            if !doc.excerpt.is_empty() { break }
+        }
+    }
+    for dir in [prefix.clone(),""] {
+        for file in ["LICENSE","LICENSE.md","LICENSE.txt"] {
+            if !std.sys.Fs.exists("$root/$dir$file")? { continue }
+            doc.license_file = "$dir$file"
+            for line in std.text.lines(std.sys.Fs.read_text("$root/$dir$file") ?? "") {
+                if line.trim().is_empty() { continue }
+                if line.len() <= 80 { doc.license_heading = clean_summary(line) }
+                break
+            }
+            return doc
+        }
+    }
+    doc
+}
+
+priv fn release_number(tag: str) -> str {
+    let parts = tag.split("/")
+    if parts.len() > 2 || !slug(parts[0]) { return "" }
+    numeric_tag(parts[parts.len()-1])
+}
+
+priv fn matches_release(tag: str, item: Manifest) -> bool {
+    let number = release_number(tag)
+    if number.is_empty() || !slug(item.name) || number != numeric_tag(item.version) { return false }
+    !tag.contains("/") || tag.starts_with("${item.name}/")
+}
+
+priv fn add_revision(mut p: Library, v: Revision) fails { std.Malformed } {
+    for i in 0..p.versions.len() {
+        if p.versions[i].tag != v.tag { continue }
+        if p.versions[i].sha != v.sha { fail std.Malformed { at: i } }
+        p.versions[i] = v.clone()
+        return
+    }
+    p.versions.push(v.clone())
+    p.versions.sort_by({ a,b => newest(Tag { name: release_number(a.tag), sha: "" },Tag { name: release_number(b.tag), sha: "" }) })
+}
+
+priv fn import_release(repo: str, tag: str, sha: str, dir: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    if !valid(repo) || !commit_id(sha) || release_number(tag).is_empty() { fail std.Malformed { at: 0 } }
+    let original = std.sys.Fs.read_text("data/catalog.json")?
+    let catalog = decode_catalog(original)?
+    let before = std.json.encode(catalog)
+    let root = "$dir/files"
+    let official_repo = repo == "anomalyco/blood"
+    let docs: Map<str,Guide> = if official_repo { guide(std.sys.Fs.read_text("$root/pkg/README.md")?) } else { Map.new() }
+    let signatures = signature_map(std.sys.Fs.read_text("$dir/signatures")?)
+    let date = if official_repo { std.sys.Fs.read_text("$dir/date")?.trim().clone() } else { "" }
+    let candidates = catalog.clone()
+    if !official_repo {
+        let census: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        merge_manifests(mut candidates,census)
+    }
+    let paths: Vec<str> = []
+    if official_repo {
+        for row in std.text.lines(std.sys.Fs.read_text("$dir/blobs")?) {
+            let fields = row.split(" ")
+            if fields.len() != 2 { continue }
+            let file = fields[1]
+            if file.starts_with("pkg/") && file.ends_with("/package.blood") && safe_path(file) {
+                paths.push(file[0..file.len()-14].clone())
+            }
+        }
+    } else {
+        for p in candidates.packages { if p.repo == repo { paths.push(p.path.clone()) } }
+    }
+    let added: u64 = 0
+    for path in paths {
+        let prefix = if path.is_empty() { "" } else { "$path/" }
+        let file = "$root/${prefix}package.blood"
+        if !safe_path(path) || !std.sys.Fs.exists(file)? { continue }
+        let source = std.sys.Fs.read_text(file)?
+        let item = parse_manifest(source)
+        if official_repo && !docs.contains(item.name) { continue }
+        if !official_repo && !matches_release(tag,item) { continue }
+        let index = catalog.packages.len()
+        let found: Option<Library> = .None
+        for i in 0..candidates.packages.len() {
+            let p = candidates.packages[i]
+            if p.repo != repo || p.path != path || p.name != item.name { continue }
+            found = .Some(p.clone())
+            if i < catalog.packages.len() && catalog.packages[i].id == p.id { index = i }
+            break
+        }
+        let p = if found is .Some(existing) { existing.clone() } else {
+            if !official_repo { continue }
+            Library { id: item.name.clone(), name: item.name.clone(), repo: repo.clone(), path: path.clone(),
+                stars: catalog.packages[0].stars, official: true, versions: [], category: "", description: "" }
+        }
+        let evidence = documentation(root,prefix,signatures)?
+        let v = Revision { tag: tag.clone(), sha: sha.clone(), published_at: date.clone(),
+            release_url: if official_repo { "https://github.com/$repo/releases/tag/$tag" } else { "" },
+            dependencies: item.dependencies.clone(), capabilities: item.capabilities.clone(),
+            capabilities_declared: item.capabilities_declared, ffi: item.ffi, documentation: .Some(evidence.clone()) }
+        add_revision(mut p,v)?
+        p.manifest = .None
+        if p.versions[0].tag == tag {
+            if docs.get_cloned(item.name) is .Some(doc) {
+                p.category = doc.category.clone()
+                p.description = doc.description.clone()
+                p.early = .Some(doc.early)
+            } else if !item.description.is_empty() { p.description = item.description.clone() }
+            else if !evidence.excerpt.is_empty() { p.description = evidence.excerpt.clone() }
+            else if source.starts_with("/// ") { p.description = clean_summary(std.text.lines(source)[0][4..std.text.lines(source)[0].len()]) }
+        }
+        if index == catalog.packages.len() { catalog.packages.push(move p) }
+        else { catalog.packages[index] = move p }
+        added += 1
+    }
+    if added == 0 || (official_repo && added != docs.len()) { fail std.Malformed { at: added } }
+    validate(catalog)?
+    if std.json.encode(catalog) != before {
+        catalog.generated_at = std.time.format_rfc3339(std.sys.Clock.wall())
+        std.sys.Fs.write_atomic("data/catalog.json","${std.json.encode(catalog)}\n")?
+    }
+    std.sys.Stdio.eprintln("Validated $added packages at $tag")
+}
+
+test "release association requires stable version and matching package prefix" {
+    let item = parse_manifest(r#"Package { name: "pdf" version: "1.2.3" }"#)
+    assert matches_release("pdf/v1.2.3",item)
+    assert !matches_release("cli/v1.2.3",item)
+    assert !matches_release("v1.2.3-rc.1",item)
+    assert !matches_release("v1.2.4",item)
+    assert prose("A [Blood](https://example.com) library") == "A Blood library"
+    assert declaration("pub fn a() needs { Fs } { secret }") == "pub fn a() needs { Fs }"
+    let groups = signature_map("a:pkg/pdf/mod.blood:pub fn open() { implementation }")
+    assert (groups.get_cloned("pkg/pdf/") ?? []) == ["pub fn open()"]
+}

@@ -169,6 +169,28 @@ priv fn refresh(output: str) needs { http.Client, std.sys.Stdio, std.sys.Clock, 
     let entries: Vec<Pin> = std.json.decode(std.sys.Fs.read_text("data/community.json")?)?
     let packages = official(scan("anomalyco/blood")?)?
     for entry in entries { packages.push(community(entry)?) }
+    // A full refresh must not erase separately indexed Git tags or their evidence.
+    let prior = decode_catalog(std.sys.Fs.read_text("data/catalog.json")?)?
+    for old in prior.packages {
+        let matched = false
+        for i in 0..packages.len() {
+            if packages[i].id != old.id { continue }
+            if packages[i].repo != old.repo || packages[i].path != old.path || packages[i].official != old.official { fail std.Malformed { at: i } }
+            matched = true
+            for previous in old.versions {
+                for j in 0..packages[i].versions.len() {
+                    if packages[i].versions[j].tag != previous.tag { continue }
+                    if packages[i].versions[j].sha != previous.sha { fail std.Malformed { at: j } }
+                    packages[i].versions[j].documentation = previous.documentation.clone()
+                }
+            }
+            break
+        }
+        if !matched {
+            if !old.id.starts_with("gh-") || old.official { fail std.Malformed { at: 0 } }
+            packages.push(old.clone())
+        }
+    }
     let catalog = Catalog { generated_at: std.time.format_rfc3339(std.sys.Clock.wall()), packages: move packages }
     validate(catalog)?
     let body = std.json.encode(catalog)

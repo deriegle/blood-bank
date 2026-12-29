@@ -117,3 +117,21 @@ For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome insta
 The [catalog workflow](.github/workflows/catalog.yml) runs manual checks and supports an optional six-hour refresh when `BANK_SCHEDULE_REFRESH` equals `true`. It verifies the result on the runner and discards it. It never publishes or updates a running service.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).
+
+### Incremental tagged releases
+
+Run `scripts/index-release.sh anomalyco/blood v0.0.26` or
+`scripts/index-release.sh orhun/batatui v0.1.1` after building `./bank`.
+Requires Git, curl, Bash and jq. The script compares an advertised tag (including
+peeled annotated tags) with the saved SHA before downloading a shallow bare
+tree. Moved tags fail. Set `REINDEX=1` to rebuild documentation for an existing
+tag. Nothing checks out or executes the package. Review the data diff and run
+`./bank verify` before publishing.
+
+Community imports require a matching public census repository, manifest path,
+literal package name and matching stable version. A package-prefixed tag such
+as `core/v1.2.3` must match the package name. A repository-wide tag can match
+multiple members. Missing versions, renamed paths and prereleases require
+manual review. IDs stay stable across promotion. The compiler pin is separate
+from the indexed Blood release. The full `./bank refresh` is a backfill for the
+official and explicitly pinned catalogs and preserves separately indexed releases.

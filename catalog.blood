@@ -11,6 +11,8 @@ priv struct Revision {
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool
+    @std.Json(omit_empty)
+    documentation: Option<Documentation> = .None
 }
 
 @derive(std.Json)
