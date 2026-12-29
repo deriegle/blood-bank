@@ -9,6 +9,32 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+// Count the original path heuristic separately from the current classifications.
+async function audit(origin, visibleCount) {
+  const flagged = {}
+  const totals = {}
+  const ids = new Set()
+  for (let page = 1; ; page++) {
+    const response = await fetch(origin + '/api/v1/search?kind=all&per_page=25&page=' + page)
+    assert.ok(response.ok)
+    const { items, total, total_pages } = await response.json()
+    for (const { id, kind, path } of items) {
+      assert.ok(!ids.has(id), 'Duplicate package across pages')
+      ids.add(id)
+      totals[kind] = (totals[kind] || 0) + 1
+      if (/(^|\/)(examples?|demos?|tests?|bench|benchmarks?)(\/|$)/i.test(path)) {
+        flagged[kind] = (flagged[kind] || 0) + 1
+      }
+    }
+    if (page >= total_pages) {
+      assert.equal(ids.size, total)
+      break
+    }
+  }
+  assert.equal((totals.library || 0) + (totals.unknown || 0), visibleCount)
+  console.log({ totals, flagged })
+}
+
 async function trial(factor) {
   const dir = await mkdtemp(resolve(tmpdir(), 'bank-search-'))
   let child
@@ -70,6 +96,7 @@ async function trial(factor) {
     console.log({ censusMultiplier:factor, censusBytes: Buffer.byteLength(json), visiblePackages:ready.package_count,
       startupMs, maxSampledRssMiB:+Math.max(...rssSamples).toFixed(1) })
     console.table(timings)
+    if (factor === 1 && ready.endpoints.search.parameters.kind) await audit(origin, ready.package_count)
   } finally {
     if (child?.pid && child.exitCode === null && !child.signalCode) {
       child.kill()
