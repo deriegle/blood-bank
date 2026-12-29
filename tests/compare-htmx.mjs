@@ -5,7 +5,7 @@ import { chromium } from 'playwright'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
-const ports = { vanilla: Number(process.argv[2] || 4194), htmx: Number(process.argv[3] || 4196) }
+const ports = { vanilla: Number(process.argv[2] || 4194), htmx: Number(process.argv[3] || 4197) }
 const rounds = Number(process.argv[4] || 3)
 const rows = []
 const browser = await chromium.launch({ channel: 'chrome' })
@@ -89,9 +89,16 @@ async function trial(build, mobile, route) {
       }, () => document.querySelector('.package h3')?.textContent.startsWith('redis')), () => window.done))
       row.detail = Math.round(await step(() => timeAction(() => document.querySelector('.package').click(),
         () => document.querySelector('#version')), () => window.done))
+      await page.evaluate(() => performance.clearResourceTimings())
       row.projects = Math.round(await step(() => timeAction(() => document.querySelector('nav a[href$="/projects"]').click(),
         () => document.querySelector('.project-card')), () => window.done))
       assert.equal(await page.locator('.project-card').count(), 6)
+      row.projectsRequests = await page.evaluate(() => performance.getEntriesByType('resource')
+        .filter(r => new URL(r.name).pathname === '/projects').length)
+      row.packages = Math.round(await step(() => timeAction(() => document.querySelector('nav a[href$="/search"]').click(),
+        () => document.querySelector('#category')), () => window.done))
+      row.home = Math.round(await step(() => timeAction(() => document.querySelector('.brand').click(),
+        () => document.querySelector('#rotor')), () => window.done))
     }
     const group = [mobile ? 'mobile' : 'desktop', route, build].join(' ')
     console.log(group, JSON.stringify(row))

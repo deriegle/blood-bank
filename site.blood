@@ -1,6 +1,6 @@
 namespace bank
 
-priv struct Site { shell: str, home: str, projects: str }
+priv struct Site { shell: str, home: str, projects: str, packages: str }
 priv struct Page { title: str, body: str, status: u16 = 200, home: bool = false }
 
 priv fn site(index: Index) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
@@ -13,7 +13,13 @@ priv fn site(index: Index) -> Site needs { std.sys.Fs } fails { std.sys.IoError,
         let tag = esc(p.latest.clone().unwrap_or(""))
         cards.push("<a class='card' href='/package/${esc(p.id)}'><h3><span>${esc(p.name)}</span><small class='label'>$tag</small><svg><use href='#chevron'/></svg></h3><p>${esc(p.description)}</p></a>")
     }
-    Site { shell: move shell, home: std.text.replace(home,"<!--cards-->",cards), projects: std.text.replace(std.sys.Fs.read_text("web/projects.part")?,"<!--cards-->",projects()) }
+    let listing: Option<str> = try search_page(index,"")
+    let .Some(packages) = listing else { fail std.Malformed { at: 0 } }
+    Site {
+        shell: move shell, home: std.text.replace(home,"<!--cards-->",cards),
+        projects: std.text.replace(std.sys.Fs.read_text("web/projects.part")?,"<!--cards-->",projects()),
+        packages: move packages
+    }
 }
 
 priv fn problem(status: u16, title: str) -> Page {
@@ -24,6 +30,7 @@ priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
     if path == "/" || path == "/index.html" { return Page { title: "Package discovery", body: site.home.clone(), home: true } }
     if path == "/projects" { return Page { title: "Projects", body: site.projects.clone() } }
     if path == "/activity" { return Page { title: "Publication activity", body: "<article class='activity'><h1>Publication activity</h1></article>" } }
+    if path == "/search" && raw.is_empty() { return Page { title: "Packages", body: site.packages.clone() } }
     if path == "/search" || path == "/authors" {
         let owners = path == "/authors"
         let body = if owners { author_page(index,raw) ?? "" } else { search_page(index,raw) ?? "" }
@@ -42,13 +49,34 @@ priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
     problem(404,"Package or version not found")
 }
 
-priv fn page_response(site: Site, page: Page, fragment: bool) -> http.Response {
-    let title = if page.home { "Blood Bank — Package discovery" } else { "${page.title} — Blood Bank" }
-    let main = "<main class='wrap' tabindex='-1'>${page.body}</main>"
+// Only public, immutable pages from this catalog snapshot belong here.
+// The active document already contains its own page, so avoid sending it twice.
+priv fn navigation(index: Index, site: Site, current: str, raw: str) -> str {
+    let templates = ""
+    for path in ["/","/search","/projects"] {
+        if current == path && raw.is_empty() { continue }
+        let page = page_for(index,site,path,"")
+        templates.push("<template data-page='$path'><title>${page_title(page)}</title>${page_main(page)}</template>")
+    }
+    templates
+}
+
+priv fn page_title(page: Page) -> str {
+    if page.home { "Blood Bank — Package discovery" } else { "${page.title} — Blood Bank" }
+}
+
+priv fn page_main(page: Page) -> str {
+    "<main class='wrap' tabindex='-1'>${page.body}</main>"
+}
+
+priv fn page_response(site: Site, page: Page, fragment: bool, templates: str) -> http.Response {
+    let title = page_title(page)
+    let main = page_main(page)
     let body = if fragment { "<title>$title</title>$main" } else {
         let shell = std.text.replace(site.shell,"<!--title-->",title)
         let themed = if page.home { std.text.replace(shell,"data-spin media='not all'","data-spin") } else { std.text.replace(shell,"data-directory media='not all'","data-directory") }
-        std.text.replace(themed,"<!--page-->",main)
+        let layout = std.text.replace(themed,"<!--navigation-->",templates)
+        std.text.replace(layout,"<!--page-->",main)
     }
     http.Response.text(page.status,body).with_content_type("text/html; charset=utf-8")
         .with_header("Vary","HX-Request, HX-History-Restore-Request")

@@ -295,6 +295,31 @@ try {
   await page.waitForFunction(() => document.querySelector('#category')?.value === '')
   await page.goForward()
   await page.waitForFunction(() => document.querySelector('#category')?.value === 'Databases')
+  // Top-level navigation must never wait for a page fetch, even on the first tap.
+  // Project verification config and the spinner's random selection still use the API.
+  await page.goto(url + 'package/redis')
+  const navigationRequests = []
+  page.on('request', request => {
+    const { pathname } = new URL(request.url())
+    if (['/', '/projects', '/search'].includes(pathname)) navigationRequests.push(request.url())
+  })
+  await page.click('nav a[href="/projects"]')
+  await page.waitForSelector('.project-card')
+  assert.equal(await page.title(), 'Projects — Blood Bank')
+  await form.locator('[name=name]').fill('Unsaved draft')
+  await page.click('nav a[href="/search"]')
+  await check.waitFor()
+  await page.click('.brand')
+  await page.waitForSelector('#rotor')
+  await page.goBack()
+  await check.waitFor()
+  await page.goBack()
+  await form.waitFor()
+  assert.equal(await form.locator('[name=name]').inputValue(), '')
+  await page.goForward()
+  await check.waitFor()
+  assert.equal(page.url(), url + 'search')
+  assert.deepEqual(navigationRequests, [])
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {

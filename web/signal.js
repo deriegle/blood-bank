@@ -54,7 +54,6 @@ document.addEventListener('change', ({ target }) => {
   if (target.id === 'includeThirdParty') filters.elements.includeThirdParty.value = target.checked
   filters.requestSubmit()
 })
-if (!legacy()) mount()
 
 async function request(path, signal) {
   const r = await fetch(path, { signal })
@@ -243,3 +242,31 @@ document.addEventListener('htmx:configRequest', event => {
     else event.detail.path = event.target.pathname
   }
 })
+
+// Store only the pristine public markup, before widgets or form fields change.
+// Keep the same HTMX swap lifecycle for local and network navigation.
+const screens = new Map()
+for (const template of document.querySelectorAll('template[data-page]')) {
+  screens.set(template.dataset.page, template.innerHTML)
+  template.remove()
+}
+if (!location.search && ['/', '/search', '/projects'].includes(location.pathname)) {
+  screens.set(location.pathname, document.querySelector('title').outerHTML + document.querySelector('main').outerHTML)
+}
+function showScreen(event, path, push) {
+  const html = screens.get(path)
+  if (!html) return
+  event.preventDefault()
+  if (push) {
+    history.replaceState({ htmx: true }, '', location.href)
+    history.pushState({ htmx: true }, '', path)
+  }
+  htmx.swap('#content', html, { swapStyle: 'innerHTML', settleDelay: 0 })
+  window.scrollTo(0, 0)
+}
+document.addEventListener('htmx:configRequest', event => {
+  if (event.target.matches('a') && event.detail.boosted) showScreen(event, event.detail.path, true)
+})
+document.addEventListener('htmx:historyCacheMiss', event => showScreen(event, event.detail.path, false))
+
+if (!legacy()) mount()
