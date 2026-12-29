@@ -42,7 +42,9 @@ For a new installation, confirm Workers Paid, Containers access and an active zo
 
 ## Subsequent releases
 
-For automatic deployment after successful CI on main, set the [repository variable](https://github.com/deriegle/blood-bank/settings/variables/actions) `BANK_CLOUDFLARE_ENABLED` to `true`. Unset it to stop future automatic deployments. Manual deployments from main remain available. To revert, revert the commit on main and deploy the resulting version.
+For automatic deployment after successful CI on main, set the [repository variable](https://github.com/deriegle/blood-bank/settings/variables/actions) `BANK_CLOUDFLARE_ENABLED` to `true`. Unset it to stop future automatic deployments. CI still runs on every push. Automatic releases compare the trees before and after the entire push using [the deployment input list](../scripts/deployment-changes.sh). Changes to the Blood build, website, published skill, bundled data, Docker inputs, Worker or Wrangler configuration trigger a release. Workflow, documentation and tooling-only changes skip deployment. Update the list when adding new build inputs.
+
+Manual deployments from main remain available. If an automatic release fails, rerun it or deploy manually. A later docs-only push will skip deployment even if production is behind. To revert, revert the commit on main and deploy the resulting version.
 
 Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
 
