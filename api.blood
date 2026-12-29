@@ -110,6 +110,7 @@ priv fn has_ffi(p: Library) -> bool {
     p.versions[0].ffi
 }
 
+@derive(Copy)
 priv struct Hit { at: u64, rank: u64 }
 
 priv struct Results { items: Vec<Summary>, total: u64, page: u64, limit: u64, pages: u64 }
@@ -143,7 +144,9 @@ priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, 
     let page = number(page_text, 360287970189639)?
     let limit = number(size, 25)?
     let term = std.text.lower(q.trim())
-    let words = std.text.split_whitespace(term)
+    let words: Vec<str> = []
+    for word in std.text.split_whitespace(token_text(term)) { words.push(" $word") }
+    let owner = "$author/"
     let kind = params.get("kind") ?? "default"
     let kinds: Vec<str> = ["default","all","library","unknown","application","example","benchmark","internal","test"]
     let capability = std.text.lower(params.get("capability") ?? "any")
@@ -159,7 +162,7 @@ priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, 
         if kind == "default" && !listed(p) { continue }
         if kind != "default" && kind != "all" && p.kind != kind { continue }
         let doc = index.docs[i]
-        if !author.is_empty() && doc.author != author { continue }
+        if !author.is_empty() && !doc.repo.starts_with(owner) { continue }
         if !repo.is_empty() && doc.repo != repo { continue }
         if !category.is_empty() && p.category != category { continue }
         if !early.is_empty() && p.early != .Some(early == "true") { continue }
@@ -180,8 +183,8 @@ priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, 
         else if sort == "featured" && !term.is_empty() && packages[a.at].stars != packages[b.at].stars {
             if packages[a.at].stars > packages[b.at].stars { Ordering.Less } else { Ordering.Greater }
         }
-        else if sort == "za" { std.text.cmp(index.docs[b.at].key,index.docs[a.at].key) }
-        else { std.text.cmp(index.docs[a.at].key,index.docs[b.at].key) }
+        else if sort == "za" { alphabetical(index,b.at,a.at) }
+        else { alphabetical(index,a.at,b.at) }
     })
     let start = (page - 1) * limit
     let items: Vec<Summary> = []

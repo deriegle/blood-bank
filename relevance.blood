@@ -7,18 +7,16 @@ priv struct SearchDoc {
     tokens: str
     text: str
     repo: str
-    author: str
-    key: str
 }
 
 priv fn token_text(text: str) -> str {
-    let out = " "
-    let words = text.clone()
-    for delimiter in ["-","_","/",".",",","(","+","\"","[",":"] {
-        words = words.replace(delimiter," ")
+    // ASCII punctuation separates tokens. Multi-byte UTF-8 sequences stay intact.
+    let bytes = std.bytes.of_str(text)
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c < 128 && !(c >= 97 && c <= 122 || c >= 48 && c <= 57) { bytes[i] = 32 }
     }
-    out.push(words)
-    out
+    std.text.from_utf8(bytes) ?? text.clone()
 }
 
 priv fn aliases(p: Library) -> str {
@@ -39,21 +37,30 @@ priv fn aliases(p: Library) -> str {
 priv fn search_doc(p: Library) -> SearchDoc {
     let name = std.text.lower(p.name)
     let repo = std.text.lower(p.repo)
-    let author = repo.split("/")[0].clone()
-    let key = "$name $repo ${p.path} ${p.id}"
-    let tokens = "${token_text(name)} ${aliases(p)}"
-    let fields = std.text.lower("${p.description} ${p.category} $repo ${p.path}")
-    let text = " $name $fields ${token_text(fields)}"
-    SearchDoc { name: move name, repo: move repo, author: move author, key: move key, tokens: move tokens, text: move text }
+    let tokens = " ${token_text(name)} ${aliases(p)}"
+    let text = token_text(std.text.lower(" ${p.description} ${p.category} $repo ${p.path}"))
+    SearchDoc { name: move name, repo: move repo, tokens: move tokens, text: move text }
+}
+
+// Compare fields lazily, avoiding a second concatenated copy of the metadata.
+priv fn alphabetical(index: Index, a: u64, b: u64) -> Ordering {
+    let left = index.docs[a]
+    let right = index.docs[b]
+    if left.name != right.name { return std.text.cmp(left.name,right.name) }
+    if left.repo != right.repo { return std.text.cmp(left.repo,right.repo) }
+    let x = index.catalog.packages[a]
+    let y = index.catalog.packages[b]
+    if x.path != y.path { return std.text.cmp(x.path,y.path) }
+    std.text.cmp(x.id,y.id)
 }
 
 priv fn match_rank(doc: SearchDoc, term: str, words: Vec<str>) -> u64 {
     if term.is_empty() { return 0 }
     if doc.name == term { return 1 }
     if doc.name.starts_with(term) { return 2 }
+    if words.is_empty() { return std.u64.MAX }
     let rank: u64 = 3
-    for word in words {
-        let prefix = " $word"
+    for prefix in words {
         if doc.tokens.contains(prefix) { continue }
         if !doc.text.contains(prefix) { return std.u64.MAX }
         rank = 4
@@ -100,4 +107,14 @@ test "capability filters use direct declarations only and separate unknown from 
     assert find_packages(index,"capability=Net")?.total == 1
     assert find_packages(index,"capability=Net&ffi=true")?.total == 0
     assert api(index,"/api/v1/search","capability=not+valid").status == 400
+}
+
+test "query punctuation uses the same token boundaries as the snapshot" {
+    let catalog = fixture()?.catalog
+    catalog.packages[0].description = "Passes café events over pub/sub and HTTP/2"
+    let index = make_index(std.json.encode(catalog),"{}")?
+    assert find_packages(index,"q=pub%2Fsub")?.total == 1
+    assert find_packages(index,"q=caf%C3%A9")?.total == 1
+    assert find_packages(index,"q=HTTP-2")?.total == 1
+    assert find_packages(index,"q=%2F")?.total == 0
 }
