@@ -6,8 +6,7 @@ RUN curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0
  && tar -xzf blood.tar.gz && ./blood --version
 ENV PATH="/sdk:${PATH}"
 WORKDIR /app
-COPY workspace.blood package.blood package.lock ./
-COPY pkg/components/ pkg/components/
+COPY package.blood package.lock ./
 RUN blood pkg fetch
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang lld
 COPY *.blood ./

@@ -1,6 +1,6 @@
-namespace components
+namespace bank
 
-pub fn glyph(key: str, size: u64) -> html.Html {
+priv fn glyph(key: str, size: u64) -> html.Html {
     let path = match key {
         "search" => "M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6"
         "arrow" => "M3 12h17m-7-7 7 7-7 7"

@@ -7,7 +7,37 @@ priv fn publisher(p: Library) -> html.Html {
         if i > 0 && (count.len()-i) % 3 == 0 { stars.push(",") }
         stars.push(count[i..i+1].clone())
     }
-    components.publisher(p.repo,owner_url(p.repo.split("/")[0]),stars,p.official)
+    let repo = p.repo
+    let url = owner_url(repo.split("/")[0])
+    let origin = badge(p.official)
+    let github = html.Url.parse("https://github.com/$repo") ?? html.Url.invalid()
+    html"""
+        <p class='links'>$origin <a href='$url'>$repo</a>
+          <a class='star-repo' href='$github' target='_blank' rel='noopener noreferrer'
+            title='Star $repo on GitHub' aria-label='$stars repository stars. Star $repo on GitHub (opens in a new tab)'>
+            <img src='/heart.png' width='29' height='29' alt=''>$stars
+            <span>Star on GitHub<i class='out' aria-hidden='true'></i></span>
+          </a>
+        </p>
+        """
+}
+
+priv fn source_links(url: html.Url, file: str, api: html.Url, sha: str) -> html.Html {
+    let commit = if sha.is_empty() { html"" } else { html"$sha · " }
+    html"""
+        <dt>Source</dt><dd><a href='$url'>$file<i class='out' aria-hidden='true'></i></a> ·
+        ${commit}<a hx-boost='false' href='$api'>JSON<i class='out' aria-hidden='true'></i></a></dd>
+        """
+}
+
+priv fn install_tabs(prompt: html.Html) -> html.Html {
+    html"""
+        <div class='install-tabs' role='tablist' aria-label='Install package'>
+          <button id='agent-tab' role='tab' aria-selected='true' aria-controls='install-panel'>Agent</button>
+          <button id='terminal-tab' role='tab' aria-selected='false' aria-controls='install-panel'>Terminal</button>
+        </div>
+        <div id='install-panel' role='tabpanel' aria-labelledby='agent-tab'><code>$prompt</code><button data-copy>Copy</button></div>
+        """
 }
 
 priv fn capabilities(declared: bool, names: Vec<str>, ffi: bool) -> html.Html {
@@ -52,7 +82,7 @@ priv fn installation(p: Library, v: Revision) -> html.Html {
     let spec = if p.official { p.name.clone() } else { "github:${p.repo}@${v.sha}$path --name ${p.name}" }
     let check = if p.official { "Check the Blood version first. " } else { "" }
     let prompt = html"Install ${p.name} ${v.tag} with “<b>blood pkg add $spec</b>”. ${check}Review the manifest and ask before changing toolchains or granting permissions. Verify the installation."
-    components.install_tabs(prompt)
+    install_tabs(prompt)
 }
 
 priv fn manifest_page(p: Library, m: Manifest) -> html.Html {
@@ -61,7 +91,7 @@ priv fn manifest_page(p: Library, m: Manifest) -> html.Html {
     let deps = if m.dependencies.is_empty() { "None declared" } else { std.text.join(m.dependencies," · ") }
     let date = p.observed_at.split("T")[0].clone()
     let cap = capabilities(m.capabilities_declared,m.capabilities,m.ffi)
-    let links = components.source(html.Url.parse(source) ?? html.Url.invalid(),file,local_url("/api/v1/packages/${p.id}.json"),"")
+    let links = source_links(html.Url.parse(source) ?? html.Url.invalid(),file,local_url("/api/v1/packages/${p.id}.json"),"")
     html"""
         <h1>${p.name}</h1>${publisher(p)}
         <p class='warning'>Manifest only · No pinned release is indexed. This may be a library, app or example.</p>
@@ -74,12 +104,12 @@ priv fn manifest_page(p: Library, m: Manifest) -> html.Html {
 priv fn release_page(index: Index, p: Library, v: Revision) -> html.Html {
     let choices: Vec<(str,str)> = []
     for rev in p.versions { choices.push((rev.tag.clone(),rev.tag.clone())) }
-    let select = components.select([("name","version"),("id","version"),("aria-label","Version"),
+    let select = select_field([("name","version"),("id","version"),("aria-label","Version"),
         ("hx-get","/package/${p.id}"),("hx-push-url","true")],choices,v.tag)
     let early = if p.early == .Some(true) { html"<p class='warning'>Early package. Expect API changes.</p>" } else { html"" }
     let source = html.Url.parse("https://github.com/${p.repo}/blob/${v.sha}/${manifest_file(p.path)}") ?? html.Url.invalid()
     let api_url = version_url("/api/v1/packages/${p.id}.json",v.tag)
-    let links = components.source(source,"package.blood",api_url,v.sha[0..10].clone())
+    let links = source_links(source,"package.blood",api_url,v.sha[0..10].clone())
     let cap = capabilities(v.capabilities_declared,v.capabilities,v.ffi)
     html"""
         <div class='version'><h1>${p.name}</h1>$select</div>

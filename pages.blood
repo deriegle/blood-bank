@@ -17,7 +17,7 @@ priv fn query_link(path: str, params: Map<str,str>, n: u64) -> html.Url {
 priv fn pages(path: str, params: Map<str,str>, page: u64, count: u64) -> html.Html {
     let prev = if page > 1 { query_link(path,params,page-1) } else { html.Url.invalid() }
     let next = if page < count { query_link(path,params,page+1) } else { html.Url.invalid() }
-    components.pagination(page,count,prev,next)
+    pagination(page,count,prev,next)
 }
 
 priv fn manifest_file(path: str) -> str {
@@ -25,8 +25,8 @@ priv fn manifest_file(path: str) -> str {
     "$path/package.blood"
 }
 
-priv fn card(p: Summary) -> components.Card {
-    components.Card {
+priv fn card(p: Summary) -> Card {
+    Card {
         href: local_url("/package/${p.id}"), name: p.name.clone(),
         version: p.latest.clone().unwrap_or("Manifest only"), official: p.official,
         description: if p.description.is_empty() { manifest_file(p.path) } else { p.description.clone() },
@@ -40,15 +40,15 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let owner = params.get("author") ?? ""
     let q = params.get("q") ?? ""
     let title = if !owner.is_empty() { "@$owner" } else if !q.is_empty() { "Search results" } else { "All packages" }
-    let form = components.search_form(local_url("/search"),"Search Blood packages",q,owner)
+    let form = search_form(local_url("/search"),"Search Blood packages",q,owner)
     let choices: Vec<(str,str)> = [("","All categories")]
     for name in index.category_names { choices.push((name.clone(),name.clone())) }
-    let categories = components.select([("form","filters"),("name","category"),("id","category"),("aria-label","Category")],choices,params.get("category") ?? "")
+    let categories = select_field([("form","filters"),("name","category"),("id","category"),("aria-label","Category")],choices,params.get("category") ?? "")
     let mixed = (params.get("includeThirdParty") ?? "true") == "true"
     let checked = html.Attrs.new().flag("checked",mixed)
     let unit = if result.total == 1 { "package" } else { "packages" }
     let cards: Vec<html.Html> = []
-    for p in result.items { cards.push(components.package_card(card(p))) }
+    for p in result.items { cards.push(package_card(card(p))) }
     let list = if cards.is_empty() {
         html"<p class='empty'>No results on this page. Try another keyword or clear the filters.</p>"
     } else { html"<div class='list'>$cards</div>" }
@@ -74,11 +74,11 @@ priv fn owner_url(name: str) -> html.Url {
 priv fn author_page(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     let result = find_authors(index.authors,raw)?
-    let form = components.search_form(local_url("/authors"),"Search GitHub owners",params.get("q") ?? "","")
-    let sort = components.select([("form","filters"),("name","sort"),("id","author-sort"),("aria-label","Sort authors")],
+    let form = search_form(local_url("/authors"),"Search GitHub owners",params.get("q") ?? "","")
+    let sort = select_field([("form","filters"),("name","sort"),("id","author-sort"),("aria-label","Sort authors")],
         [("count","Most packages"),("az","Name A–Z")],params.get("sort") ?? "count")
     let cards: Vec<html.Html> = []
-    for a in result.items { cards.push(components.author(a.name,owner_url(a.name),a.manifests,a.repositories)) }
+    for a in result.items { cards.push(author_card(a.name,owner_url(a.name),a.manifests,a.repositories)) }
     if cards.is_empty() { cards.push(html"<p>No matching authors.</p>") }
     let pager = pages("/authors",params,result.page,result.pages)
     let page = html"""
