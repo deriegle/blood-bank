@@ -46,7 +46,7 @@ document.addEventListener('htmx:responseError', () => {
 })
 document.addEventListener('change', ({ target }) => {
   const filters = document.querySelector('#filters')
-  if (!filters || !target.matches('#category,#includeThirdParty,#author-sort')) return
+  if (!filters || !target.matches('select[form=filters],#includeThirdParty')) return
   if (target.id === 'includeThirdParty') filters.elements.includeThirdParty.value = target.checked
   filters.requestSubmit()
 })

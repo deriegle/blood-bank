@@ -227,6 +227,9 @@ article h1 {
   flex-wrap: wrap;
   margin: 22px 0 40px;
 }
+.tools {
+  gap: 12px;
+}
 .tools,
 :where(article) label {
   font-size: 14px;
@@ -388,7 +391,27 @@ article h1 {
     line-height: 1.65;
   }
   .tools {
-    gap: 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    margin: 14px 0 20px;
+  }
+  .results {
+    padding-top: 24px;
+  }
+  .results h1 {
+    margin-bottom: 18px;
+  }
+  .tools select {
+    width: 100%;
+    font-size: 13px;
+    padding-inline: 9px 32px;
+    background-position: right 9px center;
+    min-width: 0;
+  }
+  .tools label {
+    grid-column: 1 / -1;
+    min-height: 32px;
   }
   article {
     padding-top: 38px;

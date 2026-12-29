@@ -1,0 +1,103 @@
+namespace bank
+
+// Normalize once per snapshot. Each search sorts small indices and builds
+// response summaries only for the requested page.
+priv struct SearchDoc {
+    name: str
+    tokens: str
+    text: str
+    repo: str
+    author: str
+    key: str
+}
+
+priv fn token_text(text: str) -> str {
+    let out = " "
+    let words = text.clone()
+    for delimiter in ["-","_","/",".",",","(","+","\"","[",":"] {
+        words = words.replace(delimiter," ")
+    }
+    out.push(words)
+    out
+}
+
+priv fn aliases(p: Library) -> str {
+    if !p.official { return "" }
+    match p.name {
+        "pg" => "postgres postgresql",
+        "bsqlite" => "sqlite",
+        "http" => "websocket server sent events",
+        "jwt" => "json web token",
+        "regex" => "regular expression",
+        "proto" => "protocol buffers protobuf",
+        "otel" => "opentelemetry",
+        "md" => "markdown",
+        _ => ""
+    }
+}
+
+priv fn search_doc(p: Library) -> SearchDoc {
+    let name = std.text.lower(p.name)
+    let repo = std.text.lower(p.repo)
+    let author = repo.split("/")[0].clone()
+    let key = "$name $repo ${p.path} ${p.id}"
+    let tokens = "${token_text(name)} ${aliases(p)}"
+    let fields = std.text.lower("${p.description} ${p.category} $repo ${p.path}")
+    let text = " $name $fields ${token_text(fields)}"
+    SearchDoc { name: move name, repo: move repo, author: move author, key: move key, tokens: move tokens, text: move text }
+}
+
+priv fn match_rank(doc: SearchDoc, term: str, words: Vec<str>) -> u64 {
+    if term.is_empty() { return 0 }
+    if doc.name == term { return 1 }
+    if doc.name.starts_with(term) { return 2 }
+    let rank: u64 = 3
+    for word in words {
+        let prefix = " $word"
+        if doc.tokens.contains(prefix) { continue }
+        if !doc.text.contains(prefix) { return std.u64.MAX }
+        rank = 4
+    }
+    rank
+}
+
+priv fn has_capability(names: Vec<str>, declared: bool, value: str) -> bool {
+    if value == "unknown" { return !declared }
+    if !declared { return false }
+    if value == "none" { return names.is_empty() }
+    for name in names { if std.text.lower(name) == value { return true } }
+    false
+}
+
+priv fn matches_capability(p: Library, value: str) -> bool {
+    if p.manifest is .Some(m) { return has_capability(m.capabilities,m.capabilities_declared,value) }
+    let v = p.versions[0]
+    has_capability(v.capabilities,v.capabilities_declared,value)
+}
+
+test "rank exact names and distinguish token prefixes from substrings" {
+    let catalog = fixture()?.catalog
+    catalog.packages[0].name = "kqueue"
+    catalog.packages[1].name = "job_queue"
+    catalog.packages[2].name = "queue"
+    let index = make_index(std.json.encode(catalog),"{}")?
+    let result = find_packages(index,"q=Queue")?
+    assert result.total == 2
+    assert result.items[0].id == "c"
+    assert result.items[1].id == "b"
+    assert find_packages(index,"q=job+queue")?.total == 1
+    assert find_packages(index,"q=missing")?.total == 0
+}
+
+test "capability filters use direct declarations only and separate unknown from empty" {
+    let catalog = fixture()?.catalog
+    catalog.packages[0].versions[0].capabilities_declared = false
+    catalog.packages[1].versions[0].capabilities.push("Net")
+    let index = make_index(std.json.encode(catalog),"{}")?
+    assert find_packages(index,"capability=unknown")?.items[0].id == "a"
+    assert find_packages(index,"capability=none")?.items[0].id == "c"
+    assert find_packages(index,"capability=nEt&ffi=false")?.items[0].id == "b"
+    assert find_packages(index,"capability=Net")?.total == 1
+    assert find_packages(index,"capability=Net&ffi=true")?.total == 0
+    assert api(index,"/api/v1/search","capability=not+valid").status == 400
+}

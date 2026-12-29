@@ -28,6 +28,8 @@ priv struct Library {
     manifest: Option<Manifest> = .None
     @std.Json(omit_empty)
     observed_at: str = ""
+    kind: str = "unknown"
+    kind_reason: str = ""
     category: str
     description: str
     @std.Json(omit_empty)

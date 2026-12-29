@@ -5,7 +5,7 @@ priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, st
     let index = load_index()?
     let files = load_assets()?
     if !files.contains("/SKILL.md") || files.contains("/data/catalog.json") { fail std.Malformed { at: 0 } }
-    let count = index.catalog.packages.len()
+    let count = index.visible_count
     let seen: Map<str,bool> = Map.new()
     let pages = (count + 24) / 25
     for page in 1..=pages {
@@ -25,7 +25,7 @@ priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, st
     }
     let revisions: u64 = 0
     for p in index.catalog.packages {
-        if !seen.contains(p.id) { fail std.Malformed { at: revisions } }
+        if seen.contains(p.id) != listed(p) { fail std.Malformed { at: revisions } }
         let detail = api(index,"/api/v1/packages/${p.id}.json","")
         let history = api(index,"/api/v1/versions/${p.id}.json","")
         let body = "{${detail.fields}}"

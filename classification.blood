@@ -1,0 +1,79 @@
+namespace bank
+
+// Keep ambiguous packages in search. Direct links remain valid for every kind.
+priv fn listed(p: Library) -> bool {
+    p.kind == "library" || p.kind == "unknown"
+}
+
+priv fn classify(id: str, path: str, name: str, entry: str, released: bool) -> (str,str) {
+    // Narrow exceptions use the immutable repository ID and exact path.
+    if id.starts_with("gh-1509451114-") && path == "oath.testing" && name == "oath.testing" {
+        return ("library","Reviewed workspace testing helpers")
+    }
+    let parts = std.text.lower(path).split("/")
+    let library = false
+    let app = false
+    let role = ""
+    for part in parts {
+        if part == "pkg" || part == "lib" || part == "libs" || part == "packages" { library = true }
+        if part == "app" || part == "apps" || part == "cmd" { app = true }
+        if !role.is_empty() { continue }
+        if part == "examples" || part == "example" || part == "demo" || part == "demos" || part == "sample" || part == "samples" { role = "example" }
+        if part == "test" || part == "tests" || part == "testdata" { role = "test" }
+        if part == "bench" || part == "benches" || part == "benchmark" || part == "benchmarks" { role = "benchmark" }
+        if part == "internal" { role = "internal" }
+    }
+    let leaf = parts[parts.len()-1]
+    if library && entry.is_empty() {
+        return ("library","Library directory in workspace")
+    }
+    if !role.is_empty() && (!entry.is_empty() || parts.len() > 1 || name.contains(leaf) || role == "internal") {
+        return (role,"Workspace $role directory")
+    }
+    if !entry.is_empty() {
+        if leaf.ends_with("_bench") || leaf.ends_with(".bench") { return ("benchmark","Benchmark executable in workspace") }
+        if leaf.ends_with("_test") { return ("test","Test executable in workspace") }
+        if leaf.ends_with("_demo") { return ("example","Demo executable in workspace") }
+        if app { return ("application","Executable in application directory") }
+    }
+    if released && role.is_empty() && entry.is_empty() { return ("library","Indexed library release") }
+    ("unknown","Insufficient evidence to assign a package type")
+}
+
+priv fn classify_catalog(mut catalog: Catalog) {
+    for p in mut catalog.packages {
+        let entry = if p.manifest is .Some(m) { m.entry.clone() } else { "" }
+        let (kind,reason) = classify(p.id,p.path,p.name,entry,!p.versions.is_empty())
+        p.kind = move kind
+        p.kind_reason = move reason
+    }
+}
+
+test "package names alone never hide libraries" {
+    assert classify("root","","test","",false).0 == "unknown"
+    assert classify("work","pkg/test","test","",false).0 == "library"
+    assert classify("work","examples/lib/tool","tool","",false).0 == "library"
+    assert classify("work","examples/tool","tool","tool.main",false).0 == "example"
+    assert classify("work","tests/web","web","",false).0 == "test"
+    assert classify("work","app","app","app.main",false).0 == "application"
+    assert classify("work","pkg/workbench","workbench","",false).0 == "library"
+    assert classify("work","internal/cache","cache","",false).0 == "internal"
+    assert classify("work","bench/blood","bench","",false).0 == "benchmark"
+}
+
+test "search, authors and direct links agree on excluded workspace entries" {
+    let catalog = fixture()?.catalog
+    let sample = catalog.packages[2].clone()
+    sample.id = "sample"
+    sample.path = "examples/chat"
+    catalog.packages.push(move sample)
+    let index = make_index(std.json.encode(catalog),"{}")?
+    assert index.visible_count == 3
+    assert index.authors[1].manifests == 1
+    assert find_packages(index,"author=org")?.total == 1
+    assert find_packages(index,"sort=az&per_page=8")?.total == 3
+    assert find_packages(index,"kind=all")?.total == 4
+    assert find_packages(index,"kind=example")?.items[0].id == "sample"
+    assert api(index,"/api/v1/packages/sample.json","").fields.contains("\"kind\":\"example\"")
+    assert api(index,"/api/v1/search","kind=guess").status == 400
+}

@@ -1,9 +1,11 @@
 {
   "search": {
     "path": "/api/v1/search",
-    "description": "Search all indexed packages, including unreviewed manifests from libraries, apps and examples. Each result includes official (boolean) and latest (null when no tagged version is indexed).",
+    "description": "Search libraries and unclassified packages by default. Each result includes kind, official (boolean) and latest (null when no tagged version is indexed).",
     "parameters": {
-      "q": "Up to 160 characters",
+      "q": "Up to 160 characters. Featured ranks exact names, prefixes, name tokens and descriptive matches in that order.",
+      "kind": "default (library and unknown), all, library, unknown, example, application, benchmark, test or internal. Classification is heuristic.",
+      "capability": "Case-insensitive direct declaration such as Net, none for an explicit empty list, unknown for undeclared or any (default). Does not account for dependencies.",
       "page": "Positive integer starting at 1",
       "per_page": {
         "default": 12,
@@ -14,7 +16,7 @@
       "min_stars": "Inclusive minimum GitHub repository stars, nonnegative integer",
       "repo": "Exact GitHub owner/repository, case insensitive",
       "early": "true or false for the early designation in the package guide",
-      "ffi": "true or false for an FFI declaration in the latest indexed manifest",
+      "ffi": "true, false or any (default) for an FFI declaration in the latest indexed manifest. False means no declaration was observed, not a guarantee about native code.",
       "sort": [
         "featured",
         "az",
