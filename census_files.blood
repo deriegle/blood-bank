@@ -16,6 +16,8 @@ priv struct Survey {
     repo: CensusRepo
     files: Vec<Finding>
     unresolved: Vec<str>
+    @std.Json(omit_empty)
+    head: str = ""
 }
 
 @derive(std.Json)

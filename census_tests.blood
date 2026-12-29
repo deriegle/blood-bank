@@ -135,3 +135,57 @@ test "only direct explicitly bundled dependencies support reverse edges" {
     ] test_deps: [Dep { name: "verify", source: .Blood }] }"#)
     assert item.blood_deps == ["tls","http"]
 }
+
+test "checkpoints discard commit identity and source file bodies" {
+    let rev = "0123456789012345678901234567890123456789"
+    let response = Observation { status: 200, at: "", text: "{\"sha\":\"$rev\",\"author\":\"do not save\"}" }
+    assert reduced_observation(response,"","")?.text == rev
+    response.text = rev.clone()
+    assert reduced_observation(response,"","")?.text == rev
+    response.text = "Package { name: \"cached\" } // do not save"
+    assert !reduced_observation(response,rev,"package.blood")?.text.contains("do not save")
+}
+
+test "metadata-only updates reuse pinned observations but never skip unpinned results" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+        empty_census()?
+        let page = census_fixture().replace("\"id\":17","\"pushed_at\":\"2026-12-26T00:00:00Z\",\"id\":17")
+        let sha = "0123456789012345678901234567890123456789"
+        let data: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let items: CensusPage = std.json.decode(page)?
+        data.repositories.push(Survey {repo:items.items[0].clone(), files:[], unresolved:[]})
+        std.sys.Fs.write_atomic("data/census.json",std.json.encode(data))?
+        http.ClientStubCtrl.on_get("/search/repositories",200,page)
+        http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,sha)
+        http.ClientStubCtrl.on_get("/owner/name/$sha/package.blood",404,"")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/workspace.blood",404,"")
+        let pinned = incremental(10)?
+        assert pinned.calls == 4 && pinned.updated == 1
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/search/repositories",200,page.replace("count\":1,\"default_branch","count\":7,\"default_branch"))
+        let stars = incremental(10)?
+        assert stars.calls == 1 && stars.updated == 1
+        assert std.sys.Fs.read_text("data/census.json")?.contains("stargazers_count\":7")
+    }
+}
+
+test "lead audit resolves IDs and paths without trusting repository aliases" {
+    let data: CensusPage = std.json.decode(census_fixture())?
+    let file = Finding {path:"workspace.blood",status:200,at:""}
+    let survey = Survey {repo:data.items[0].clone(), files:[move file], unresolved:["extra/*"]}
+    let census = Census {observed_at:"",query:"",expected:1,repositories:[move survey]}
+    let hit = Candidate {repository_id:17,repo:"owner/renamed",path:"workspace.blood",fork:false,repository_url:""}
+    let hits: Vec<Candidate> = [hit.clone()]
+    hit.path = "lib/package.blood"
+    hits.push(hit.clone())
+    hit.repository_id = 18
+    hits.push(hit.clone())
+    hit.fork = true
+    hits.push(move hit)
+    let report = audit_leads(census,hits)
+    assert report[0].outcome == "unresolved member"
+    assert report[1].outcome == "repository alias"
+    assert report[2].outcome == "unobserved path"
+    assert report[3].outcome == "outside census"
+    assert report[4].outcome == "excluded"
+}
