@@ -116,13 +116,15 @@ em {
   color: var(--red);
   font-style: normal;
 }
-.external::after {
+.out, .project-arrow, .external::after {
+  display: inline-block;
   content: "";
   width: 0.95em;
   height: 0.95em;
   background: currentColor;
   mask: url("/external.svg") center / contain no-repeat;
 }
+.out { vertical-align: -0.1em; margin-left: .36em; }
 .external {
   display: inline-flex;
   align-items: center;
@@ -329,8 +331,9 @@ input[type='checkbox'] {
 select {
   border: 1px solid #38383d;
   border-radius: 6px;
-  padding: 11px 13px;
-  background: var(--surf);
+  appearance: none;
+  padding: 11px 42px 11px 15px;
+  background: var(--surf) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23ccc' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right 13px center no-repeat;
   font-size: 14px;
   max-width: 100%;
 }
@@ -581,7 +584,7 @@ dt {
 .author h3 { margin-bottom: 6px; }
 .directory .rail { flex-wrap: wrap; gap: 10px; }
 
-.activity { max-width: 850px; margin: auto; }
+
 .metrics {
   display: inline-flex;
   border: 1px solid var(--line);
@@ -600,21 +603,54 @@ dt {
   background: var(--surf);
   border-radius: 14px;
 }
-.activity figcaption p, .activity figure + p { font-size: 14px; color: var(--muted); }
-.activity ol { margin: 24px 0 0; padding: 0; }
-.activity li {
-  display: grid;
-  align-items: center;
-  grid-template-columns: 12ch 1fr 4ch 5ch;
-  gap: 1ch;
-  padding: 11px 0;
-  border-top: 1px solid var(--line);
-  font: clamp(11px, 2.4vw, 14px)/1.6 var(--mono);
+.activity figure + p { font-size: 14px; color: var(--muted); }
+.activity figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
 }
-.activity strong, .activity small { text-align: right; }
-.activity small { color: #ff858a; font-size: inherit; }
-.track, .track span { display: block; height: 12px; border-radius: 3px; background: var(--line); }
-.track span { background: linear-gradient(90deg, #b42632, var(--red)); }
+.activity output { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.activity output b { color: #ff858a; font-weight: 550; }
+.plot {
+  position: relative;
+  margin: 40px 22px 36px 46px;
+  height: clamp(185px, 24vw, 310px);
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+.plot svg, .plot input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.plot svg { color: var(--red); overflow: visible; }
+.plot input { opacity: 0; cursor: crosshair; }
+.plot:has(:focus-visible) { outline: 2px solid #ff8587; outline-offset: 6px; }
+.gridline { position: absolute; width: 100%; border-top: 1px solid #ffffff17; }
+.gridline span { position: absolute; right: calc(100% + 12px); transform: translateY(-50%); }
+.tick { position: absolute; top: calc(100% + 12px); transform: translateX(-50%); white-space: nowrap; }
+.marker {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--red);
+  border: 2px solid var(--surf);
+  box-shadow: 0 0 0 4px #ff404828;
+  transform: translate(-50%, -50%);
+}
+@media (max-width: 650px) {
+  .tick.interior { display: none; }
+  .activity output { font-size: 12px; }
+  .activity figcaption { display: grid; }
+}
+@media (forced-colors: active) {
+  select { appearance: auto; background-image: none; }
+}
 
 .origin {
   display: inline-block;

@@ -50,7 +50,7 @@ function card({ name, repo, category, description, icon }) {
       <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="${icon}"/></svg>
     </span>
-    <h3>${name}</h3><span class="project-arrow" aria-hidden="true">↗</span>
+    <h3>${name}</h3><span class="project-arrow" aria-hidden="true"></span>
     <small>${category}</small><p>${description}</p>
     <small class="project-repo">${repo}</small>
   </a>`
@@ -105,7 +105,7 @@ export async function projects(main) {
     <section class="picks" aria-labelledby="project-picks">
       <div class="rail">
         <h2 id="project-picks">Featured projects</h2>
-        <button class="project-jump" type="button">Suggest a project ↓</button>
+        <button class="project-jump" type="button">Suggest a project</button>
       </div>
       <div class="list">${picks.map(card).join('')}</div>
     </section>

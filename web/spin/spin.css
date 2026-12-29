@@ -12,7 +12,7 @@ body {background:var(--paper);color:var(--ink);font:500 15px/1.45 Inter,Arial,sa
 h1,h2,h3,p {margin:0}
 svg {width:20px;height:20px;display:inline-block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75;vertical-align:middle;flex-shrink:0}
 .symbols,.sr {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
-.diag {transform:rotate(-45deg)}
+
 a {text-decoration:none;color:inherit}
 a:hover {color:var(--red)}
 button,input {font:inherit;letter-spacing:inherit;border:none;color:inherit;background:none;min-width:0;padding:0}
@@ -28,7 +28,7 @@ nav,footer {gap:clamp(20px,3vw,44px);font-size:14px;height:82px}
   white-space:nowrap;
 }
 .brand:hover {color:inherit}
-.external::after {
+.out, .external::after {
   content: "";
   width: 0.95em;
   height: 0.95em;

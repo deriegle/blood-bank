@@ -10,7 +10,7 @@ const spin = landing.querySelector('#spin')
 let first, destination, active = false
 export function describe(item, href) {
   if (active) return
-  result.textContent = (item.official ? 'Official' : 'Third-party') + ' · ' + item.repo + ' / ' + item.name + ' ↗'
+  result.textContent = (item.official ? 'Official' : 'Third-party') + ' · ' + item.repo + ' / ' + item.name
   result.href = href
 }
 

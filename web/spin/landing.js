@@ -52,7 +52,7 @@ async function populate() {
     const link = document.createElement('a')
     link.className = 'card'
     link.href = packageUrl(pkg)
-    link.innerHTML = '<h3><span></span><small class="label"></small><svg class="diag"><use href="#arrow"/></svg></h3><p></p>'
+    link.innerHTML = '<h3><span></span><small class="label"></small><svg><use href="#chevron"/></svg></h3><p></p>'
     link.querySelector('span').textContent = pkg.name
     link.querySelector('small').textContent = pkg.latest
     link.querySelector('p').textContent = pkg.description
@@ -62,6 +62,6 @@ async function populate() {
 }
 export function showFeatured() {
   populate().catch(() => {
-    $('featured').innerHTML = '<a href="/#/search">Browse packages →</a>'
+    $('featured').innerHTML = '<a href="/#/search">Browse packages</a>'
   })
 }
