@@ -28,10 +28,10 @@ jobs:
     environment: production
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Check Cloudflare Containers access
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
@@ -63,7 +63,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
         run: bash scripts/deployment-changes.sh "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - run: bash tests/deployment-changes.sh
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
@@ -98,10 +98,10 @@ jobs:
       url: https://blood-bank.org
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
