@@ -7,7 +7,11 @@ async function get(path, status = 200) {
   return response
 }
 
-assert.match(await (await get('/')).text(), /<title>Blood Bank/)
+const home = await (await get('/')).text()
+assert.match(home, /<title>Blood Bank/)
+const poster = /<link rel="preload" href="\/spin\/rotor\.webp"/
+assert.match(home, poster)
+assert.doesNotMatch(await (await get('/search')).text(), poster)
 assert.match((await get('/spin/rotor.webp')).headers.get('content-type'), /^image\/webp/)
 if (process.env.EXPECT_LIVE_PROJECTS === 'true') {
   const config = await (await get('/api/v1/projects/config')).json()
@@ -20,6 +24,11 @@ await get('/package/not-a-real-package-id', 404)
 await get('/package/redis?version=missing', 404)
 await get('/search?page=0', 400)
 await get('/home.part', 404)
+await get('/api/v1/authors', 404)
+await get('/api/v1/activity', 404)
+await get('/authors?sort=az')
+await get('/api/v1/release-history')
+await get('/api/v1/versions/redis.json')
 const meta = await (await get('/api/discovery')).json()
 assert.ok(meta.package_count > 0)
 const page = await (await get('/api/v1/search?q=http&includeThirdParty=false&per_page=2')).json()

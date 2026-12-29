@@ -59,7 +59,7 @@ test "release activity counts distinct packages and separate same-day versions" 
     let report = history(index.catalog)
     let response = api(index,"/api/v1/release-history","")
     assert response.status == 200
-    assert response.fields == api(index,"/api/v1/activity","").fields
+    assert api(index,"/api/v1/activity","").status == 404
     assert report.days.len() == 2
     assert report.days[0].packages == 1
     assert report.days[1].packages == 2

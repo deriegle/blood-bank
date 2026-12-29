@@ -1,21 +1,20 @@
-// Pass an optional fourth argument for the component server. All builds get identical compression and network settings.
+// Measure one local site through a Brotli proxy in fresh Chrome contexts.
 import http from 'node:http'
 import { brotliCompressSync } from 'node:zlib'
 import { chromium } from 'playwright'
 import { once } from 'node:events'
 import assert from 'node:assert/strict'
 
-const ports = { vanilla: Number(process.argv[2] || 4194), htmx: Number(process.argv[3] || 4197) }
-const rounds = Number(process.argv[4] || 3)
-if (process.argv[5]) ports.components = Number(process.argv[5])
-const builds = Object.keys(ports)
+const port = Number(process.argv[2] || 4173)
+const rounds = Number(process.argv[3] || 3)
+assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && rounds % 2, 'Use a positive odd trial count')
 const rows = []
 const browser = await chromium.launch({ channel: 'chrome' })
-async function trial(build, mobile, route) {
+async function trial(mobile, route) {
   const proxy = http.createServer(async (req, res) => {
     try {
       const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) => key.startsWith('hx-')))
-      const response = await fetch('http://127.0.0.1:' + ports[build] + req.url, { headers })
+      const response = await fetch('http://127.0.0.1:' + port + req.url, { headers })
       const mime = response.headers.get('content-type')
       const raw = Buffer.from(await response.arrayBuffer())
       const body = /text|json|javascript|svg/.test(mime) ? brotliCompressSync(raw, {params:{1:5}}) : raw
@@ -55,7 +54,7 @@ async function trial(build, mobile, route) {
       })
       observe.observe(document, {subtree:true,childList:true,attributes:true})
     })
-    const url = base + (build === 'vanilla' ? '/#' : '') + route
+    const url = base + route
     await page.goto(url, {waitUntil:'domcontentloaded'})
     await page.waitForFunction(home => metrics.content && (!home || metrics.scene),route === '/')
     await page.waitForTimeout(route === '/' ? 2000 : 400)
@@ -102,7 +101,7 @@ async function trial(build, mobile, route) {
       row.home = Math.round(await step(() => timeAction(() => document.querySelector('.brand').click(),
         () => document.querySelector('#rotor')), () => window.done))
     }
-    const group = [mobile ? 'mobile' : 'desktop', route, build].join(' ')
+    const group = [mobile ? 'mobile' : 'desktop', route].join(' ')
     console.log(group, JSON.stringify(row))
     rows.push({ group, row })
   } finally {
@@ -112,7 +111,7 @@ async function trial(build, mobile, route) {
 }
 try {
   for (let i=0;i<rounds;i++) for (const mobile of [false,true]) for (const route of ['/search','/']) {
-    for (let j=0;j<builds.length;j++) await trial(builds[(i+j) % builds.length],mobile,route)
+    await trial(mobile, route)
   }
   for (const group of new Set(rows.map(x => x.group))) {
     const data = rows.filter(x => x.group === group).map(x => x.row)

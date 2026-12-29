@@ -11,6 +11,7 @@
       content="Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
     />
     <link rel="icon" href="/logo.svg" />
+    <!--poster-->
     <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/layout.css" />
     <link rel="stylesheet" href="/signal.css" />
@@ -19,7 +20,7 @@
     <link rel="stylesheet" href="/spin/lab.css" />
     <link rel="stylesheet" href="/spin/dark.css" />
     <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyRestoreAsHxRequest":false,"defaultSettleDelay":0}' />
-    <script defer src="/vendor/htmx-2.0.11.min.js"></script>
+    <script defer fetchpriority="low" src="/vendor/htmx-2.0.11.min.js"></script>
     <script type="module" src="/signal.js"></script>
   </head>
   <body hx-boost="true" hx-target="#content" hx-sync="#content:replace" hx-history="false" hx-swap="innerHTML show:window:top">

@@ -68,13 +68,7 @@ priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, c
             let templates = if fragment || restore { "" } else { navigation(index,site,path,raw) }
             return page_response(site,page_for(index,site,path,raw),fragment,templates)
         }
-        if files.contains("$path/index.html") {
-            let query = std.text.from_utf8_slice(req.query()) ?? ""
-            let suffix = if query.is_empty() { "" } else { "?$query" }
-            return http.Response.text(308,"").with_header("Location","$path/$suffix")
-        }
-        let key = if path.ends_with("/") { "${path}index.html" } else { path.clone() }
-        let .Some(file) = files.get_cloned(key) else { return http.Response.text(404,"Not found") }
+        let .Some(file) = files.get_cloned(path) else { return http.Response.text(404,"Not found") }
         http.Response.bytes(200,move file.body).with_content_type(file.mime)
             .with_header("X-Content-Type-Options","nosniff")
             .with_header("Cache-Control","no-cache")

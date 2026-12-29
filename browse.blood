@@ -118,15 +118,12 @@ priv fn find_authors(directory: Vec<Author>, raw: str) -> Owners fails { std.Mal
     Owners { items: move authors, total: total, page: page, pages: (total + 23) / 24 }
 }
 
-priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malformed, http.QueryError } {
-    let result = find_authors(directory,raw)?
-    "\"items\":${std.json.encode(result.items)},\"total\":${result.total},\"page\":${result.page},\"total_pages\":${result.pages}"
-}
-
 test "author directory counts packages and distinct repositories" {
     let index = fixture()?
     assert index.authors[0].manifests == 2
     assert index.authors[0].repositories == 1
-    assert browse_authors(index.authors,"q=OWN")?.contains("\"total\":1")
-    assert (browse_authors(index.authors,"sort=invalid") ?? "") == ""
+    assert find_authors(index.authors,"q=OWN")?.total == 1
+    let invalid: Option<Owners> = try find_authors(index.authors,"sort=invalid")
+    assert invalid is .None
+    assert api(index,"/api/v1/authors","").status == 404
 }

@@ -1,4 +1,4 @@
-// Run locally with BANK_URL=http://127.0.0.1:4197 node tests/mobile-navigation.mjs
+// Run locally with BANK_URL=http://127.0.0.1:4173 node tests/mobile-navigation.mjs
 import assert from 'node:assert/strict'
 import { chromium, devices, webkit } from 'playwright'
 

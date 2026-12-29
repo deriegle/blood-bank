@@ -37,22 +37,38 @@ try {
   if (process.env.GITHUB_ACTIONS === 'true') {
     await page.addInitScript(() => Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }))
   }
+  // Force a late font swap at the width where the intro used to gain a line.
+  await page.setViewportSize({ width: 390, height: 844 })
+  const font = Promise.withResolvers()
+  await page.route('**/inter.woff2', async route => {
+    await font.promise
+    await route.continue()
+  })
+  const positions = () => page.evaluate(() =>
+    ['.intro form', '.instrument', '.controls'].map(selector =>
+      document.querySelector(selector).getBoundingClientRect().top))
   const scene = Promise.withResolvers()
   await page.route('**/spin/app.js', async route => {
     await scene.promise
     await route.continue()
-  }, { times: 1 })
+  })
   const navigation = page.goto(url)
   try {
     await page.waitForSelector('#featured a')
     await page.locator('#rotor-poster').evaluate(img => img.decode())
     assert.ok(await page.locator('#rotor-poster').isVisible())
     assert.ok(await search.isEditable())
+    const before = await positions()
+    font.resolve()
+    await page.evaluate(() => document.fonts.ready)
+    assert.deepEqual(await positions(), before, 'Inter moved the search or centrifuge')
     assert.equal(await page.locator('#rotor canvas').count(), 0)
   } finally {
+    font.resolve()
     scene.resolve()
     await navigation
   }
+  await resize(page, 1280)
   assert.ok(await page.locator('footer').isVisible())
   await page.waitForSelector(copyButton)
   await page.waitForSelector('#featured a')
@@ -106,7 +122,6 @@ try {
   for (const width of [320, 390, 768, 1024, 1440]) await resize(page, width)
 
   assert.equal(await page.locator('#count, #pool, .instrument-label, #gauge').count(), 0)
-  await page.route('**/api/v1/activity', route => route.abort('blockedbyclient'))
   const activityPath = '**/api/v1/release-history'
   await page.route(activityPath, route => route.abort(), { times: 1 })
   await page.getByRole('link', { name: 'Release activity' }).click()

@@ -70,7 +70,9 @@ priv fn page_response(site: Site, page: Page, fragment: bool, templates: str) ->
     let title = page_title(page)
     let main = page_main(page)
     let body = if fragment { "<title>$title</title>$main" } else {
-        let shell = std.text.replace(site.shell,"<!--title-->",title)
+        let poster = if page.home { r#"<link rel="preload" href="/spin/rotor.webp" as="image" fetchpriority="high">"# } else { "" }
+        let head = std.text.replace(site.shell,"<!--poster-->",poster)
+        let shell = std.text.replace(head,"<!--title-->",title)
         let layout = std.text.replace(shell,"<!--navigation-->",templates)
         std.text.replace(layout,"<!--page-->",main)
     }

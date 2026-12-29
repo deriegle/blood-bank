@@ -58,7 +58,7 @@ Use Node 24, Docker and the dependencies in **Try it locally**. On the original 
 npm run projects:dev
 ```
 
-Open [Suggest a project](http://127.0.0.1:8790/#/projects) and enter sample details. The widget uses [Cloudflare's public dummy keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Internet access is required for the widget and Siteverify. Those calls use the browser and Worker. The Blood container keeps public internet access disabled. No Cloudflare login, personal keys or remote database are needed.
+Open [Suggest a project](http://127.0.0.1:8790/projects) and enter sample details. The widget uses [Cloudflare's public dummy keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Internet access is required for the widget and Siteverify. Those calls use the browser and Worker. The Blood container keeps public internet access disabled. No Cloudflare login, personal keys or remote database are needed.
 
 Use a second terminal for these commands.
 
