@@ -1,4 +1,4 @@
-import { spinPage, landing } from './spin/root.js'
+import { landing } from './spin/root.js'
 import { projects } from './projects.js'
 
 const main = document.querySelector('main')
@@ -78,7 +78,7 @@ async function authors(params, signal) {
   field.placeholder = 'Search GitHub owners'
   field.setAttribute('aria-label', field.placeholder)
 }
-async function activity(params, signal) {
+async function activity(signal) {
   let report
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -102,50 +102,39 @@ async function activity(params, signal) {
   if (signal.aborted) return
   document.title = 'Publication activity — Blood Bank'
   main.innerHTML = `<article class="activity directory">
-    <div class="census-nav"><a href="#/search">Packages</a><a href="#/authors">Authors</a></div>
     <h1>Publication activity</h1>
     <p>Indexed GitHub releases by publication date (UTC). Packages without a dated release are excluded.</p>
-    <div class="metrics">
-      <a href="#/activity">Total packages</a>
-      <a href="#/activity?metric=versions">Daily versions</a>
-    </div>
     <figure></figure>
-    <p>Without publication dates · ${report.undated_packages} ${report.undated_packages === 1 ? 'package' : 'packages'} · ${report.undated_versions} versions</p>
+    <p>Without publication dates · ${report.undated_packages} ${report.undated_packages === 1 ? 'package' : 'packages'}</p>
   </article>`
-  updateActivity = params => drawHistory(report.days, params.get('metric') === 'versions')
-  updateActivity(params)
+  drawHistory(report.days)
 }
 
-let updateActivity
-function drawHistory(days, versions) {
-  main.querySelectorAll('.metrics a').forEach((link, i) => {
-    if (i === Number(versions)) link.setAttribute('aria-current', 'page')
-    else link.removeAttribute('aria-current')
-  })
+function drawHistory(days) {
   const figure = main.querySelector('figure')
   if (!days.length) {
     figure.textContent = 'No dated releases yet.'
     return
   }
 
-  // The API omits quiet days. Carry totals forward and count zero versions on those dates.
+  // The API omits quiet days. Carry the previous total forward.
   const series = []
   for (const day of days) {
     const timestamp = Date.parse(day.date)
     const previous = series.at(-1)
     for (let t = previous?.timestamp + 86400000; t < timestamp; t += 86400000) {
-      series.push({ timestamp: t, packages: previous.packages, versions: 0, new_packages: 0 })
+      series.push({ timestamp: t, packages: previous.packages, new_packages: 0 })
     }
     series.push({ ...day, timestamp })
   }
-  const values = series.map(day => versions ? day.versions : day.packages)
+  const values = series.map(day => day.packages)
   const last = series.length - 1
-  const total = versions ? values.reduce((sum, count) => sum + count, 0) : values[last]
+  const total = values[last]
   const format = n => n.toLocaleString('en-US')
   const date = (i, year) => new Date(series[i].timestamp).toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year, timeZone: 'UTC'
   })
-  const min = versions ? 0 : values[0]
+  const min = values[0]
   const peak = values.reduce((a, b) => Math.max(a, b))
   const rough = Math.max(1, (peak - min) / 4)
   const unit = 10 ** Math.floor(Math.log10(rough))
@@ -157,7 +146,7 @@ function drawHistory(days, versions) {
   const points = values.map((_, i) => x(i) + ',' + y(i)).join(' ')
   const intervals = Math.min(6, last)
   figure.innerHTML = `<figcaption>
-    <h2>${format(total)} ${versions ? 'package versions' : 'published packages'}</h2>
+    <h2>${format(total)} total packages</h2>
     <output></output>
   </figcaption>
   <div class="plot">
@@ -184,7 +173,7 @@ function drawHistory(days, versions) {
   function inspect(i) {
     marker.style.left = x(i) + '%'
     marker.style.top = y(i) + '%'
-    const label = versions ? 'versions' : `packages (+${format(series[i].new_packages)})`
+    const label = `packages (+${format(series[i].new_packages)})`
     output.innerHTML = `<time>${date(i, 'numeric')}</time> · <b>${format(values[i])} ${label}</b>`
     input.value = i
     input.setAttribute('aria-valuetext', output.textContent)
@@ -324,14 +313,13 @@ async function detail(id, params, signal) {
     location.hash = packageLink(p.id, e.target.value)
   }
 }
-const directoryNodes = Array.from(document.body.children)
-const spinNodes = Array.from(spinPage.children)
 function showLanding(active) {
   if (active === landing.isConnected) return
-  for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
+  for (const link of document.querySelectorAll('link[data-spin], link[data-directory]')) {
     link.media = link.hasAttribute('data-spin') === active ? 'all' : 'not all'
   }
-  document.body.replaceChildren(...(active ? spinNodes : directoryNodes))
+  if (active) main.replaceWith(landing)
+  else landing.replaceWith(main)
 }
 
 async function render() {
@@ -342,8 +330,6 @@ async function render() {
   if (legacySkill) history.replaceState(null, '', '/')
   const [route, query] = (location.hash.slice(1) || '/').split('?')
   const params = new URLSearchParams(query)
-  if (route === '/activity' && updateActivity) return updateActivity(params)
-  updateActivity = null
   document.title = 'Blood Bank — Package discovery'
   window.scrollTo(0, 0)
   showLanding(route === '/')
@@ -355,7 +341,7 @@ async function render() {
   main.innerHTML = '<p class="empty">Loading…</p>'
   main.focus({ preventScroll: true })
   try {
-    if (route === '/activity') await activity(params, signal)
+    if (route === '/activity') await activity(signal)
     else if (route === '/projects') await projects(main)
     else if (route === '/authors') await authors(params, signal)
     else if (route === '/census') {

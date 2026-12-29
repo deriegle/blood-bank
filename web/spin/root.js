@@ -1,3 +1,2 @@
 // Keep the same centrifuge and selection across hash navigation.
-export const spinPage = document.querySelector('#spin-page').content
-export const landing = spinPage.querySelector('main')
+export const landing = document.querySelector('#spin-page').content.querySelector('main')

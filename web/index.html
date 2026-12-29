@@ -10,8 +10,9 @@
     />
     <link rel="icon" href="/logo.svg" />
     <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="./signal.css" />
-    <link rel="stylesheet" href="./projects.css" />
+    <link rel="stylesheet" href="./layout.css" />
+    <link rel="stylesheet" data-directory href="./signal.css" />
+    <link rel="stylesheet" data-directory href="./projects.css" />
     <link rel="stylesheet" data-spin media="not all" href="/spin/spin.css" />
     <link rel="stylesheet" data-spin media="not all" href="/spin/lab.css" />
     <link rel="stylesheet" data-spin media="not all" href="/spin/dark.css" />
@@ -19,7 +20,7 @@
   </head>
   <body>
     <header>
-      <nav class="wrap">
+      <nav class="wrap" aria-label="Main">
         <a href="#/" class="brand">
           <img src="/logo.svg" width="27" height="32" alt="" />Blood Bank
         </a>
@@ -36,27 +37,21 @@
     </main>
     <footer class="wrap">
       <span>Independent community index for Blood</span>
+      <a href="#/authors">Authors</a>
+      <a href="#/activity">Release activity</a>
       <a href="/api/discovery">API<i class="out" aria-hidden="true"></i></a>
       <a href="https://blood-lang.org/">blood-lang.org<i class="out" aria-hidden="true"></i></a>
     </footer>
     <div role="status" id="status"></div>
     <template id="spin-page">
-      <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-        <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-        <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7 7 7-7-7-7"/></symbol>
-        <symbol id="turn" viewBox="0 0 24 24"><path d="M19 9a8 8 0 1 0 0 6M19 4v5h-5"/><circle cx="12" cy="12" r="2"/></symbol>
-        <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></symbol>
-        <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
-      </svg>
-      <header>
-        <nav class="wrap" aria-label="Main">
-          <a class="brand" href="/"><img src="/logo.svg" alt="" width="26" height="31">Blood Bank</a>
-          <a href="/#/search">Packages</a>
-          <a href="/#/projects">Projects</a>
-          <a class="external" href="https://blood-lang.org/">Blood</a>
-        </nav>
-      </header>
       <main class="wrap">
+        <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+          <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+          <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7 7 7-7-7-7"/></symbol>
+          <symbol id="turn" viewBox="0 0 24 24"><path d="M19 9a8 8 0 1 0 0 6M19 4v5h-5"/><circle cx="12" cy="12" r="2"/></symbol>
+          <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/></symbol>
+          <symbol id="tick" viewBox="0 0 24 24"><path d="m5 12 4 4 10-10"/></symbol>
+        </svg>
         <div class="hero">
           <section class="intro">
             <h1>Packages<br>for <em>Blood.</em></h1>
@@ -99,7 +94,6 @@
           <div id="featured">Loading packages…</div>
         </section>
       </main>
-      <footer class="wrap"><small>Independent community index for Blood</small><a href="/#/authors">Authors</a><a href="/#/activity">Release activity</a><a href="/api/discovery">API</a></footer>
     </template>
   </body>
 </html>

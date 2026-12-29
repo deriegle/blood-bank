@@ -1,6 +1,6 @@
 :root {
   color-scheme: dark;
-  --paper: #0e0e11;
+  --paper: #0e0e10;
   --ink: #faf8f5;
   --red: #ff5955;
   --rule: #303035;
@@ -9,7 +9,6 @@
   --edge: #404046;
 }
 
-.external { border-color: var(--rule) }
 .intro p a { text-decoration-color: #787880 }
 form, .controls {
   background: var(--surface);

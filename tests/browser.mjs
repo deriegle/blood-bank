@@ -5,7 +5,7 @@ const copyButton = 'button[data-copy]'
 const resize = async (page, width) => {
   await page.setViewportSize({ width, height: 840 })
   await page.evaluate(() => document.fonts.ready)
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, page.url())
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), page.url() + " at " + width)
 }
 
 // Hosted Linux runners have no GPU. Exercise the site's Canvas fallback there.
@@ -197,21 +197,13 @@ try {
   await page.locator('.activity time').first().waitFor()
   const activity = await page.locator('article.activity').elementHandle()
   assert.equal((await activity.boundingBox()).width, packagesWidth)
-  const line = page.locator('.plot polyline')
-  const cumulative = await line.getAttribute('points')
+  await page.locator('.plot polyline').waitFor({ state: 'attached' })
+  assert.match(await page.locator('.activity h2').innerText(), /total packages/i)
+  assert.equal(await page.locator('.activity a, .activity .metrics').count(), 0)
   const slider = page.getByRole('slider', {name: 'Publication date'})
   await slider.press('Home')
   assert.equal(await slider.inputValue(), '0')
   await resize(page, 320)
-  await page.getByText('Daily versions', { exact: true }).click()
-  await page.locator('.activity h2').filter({ hasText: 'package versions' }).waitFor()
-  assert.notEqual(await line.getAttribute('points'), cumulative)
-  assert.ok(await activity.evaluate(el => el.isConnected))
-  await resize(page, 1440)
-  await page.getByText('Total packages', { exact: true }).click()
-  await page.locator('.activity h2').filter({ hasText: 'published packages' }).waitFor()
-  assert.equal(await line.getAttribute('points'), cumulative)
-  assert.ok(await activity.evaluate(el => el.isConnected))
   assert.equal(reports, 1)
   await page.locator('nav a[href="#/projects"]').click()
   await page.locator('.project-card').first().waitFor()
@@ -236,6 +228,30 @@ try {
   await form.locator('[name=description]').fill('Local test only')
   await form.locator('button[type=submit]').click()
   await form.getByText(/Validated for this preview/).waitFor()
+  const header = await page.locator('header').elementHandle()
+  const layouts = new Map()
+  for (const [route, ready] of [['/', '#rotor canvas'], ['/search', '#category'],
+    ['/projects', '.project-card'], ['/activity', '.plot']]) {
+    await page.evaluate(route => { location.hash = route }, route)
+    await page.locator(ready).first().waitFor()
+    assert.ok(await header.evaluate(el => el.isConnected), 'Shared header on ' + route)
+    for (const width of [320, 390, 768, 1024, 1440]) {
+      await resize(page, width)
+      const layout = await page.evaluate(() => {
+        const rect = el => {
+          const { x, y, width, height } = el.getBoundingClientRect()
+          return [x, y, width, height]
+        }
+        return {
+          header: [...document.querySelectorAll('header, nav, nav a, .brand img')].map(rect),
+          widths: [...document.querySelectorAll('nav, main, footer')].map(el => rect(el)[2]),
+        }
+      })
+      assert.equal(new Set(layout.widths).size, 1)
+      if (route === '/') layouts.set(width, layout)
+      else assert.deepEqual(layout, layouts.get(width), route + ' at ' + width)
+    }
+  }
   assert.deepEqual(errors, [])
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {
