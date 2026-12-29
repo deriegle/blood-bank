@@ -33,10 +33,39 @@ try {
   const check = page.locator('#includeThirdParty')
   const search = page.locator('#search')
   const version = page.locator('#version')
-  await page.goto(url)
+  // Pause each startup step so even a fast machine exercises the loading shell.
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    await page.addInitScript(() => Object.defineProperty(window, 'OffscreenCanvas', { value: undefined }))
+  }
+  const shell = Promise.withResolvers()
+  const scene = Promise.withResolvers()
+  await page.route('**/signal.js', async route => {
+    await shell.promise
+    await route.continue()
+  }, { times: 1 })
+  await page.route('**/spin/app.js', async route => {
+    await scene.promise
+    await route.continue()
+  }, { times: 1 })
+  const navigation = page.goto(url)
+  try {
+    await page.waitForSelector('main > noscript', { state: 'attached' })
+    assert.equal(await page.locator('footer').isVisible(), false)
+    shell.resolve()
+    await page.locator('#rotor-poster').evaluate(img => img.decode())
+    assert.ok(await page.locator('#rotor-poster').isVisible())
+    assert.ok(await search.isEditable())
+    assert.equal(await page.locator('#rotor canvas').count(), 0)
+  } finally {
+    shell.resolve()
+    scene.resolve()
+    await navigation
+  }
+  assert.ok(await page.locator('footer').isVisible())
   await page.waitForSelector(copyButton)
   await page.waitForSelector('#featured a')
-  await page.locator('#rotor canvas').waitFor({ timeout: 12000 })
+  await page.locator('#rotor.ready canvas').waitFor({ timeout: 12000 })
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#rotor-poster')).opacity === '0')
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).colorScheme), 'dark')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const result = page.locator('#result')

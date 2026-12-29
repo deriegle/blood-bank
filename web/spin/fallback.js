@@ -111,9 +111,11 @@ export function illustration(root) {
     stations.slice(4).forEach((station)=>vial(station,speed))
   }
   const resize = new ResizeObserver(() => {
+    if (!root.clientWidth || !root.clientHeight) return
     canvas.width = root.clientWidth*Math.min(devicePixelRatio,2)
     canvas.height = root.clientHeight*Math.min(devicePixelRatio,2)
     render()
+    root.classList.add('ready')
   })
   resize.observe(root)
   return render

@@ -8,6 +8,7 @@ async function get(path, status = 200) {
 }
 
 assert.match(await (await get('/')).text(), /<title>Blood Bank/)
+assert.match((await get('/spin/rotor.webp')).headers.get('content-type'), /^image\/webp/)
 if (process.env.EXPECT_LIVE_PROJECTS === 'true') {
   const config = await (await get('/api/v1/projects/config')).json()
   assert.ok(config.mode === 'live' && config.siteKey?.startsWith('0x'))

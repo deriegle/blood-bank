@@ -50,6 +50,10 @@ nav a:hover, footer a:hover { color: #ff696f; }
   padding-left: 30px;
 }
 
+/* Keep the footer out of the loading shell until the route mounts. */
+@media (scripting: enabled) {
+  main:has(> noscript, > .empty:only-child) + footer { display: none; }
+}
 footer.wrap {
   border-top: 1px solid #2b2b2f;
   padding: 28px 0 40px;

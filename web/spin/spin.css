@@ -104,6 +104,7 @@ h2 {font-size:clamp(21px,1.9vw,26px);font-weight:610;letter-spacing:-.052em}
 .agent a:hover {color:var(--red)}
 .snippet {border:1px solid #dcdcd6;background:#eeeeea;border-radius:12px;padding:17px 19px 17px 22px;gap:24px;justify-content:space-between}
 code {font:13px/1.75 var(--mono);letter-spacing:-.02em;max-width:70ch;overflow-wrap:anywhere}
+#prompt:empty {min-height:2lh}
 code b {font-weight:500;color:#b7211d}
 .snippet button {
   height:39px;min-width:90px;flex-shrink:0;font-size:14px;padding:0 12px;border-radius:8px;
@@ -114,6 +115,8 @@ code b {font-weight:500;color:#b7211d}
 .packages {padding:44px 0 64px}
 .rail {justify-content:space-between;margin-bottom:22px}
 #featured {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 36px}
+/* Reserve two rows while the six featured packages load. */
+#featured:not(:has(> a)) {min-height:255px}
 .card {padding:24px 0;border-top:1px solid var(--rule)}
 .card h3 {display:flex;gap:10px;align-items:center;font-size:20px;font-weight:620;letter-spacing:-.04em}
 .card svg {margin-left:auto;width:16px}

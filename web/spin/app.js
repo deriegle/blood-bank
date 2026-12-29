@@ -132,24 +132,80 @@ document.addEventListener('visibilitychange', () => {
 showFeatured()
 lab.init(items => {
   samples = items
-  stop(0)
+  if (motion?.welcome) setSample(indexAt(angle))
+  else stop(0)
 })
 
-function mountScene(renderer) {
-  draw = renderer
-  if (!touched && !motion && !grab && !document.hidden && !reduced.matches) {
+function welcome() {
+  if (landing.isConnected && !touched && !motion && !grab && !document.hidden && !reduced.matches) {
     // A single short sweep reveals the centrifugal action on arrival.
     touched = true
     angle = -turn
     moveTo(0, 1750, true, true)
   }
+}
+
+async function useFallback() {
+  draw = () => {}
+  const { illustration } = await import('./fallback.js')
+  draw = illustration(rotor)
   render()
+  welcome()
 }
-function useFallback() {
-  import('./fallback.js').then(({ illustration }) => {
-    mountScene(illustration(rotor))
+
+function mountScene() {
+  const canvas = document.createElement('canvas')
+  const view = canvas.getContext('bitmaprenderer')
+  if (!view || !window.OffscreenCanvas) return useFallback()
+
+  let worker
+  try {
+    worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })
+  } catch {
+    return useFallback()
+  }
+
+  // Don't build a backlog on slower devices. Always keep the latest pose,
+  // including the final resting frame after the animation loop stops.
+  let busy = false
+  let pending
+  let width, height
+  const resize = new ResizeObserver(() => {
+    const scale = Math.min(2, Math.max(1.5, devicePixelRatio))
+    width = Math.floor(rotor.clientWidth * scale)
+    height = Math.floor(rotor.clientHeight * scale)
+    if (width && height) render()
   })
+  resize.observe(rotor)
+  draw = (angle, motion) => {
+    if (!width || !height || !landing.isConnected) return
+    pending = { angle, motion, width, height }
+    if (!busy) send()
+  }
+  function send() {
+    busy = true
+    worker.postMessage(pending)
+    pending = null
+  }
+  function fallback() {
+    resize.disconnect()
+    worker.terminate()
+    useFallback()
+  }
+  worker.onerror = fallback
+  worker.onmessage = ({ data: frame }) => {
+    if (!frame) return fallback()
+    busy = false
+    if (pending && landing.isConnected) send()
+    if (frame.width !== width || frame.height !== height || !landing.isConnected) return frame.close()
+    if (canvas.width !== frame.width) canvas.width = frame.width
+    if (canvas.height !== frame.height) canvas.height = frame.height
+    view.transferFromImageBitmap(frame)
+    if (!canvas.parentNode) {
+      rotor.replaceChildren(canvas)
+      rotor.classList.add('ready')
+      welcome()
+    }
+  }
 }
-import('./scene.js').then(({ centrifuge }) => {
-  mountScene(centrifuge(rotor, useFallback))
-}).catch(useFallback)
+mountScene()
