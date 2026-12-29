@@ -1,5 +1,6 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
+import { verifySearch } from './search.mjs'
 
 const copyButton = 'button[data-copy]'
 const resize = async (page, width) => {
@@ -325,6 +326,7 @@ try {
   assert.equal(page.url(), url + 'search')
   assert.deepEqual(navigationRequests, [])
   assert.deepEqual(errors, [])
+  await verifySearch(page, base)
   console.log('Website checks passed for five widths, search, pagination, revisions, install tabs and the skill.')
 } finally {
   await browser.close()
