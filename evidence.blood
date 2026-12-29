@@ -118,7 +118,10 @@ priv fn suggestions(index: Index, p: Library) -> html.Html {
 
 priv fn evidence_rows(p: Library, v: Revision) -> html.Html {
     let check = if v.compatibility is .Some(c) {
-        let status = if c.status == "passed" { "Type check passed" } else { std.text.replace(c.status,"_"," ") }
+        let status = if c.status == "passed" { "Type check passed" }
+            else if c.status == "resolution_failed" { "Could not resolve dependencies offline" }
+            else if c.status == "unchecked" { "Unsupported fixture" }
+            else { std.text.replace(c.status,"_"," ") }
         let date = c.checked_at.split("T")[0].clone()
         html"<dd>$status · Blood ${c.compiler} · Linux x86-64 · $date<br>Offline fixture only. Runtime behavior and safety are untested.</dd>"
     } else { html"<dd>Unchecked for this revision</dd>" }

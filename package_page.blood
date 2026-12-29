@@ -74,8 +74,9 @@ priv fn dependencies(catalog: Catalog, p: Library, v: Revision) -> html.Html {
     }
     for link in links.usedBy { users.push(relation_link(link,v.tag)) }
     if deps.is_empty() { deps.push(html"None declared") }
-    if users.is_empty() { users.push(html"No dependents indexed") }
+    if users.is_empty() { users.push(html"No matches in this repository at this tag") }
     let direct = html.join(deps,html" · ")
+    let missing = if links.unresolved.is_empty() { html"" } else { html"<br>Unlinked dependencies could not be resolved in this tree." }
     let used = html.join(users,html" · ")
     let grants: Vec<html.Html> = []
     for link in links.transitive {
@@ -86,7 +87,7 @@ priv fn dependencies(catalog: Catalog, p: Library, v: Revision) -> html.Html {
         let labels = html.join(grants,html" · ")
         html"<dt>Dependency capabilities</dt><dd>$labels<br>Declared in the same source tree. Coverage may be partial.</dd>"
     }
-    html"<dt>Dependencies</dt><dd>$direct</dd>$inherited<dt>Used by</dt><dd>$used</dd>"
+    html"<dt>Dependencies</dt><dd>$direct$missing</dd>$inherited<dt>Used by at this tag</dt><dd>$used</dd>"
 }
 
 priv fn installation(p: Library, v: Revision) -> html.Html {

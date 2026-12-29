@@ -62,8 +62,8 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let choices: Vec<(str,str)> = [("","All categories")]
     for name in index.category_names { choices.push((name.clone(),name.clone())) }
     let categories = package_filter("category","Category",choices,params.get("category") ?? "")
-    let kinds = package_filter("kind","Package type. Libraries + includes unclassified packages.",[
-        ("default","Libraries +"),("library","Libraries"),("unknown","Unclassified"),
+    let kinds = package_filter("kind","Package type. Default includes libraries and unclassified packages.",[
+        ("default","Default types"),("library","Libraries"),("unknown","Unclassified"),
         ("application","Applications"),("example","Examples"),("test","Tests"),
         ("benchmark","Benchmarks"),("internal","Internal"),("all","All types")
     ],params.get("kind") ?? "default")

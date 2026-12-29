@@ -187,7 +187,7 @@ priv fn refresh(output: str) needs { http.Client, std.sys.Stdio, std.sys.Clock, 
             break
         }
         if !matched {
-            if !old.id.starts_with("gh-") || old.official { fail std.Malformed { at: 0 } }
+            if !old.id.starts_with("gh-") && !old.official { fail std.Malformed { at: 0 } }
             packages.push(old.clone())
         }
     }
