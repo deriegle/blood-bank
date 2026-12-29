@@ -2,7 +2,7 @@
 
 [Vanilla](http://127.0.0.1:4194/) · [Optimized HTMX](http://127.0.0.1:4197/) · [Components](http://127.0.0.1:4201/search)
 
-I would keep the component version for continued development. It preserves the optimized HTMX navigation and gives shared markup an explicit interface. It adds 146 lines to the measured application code and uses the existing Blood html dependency. For a site with very few future UI changes, plain HTMX would be simpler to own.
+I recommend the simplified component version. It keeps the optimized HTMX navigation, uses Blood’s existing `html` dependency and adds 146 lines (4.5%) over plain HTMX. That includes three additional inline tests. The main benefit is less manual work when adding or changing views.
 
 ## Where changes go
 
@@ -16,7 +16,7 @@ For example, changing the Official badge once updates cards and publisher detail
 
 Physical lines including blanks and inline tests, excluding vendors, separate test scripts, docs and manifests. The Blood count covers server, api, browse, details, site, pages, package_page and the components and icons files where present.
 
-| Area | Vanilla 3af1e58 | HTMX 4541992 | Components |
+| Area | Vanilla 3af1e58 | HTMX 4541992 | Components b09bbf9 |
 | --- | ---: | ---: | ---: |
 | JavaScript | 1,494 | 1,231 | 1,231 |
 | HTML and partials | 100 | 126 | 126 |
@@ -24,25 +24,33 @@ Physical lines including blanks and inline tests, excluding vendors, separate te
 | Blood app | 520 | 908 | 1,054 |
 | Total | 3,136 | 3,256 | 3,402 |
 
-The timings below were collected with the original component build at `9df0ff7`. After moving the functions into the app, we verified byte-identical full pages and HTMX fragments across ten routes. Timings have not been rerun since the move.
+The optimized HTMX views call the manual `esc` helper 45 times. In the component version, typed templates handle escaping and the app explicitly escapes the page title once. The tradeoff is maintaining the mapping from catalog records to typed card inputs.
+
+Compared with the standalone package at `9df0ff7`, moving the functions into the app removes four measured lines. The larger simplification is outside that count. The workspace, path dependency, extra manifest and custom Docker and deployment rules are gone. Full documents and HTMX fragments matched byte for byte across ten routes before and after the move.
+
+## Browser results
 
 Chrome medians in milliseconds unless marked. Three fresh contexts per route, build and profile, rotating build order. All builds used warm local servers and the same Brotli proxy. Mobile simulated 4× CPU slowdown, 150 ms latency and 1.6 Mbps download. Navigation measures action to the first animation frame with the expected DOM. Small differences within a frame are inconclusive. These are local results, with no physical iPhone or production Cloudflare measurements.
 
 | Metric | Vanilla | HTMX | Components |
 | --- | ---: | ---: | ---: |
-| Desktop search largest contentful paint | 44 | 28 | 28 |
-| Desktop home largest contentful paint | 48 | 28 | 36 |
-| Mobile search largest contentful paint | 848 | 552 | 552 |
-| Mobile home first contentful paint | 536 | 640 | 640 |
-| Mobile home largest contentful paint | 976 | 928 | 944 |
-| Mobile centrifuge ready | 2,764 | 2,915 | 2,922 |
-| Mobile page 2 | 178 | 191 | 196 |
-| Mobile search for redis | 177 | 171 | 177 |
-| Mobile package detail | 192 | 180 | 171 |
-| Mobile Projects → Packages → Home (each click) | 9 / 172 / 15 | 7 / 6 / 8 | 7 / 6 / 8 |
+| Desktop search largest contentful paint | 44 | 28 | 32 |
+| Desktop home largest contentful paint | 44 | 40 | 44 |
+| Mobile search largest contentful paint | 856 | 552 | 552 |
+| Mobile home first contentful paint | 536 | 656 | 548 |
+| Mobile home largest contentful paint | 980 | 944 | 936 |
+| Mobile centrifuge ready | 2,735 | 2,929 | 2,922 |
+| Mobile page 2 | 167 | 188 | 191 |
+| Mobile search for redis | 177 | 182 | 175 |
+| Mobile package detail | 190 | 180 | 178 |
+| Mobile Projects → Packages → Home (each click) | 13 / 172 / 15 | 12 / 6 / 8 | 13 / 7 / 8 |
 | Search / home transfer (KiB, main context) | 69 / 101 | 82 / 114 | 82 / 114 |
 
-All runs reported zero cumulative layout shift. The component layer leaves the slower mobile home first paint and centrifuge startup worth investigating. Pagination and filtered searches still take a network round trip.
+**Mobile layout shift.** 34 of 36 initial loads recorded zero layout shift. One mobile home load in each HTMX build recorded 0.024 CLS. A separate trace of the simplified build showed the search form, centrifuge and controls moving down 24 px around 1.06 seconds after navigation. Inter finished loading around the same time in separate trials, so font swapping is a possible cause. This needs confirmation.
+
+Mobile home first paint ranged from 540 to 660 ms across the HTMX builds, so the difference in their medians is inconclusive.
+
+The centrifuge ready time marks the presence of the ready canvas. The Home navigation time measures when the rotor container appears. Pagination and filtered searches still take a network round trip.
 
 ## Repeat locally
 
@@ -57,8 +65,8 @@ The second command alternates the two Blood servers with five warmups and 51 sam
 
 | Fragment | HTMX median / p95 ms | Components median / p95 ms |
 | --- | ---: | ---: |
-| Redis search | 0.42 / 0.49 | 0.44 / 0.57 |
-| Page 2 | 0.80 / 0.89 | 0.87 / 0.98 |
-| Authors A–Z | 0.17 / 0.27 | 0.23 / 0.41 |
-| Redis v0.0.24 | 0.13 / 0.17 | 0.15 / 0.18 |
-| Projects | 0.09 / 0.11 | 0.09 / 0.14 |
+| Redis search | 0.42 / 0.49 | 0.45 / 0.55 |
+| Page 2 | 0.84 / 1.12 | 0.89 / 1.14 |
+| Authors A–Z | 0.17 / 0.23 | 0.23 / 0.29 |
+| Redis v0.0.24 | 0.14 / 0.19 | 0.16 / 0.20 |
+| Projects | 0.10 / 0.13 | 0.10 / 0.15 |
