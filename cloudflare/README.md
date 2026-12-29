@@ -21,7 +21,7 @@ The dry run builds the container and bundles the Worker. The browser tests exerc
 
 ## What ships
 
-The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The default deployment validates and discards suggestions. The application does not log their contents.
+The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The standalone server and default local Wrangler configuration validate and discard suggestions. The production workflow requires the submission bindings below. The application does not log their contents.
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
@@ -76,11 +76,21 @@ The list prints up to 50 local suggestions to your terminal. Keep this out of CI
 - Blood validates the media type, size, name, HTTPS URL and description. The Worker binds only the three validated fields into a fixed D1 insert. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
 - Review rows locally in D1. Marking a row approved or rejected should also set `reviewed_at = CURRENT_TIMESTAMP`. Featured projects are still curated separately in `web/projects.js`. There is no public read or moderation endpoint.
 
-### Before enabling live submissions
+### Production submissions
 
-Keep `env.local` local. The default deployment has no D1 or Turnstile configuration.
+Complete these steps before merging a change that enables live submissions. Keep `BANK_CLOUDFLARE_ENABLED` as a repository variable. The settings below belong to the production environment only.
 
-1. Create a separate production D1 database, bind it as `SUBMISSIONS` in the production configuration, and apply the reviewed SQL migrations to that database before enabling writes. The local scripts always use `--local`.
-2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Set the public `TURNSTILE_SITE_KEY` variable and supply `TURNSTILE_SECRET` as a Worker secret outside source control. Never deploy dummy keys.
-3. Configure a `PROJECT_LIMIT` rate limit binding with its own namespace. Set `PROJECT_HOSTNAME=blood-bank.org` and `PROJECT_MODE=live`. Live verification checks both hostname and action (`suggest_project`). Missing required bindings in live mode fail closed.
-4. Test the real widget and review the D1 access and retention policy before announcing submissions. A successful local dummy token only tests integration.
+1. In [GitHub → Settings → Environments → production](https://github.com/deriegle/blood-bank/settings/environments), add environment secrets `PROJECTS_DATABASE_ID` (production D1 UUID) and `TURNSTILE_SITE_KEY` (the public site key). Using secrets masks the values in Actions logs. The browser receives the site key by design.
+2. Configure a managed [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Store its private key as the encrypted Worker secret `TURNSTILE_SECRET` on `blood-bank`. Keep it out of GitHub, local configuration and the browser.
+3. Apply the reviewed migrations to the production D1 database once, using a separate operator account with D1 write access. Keep the routine deployment token restricted. On a trusted workstation, create an ignored `.wrangler/projects.env` with the same two GitHub values, one NAME=value pair per line. From the repo root, after authenticating Wrangler to the right account, run the following.
+
+```sh
+node --env-file=.wrangler/projects.env cloudflare/release.mjs
+npx wrangler d1 migrations list SUBMISSIONS --config wrangler.release.json --remote
+npx wrangler d1 migrations apply SUBMISSIONS --config wrangler.release.json --remote
+```
+
+Verify the database and proposed migrations before confirming. This targets production. The separate `npm run projects:migrate` command always targets local storage.
+
+4. Deploy using CI from main. The production job generates an ignored `wrangler.release.json` for each run, excludes the local bindings and dummy keys, and binds `SUBMISSIONS` and `PROJECT_LIMIT`. Missing or malformed GitHub values stop deployment. Plain `wrangler deploy` uses the preview configuration and would disable storage.
+5. CI checks that the public configuration reports live mode. Submit a sample from the website and verify a pending row in D1. Only this last step checks the real widget, secret, and database together. Review the data retention policy before announcing submissions.

@@ -26,7 +26,7 @@ touch .github/workflows/ci.yml tests/browser.mjs cloudflare/README.md cloudflare
 commit
 expect "$base" false
 for file in server.blood package.lock Dockerfile .dockerignore web/css/page.css \
-  skills/blood-bank/SKILL.md data/{catalog,census,endpoints}.json cloudflare/worker.js cloudflare/submissions.mjs wrangler.jsonc; do
+  skills/blood-bank/SKILL.md data/{catalog,census,endpoints}.json cloudflare/worker.js cloudflare/submissions.mjs cloudflare/release.mjs wrangler.jsonc; do
   touch "$file"
   commit
   expect HEAD^ true

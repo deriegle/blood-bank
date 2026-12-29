@@ -70,6 +70,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/check-access.mjs
       - run: node tests/submissions.mjs
+      - run: node tests/release.mjs
       - run: npm run check:cloudflare
       - name: Exercise the Worker and Blood container locally
         run: |
@@ -106,11 +107,16 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
+      - name: Configure production bindings
+        run: node cloudflare/release.mjs
+        env:
+          PROJECTS_DATABASE_ID: ${{ secrets.PROJECTS_DATABASE_ID }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
       - name: Deploy Worker and container
         run: |
           node cloudflare/check-access.mjs
           # Wrangler and Docker may print account identifiers or provider response bodies.
-          if ! node_modules/.bin/wrangler deploy >/dev/null 2>&1; then
+          if ! node_modules/.bin/wrangler deploy --config wrangler.release.json >/dev/null 2>&1; then
             echo "::error::Cloudflare deployment failed after the account check. Raw deployment logs suppressed."
             exit 1
           fi
@@ -120,7 +126,7 @@ jobs:
       - name: Check the public HTTPS site and API
         run: |
           for _ in {1..30}; do
-            if BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then
+            if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then
               exit 0
             fi
             sleep 10
