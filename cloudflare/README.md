@@ -44,6 +44,18 @@ For a new installation, confirm Workers Paid, Containers access and an active zo
 
 For automatic deployment after successful CI on main, set the [repository variable](https://github.com/deriegle/blood-bank/settings/variables/actions) `BANK_CLOUDFLARE_ENABLED` to `true`. Unset it to stop future automatic deployments. Manual deployments from main remain available. To revert, revert the commit on main and deploy the resulting version.
 
-Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
-
 See [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), [container scheduling](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/), [pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [GitHub Actions authentication](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
+
+## Hosted PR previews
+
+Every PR gets a local Wrangler test in CI. Cloudflare [doesn't provide native preview URLs for this container setup](https://developers.cloudflare.com/containers/guides/deploy/). The optional PR preview workflow deploys a separate Worker and Blood container for each eligible PR. The website and API are public, even for a private repository.
+
+1. Use a dedicated Cloudflare account with Workers Paid, Containers access and a workers.dev subdomain. This adds a [paid subscription and usage charges](https://developers.cloudflare.com/containers/platform/pricing/). Creating and deleting Workers requires broad access. Keep production in its own account.
+2. Create a token limited to the preview account with Workers product Admin and Containers Write. Leave out zone and DNS permissions. Keep the production token unchanged.
+3. Create the [GitHub environment](https://github.com/deriegle/blood-bank/settings/environments) `previews`, restrict deployment branches to `main`, and add environment secrets `PREVIEW_CLOUDFLARE_ACCOUNT_ID` and `PREVIEW_CLOUDFLARE_API_TOKEN`. The publishing and cleanup workflows run from main.
+4. Set [repository variables](https://github.com/deriegle/blood-bank/settings/variables/actions) `PREVIEW_WORKERS_SUBDOMAIN` to the subdomain label alone (e.g. `bank-lab`) and then `BANK_PREVIEWS_ENABLED` to `true`. Production uses a separate switch.
+5. Open or update a same-repository PR against main as `deriegle`. Only trusted branches should be used. The preview builds the PR's Dockerfile and Worker with deployment tooling from main. The PR creator and CI actor must both be `deriegle`. Forks, stale commits and failed checks are skipped.
+
+After CI passes, open **Actions → PR preview → Open PR preview** in the run summary. For PR 17 the example URL is `https://blood-bank-pr-17.bank-lab.workers.dev`. Subsequent successful builds update that URL. A failed CI run leaves the previous preview in place.
+
+Close or merge each PR before disabling previews. Check that the cleanup job succeeds. If cleanup fails, rerun it or remove the exact preview Worker (e.g. `blood-bank-pr-17`) and container application (`blood-bank-pr-17-origin`) in the preview account. Registry images may remain. Unset `BANK_PREVIEWS_ENABLED` to stop both publishing and cleanup.
