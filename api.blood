@@ -2,6 +2,7 @@ namespace bank
 
 priv struct Index {
     catalog: Catalog
+    consumers: Map<str,Consumers> = Map.new()
     docs: Vec<SearchDoc> = []
     visible_count: u64 = 0
     meta: str
@@ -17,7 +18,12 @@ priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.
 }
 
 priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fails { std.json.Bad, std.Malformed } {
+    build_index(raw,endpoints,observations,"[]")?
+}
+
+priv fn build_index(raw: str, endpoints: str, observations: str, checks: str) -> Index fails { std.json.Bad, std.Malformed } {
     let catalog = decode_catalog(raw)?
+    attach_checks(mut catalog,checks)?
     if !observations.is_empty() {
         let census: Census = std.json.decode(observations)?
         merge_manifests(mut catalog,census)
@@ -43,7 +49,7 @@ priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fai
     names.sort()
     let hash = std.enc.hex_32(std.crypto.sha256(std.json.encode(catalog)))
     let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
-    Index { docs: move docs, visible_count: count, authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
+    Index { consumers: consumers(catalog), docs: move docs, visible_count: count, authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
 }
 
 priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {

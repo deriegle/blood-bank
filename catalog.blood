@@ -13,6 +13,8 @@ priv struct Revision {
     ffi: bool
     @std.Json(omit_empty)
     documentation: Option<Documentation> = .None
+    @std.Json(omit_empty)
+    compatibility: Option<CheckResult> = .None
 }
 
 @derive(std.Json)

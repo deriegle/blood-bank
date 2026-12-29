@@ -491,3 +491,14 @@ article h1 {
   .star-repo:is(:hover,:where(article) :focus-visible) img { animation:heartbeat .78s ease-in-out 2; }
   @keyframes heartbeat { 18%,46% {transform:scale(1.18)} 33%,68% {transform:scale(1)} }
 }
+
+.detail .exports {
+  margin: 28px 0;
+  padding: 16px 20px;
+  background: #18181b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.exports summary { cursor: pointer; font-weight: 600; }
+.exports code { display: block; margin: 14px 0; color: #d2d2dd; font: 13px/1.6 var(--mono); overflow-wrap: anywhere; }
+.detail dd, .detail p, .detail code { overflow-wrap: anywhere; }
