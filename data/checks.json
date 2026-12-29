@@ -1,0 +1,252 @@
+[
+  {
+    "id": "ansi",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:15Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "3d4a00fc25a05d91bf13f0c3318a879d48b612caa45bf9e31b9d5628c1546420",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "bitmap",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:19Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "e39f566096d32b8acb5ff738eede4e3c76012b66f7fc89b875b885c388d727d1",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "brotli",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:24Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "f649704a0d1d205f5cc2d978481f85f51c958bb2fbab3ef0a16545c89b0d120e",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "cache",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:36Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "47dad0cc3a4385907f1a0904342d1e272eb0060f4c5a8ea4d62b367bd5050e7b",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "cbor",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:35Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "2b368a5f04d9e824dbe289c3943cbfe2038c26f58bda98d4e9f0e9388b8792a9",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "color",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:44Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "883433fcc36b48b6521d250d9ca3b7e97679f869231bdcdf07429c492d0a59bd",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "csv",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:58Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "85c8a28a1a503314885df32f8e073ee62faa4182e98efadbd8a0cd0d99515a0b",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "decimal",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:40:53Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "45e9b3da747d97bb72886b56d26f220019b542a032d5496b791224b1a323a8b2",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "eventemitter",
+    "sha": "c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170",
+    "status": "resolution_failed",
+    "checked_at": "2026-12-29T18:42:37Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "4adb6f4d92993e47b2a1ba90d0e9142ac8aeaa76e6f95db385fc2066b1a36cf6",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "flac",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:41:03Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "98cd1df59469e943a7e2fb60cdaec679c8b33961bd74ad07869aa820c7f30e90",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "fuzzy",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:41:19Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "7392c87e22af0a79e978d81ee07f6ac9004e51ba42e9b3afc4747696d129d313",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "gguf",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "resolution_failed",
+    "checked_at": "2026-12-29T18:41:06Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "7865c0cf1c521426a498dfce7b9759f91627e4301c70fd37c89a7f6f070a517c",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "graph",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:41:30Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "8e826931a8790c7da90eec11971da0c7ffac21aa1db3d4cf4b48029efb827751",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "html",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:41:59Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "bb1d0ffb3090427947417258b29c5d0229c6ab50071ccee1532a9b268ecb8df4",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "http",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "unchecked",
+    "checked_at": "2026-12-29T18:42:37Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "c5092dcbad6db39fba2e2bf9aaf8dce97de295ca965924291b59a0dc754e7784",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "image",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "resolution_failed",
+    "checked_at": "2026-12-29T18:41:33Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "03ce6e793704ed3bb08eb63867c55219bb817f1ac3a15cf9008f121e2f8c8be3",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "jsonrpc",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:02Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "2ed4619f86c4daa589ee79b71d63facac579318b1661cc8b5c202d59f88d6753",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "jwt",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:10Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "5ca489f2a55609fab585df8f9391cb5d40040cbf1239807208e3ae329a737340",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "math",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:10Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "d361830c141edab0123363ba0682667f93732342b011380cddd3a265feeda896",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "redis",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "unchecked",
+    "checked_at": "2026-12-29T18:42:37Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "60d03a6040f06a37302181dd5aca424235f52339cda153dcd17a2fb938d54d8f",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "regex",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "resolution_failed",
+    "checked_at": "2026-12-29T18:42:13Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "9715a70bf2ea2242e59420d226c17aae09f1b3b20ecda4424995c4bd459bc46e",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "semver",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:21Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "94657b024d0ab3206f5848970bb504a692397873d5d3b9d09f86e8ce59e7d94f",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "tar",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:27Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "dbd9d06602e84efa36f2b5c6a50e957fe5ac9d9a4fab4102d8ec7f133cb85096",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "toml",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:45Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "ca8e1046fa31c34706a6bd1953fca70bd6fc16f482f727a2e8bac44b7f544680",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  },
+  {
+    "id": "zip",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "status": "passed",
+    "checked_at": "2026-12-29T18:42:37Z",
+    "platform": "linux-x86_64",
+    "compiler": "0.0.25",
+    "lock_sha256": "bfa17a86b7f1bf8b7e2e8bfca8e4e2a2344f041eeb41516ea3e43a796ed749d3",
+    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
+  }
+]
