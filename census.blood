@@ -9,6 +9,10 @@ priv struct CensusRepo {
     default_branch: str
     fork: bool
     private: bool
+    @std.Json(omit_empty)
+    description: Option<str> = .None
+    @std.Json(omit_empty)
+    pushed_at: Option<str> = .None
 }
 
 @derive(std.Json)
