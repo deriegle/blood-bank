@@ -50,7 +50,7 @@ Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a s
 
 ## Deployment status
 
-See the [Cloudflare guide](cloudflare/README.md) for local Wrangler testing, automatic releases and [hosted PR previews](cloudflare/README.md#hosted-pr-previews).
+See the [Cloudflare guide](cloudflare/README.md) for local Wrangler testing and the opt-in GitHub Actions workflow.
 
 Public deployment is opt-in. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
 
