@@ -1,4 +1,4 @@
-FROM ubuntu:24.04 AS build
+FROM ubuntu:26.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev
 WORKDIR /sdk
 RUN curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o blood.tar.gz \
@@ -12,7 +12,7 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends cl
 COPY *.blood ./
 RUN blood build -o bank
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 WORKDIR /app
 COPY --from=build /app/bank ./
 COPY web/ web/
