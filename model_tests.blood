@@ -1,0 +1,150 @@
+namespace bank
+
+// The specification counts down. The crawler counts up and uses absolute deadlines.
+// Conformance replays one path per state. Keep the expiry instant distinct
+// from the ordinary ready state so a request is tried exactly at the deadline.
+@derive(Eq, Hash, Copy)
+priv struct Quota { left: u64, wait: u64, at_deadline: bool = false }
+
+@derive(Copy)
+priv enum Attempt { Get, Throttled, Tick }
+
+@derive(Copy)
+priv struct QuotaModel {}
+
+impl verify.Named<Attempt> for QuotaModel {
+    fn action_name(_m: Self, a: Attempt) -> str {
+        match a { .Get => "GET", .Throttled => "429", .Tick => "one second" }
+    }
+}
+
+impl verify.Model<Quota, Attempt> for QuotaModel {
+    fn init(_m: Self, mut out: Vec<Quota>) {
+        out.push(Quota { left: 3, wait: 0 })
+    }
+    fn actions(_m: Self, _s: Quota, mut out: Vec<Attempt>) {
+        out.push(.Get)
+        out.push(.Throttled)
+        out.push(.Tick)
+    }
+    fn step(_m: Self, s: Quota, a: Attempt) -> Option<Quota> {
+        if a is .Tick {
+            return .Some(Quota { left: s.left, at_deadline: s.wait == 1, wait: if s.wait == 0 { 0 } else { s.wait - 1 } })
+        }
+        if s.left == 0 || s.wait > 0 { return .None }
+        .Some(Quota { left: s.left - 1, at_deadline: s.at_deadline && (a is .Get), wait: if a is .Throttled { 65 } else { 0 } })
+    }
+}
+
+priv struct CrawlDriver { cost: CrawlBudget, now: u64 }
+
+impl verify.Sut<Quota, Attempt> for CrawlDriver {
+    fn reset(mut d: Self) {
+        d.cost = CrawlBudget { limit: 3 }
+        d.now = 1000
+    }
+    fn apply(mut d: Self, a: Attempt) fails { verify.Refused } {
+        if a is .Tick { d.now += 1; return }
+        if !reserve_request(mut d.cost,d.now) { fail verify.Refused {} }
+        if a is .Throttled { d.cost.retry_at = crawl_deadline(d.now,.None,.None) }
+    }
+    fn observe(d: Self) -> Quota {
+        let until = std.num.max(d.now,d.cost.retry_at)
+        Quota { left: d.cost.limit - d.cost.calls, at_deadline: d.now == d.cost.retry_at, wait: until - d.now }
+    }
+}
+
+@tag("model")
+test "crawler respects budget and cooldown on every request attempt" {
+    let sp = verify.spec<QuotaModel,Quota,Attempt>(QuotaModel {})
+    let space = sp.explore(.{ name: "crawl", deadlock: true })
+    assert space.states_len() == 1 + 3 * 67
+    let driver = CrawlDriver { cost: CrawlBudget { limit: 3 }, now: 1000 }
+    sp.conform(space,mut driver,.{ name: "crawl" })
+}
+
+// Walk all filter combinations and one-item pages, including an empty page.
+@derive(Eq, Hash, Copy)
+priv struct QueryState {
+    compiler: u64 = 0
+    ffi: u64 = 0
+    net: bool = false
+    mixed: bool = true
+    page: u64 = 1
+}
+
+@derive(Copy)
+priv enum FilterChange { Compiler, Ffi, Network, ThirdParty, Next }
+
+priv struct SearchModel { index: Index }
+
+impl verify.Model<QueryState,FilterChange> for SearchModel {
+    fn init(_m: Self, mut out: Vec<QueryState>) { out.push(QueryState {}) }
+    fn actions(_m: Self, s: QueryState, mut out: Vec<FilterChange>) {
+        out.push(.Compiler)
+        out.push(.Ffi)
+        out.push(.Network)
+        out.push(.ThirdParty)
+        if s.page < 4 { out.push(.Next) }
+    }
+    fn step(_m: Self, s: QueryState, a: FilterChange) -> Option<QueryState> {
+        let next = s
+        next.page = 1
+        match a {
+            .Compiler => next.compiler = (s.compiler + 1) % 3
+            .Ffi => next.ffi = (s.ffi + 1) % 3
+            .Network => next.net = !s.net
+            .ThirdParty => next.mixed = !s.mixed
+            .Next => next.page = s.page + 1
+        }
+        .Some(next)
+    }
+    fn check(m: Self, s: QueryState, mut broken: Vec<verify.FailureId>) {
+        let compiler = ["","0.0.24","0.0.25"][s.compiler]
+        let ffi = ["any","false","true"][s.ffi]
+        let cap = if s.net { "net" } else { "any" }
+        let raw = "sort=az&per_page=1&page=${s.page}&includeThirdParty=${s.mixed}&verifiedFor=$compiler&ffi=$ffi&capability=$cap"
+        let result: Option<Results> = try find_packages(m.index,raw)
+        if result is .Some(r) && matches_fixture(r,s) { return }
+        broken.push(verify.FailureId.invariant("search",.Custom(raw)))
+    }
+}
+
+// Only a's latest revision uses FFI. Only its older revision declares Net.
+// Blood 0.0.25 passed that older revision and c. Blood 0.0.24 passed b.
+priv fn matches_fixture(r: Results, s: QueryState) -> bool {
+    let ids: Vec<str> = []
+    if s.compiler == 0 && !s.net && s.ffi != 1 { ids.push("a") }
+    if s.compiler == 2 && s.ffi != 2 { ids.push("a") }
+    if s.compiler != 2 && !s.net && s.ffi != 2 { ids.push("b") }
+    if s.compiler != 1 && s.mixed && !s.net && s.ffi != 2 { ids.push("c") }
+    if r.page != s.page || r.total != ids.len() || r.pages != ids.len() { return false }
+    if s.page > ids.len() { return r.items.is_empty() }
+    if r.items.len() != 1 { return false }
+    let id = ids[s.page - 1]
+    let row = r.items[0]
+    if row.id != id || row.official != (id != "c") || row.ffi != (id == "a" && s.compiler == 0) { return false }
+    if s.compiler == 0 { return row.verified_tag.is_none() }
+    row.verified_tag == .Some(if id == "a" { "v0.1.0" } else { "v0.2.0" })
+}
+
+@tag("model")
+test "search pages contain only revisions satisfying all active filters" {
+    let index = fixture()?
+    index.catalog.packages[0].versions[1].capabilities = ["Net"]
+    for i in 0..3 {
+        for j in 0..index.catalog.packages[i].versions.len() {
+            let sha = index.catalog.packages[i].versions[j].sha.clone()
+            let id = index.catalog.packages[i].id.clone()
+            index.catalog.packages[i].versions[j].compatibility = .Some(CheckResult {
+                id: move id, sha: move sha,
+                status: if i == 0 && j == 0 { "compiler_failed" } else { "passed" },
+                compiler: if i == 1 { "0.0.24" } else { "0.0.25" },
+                checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64", lock_sha256: "", harness: ""
+            })
+        }
+    }
+    let sp = verify.spec<SearchModel,QueryState,FilterChange>(SearchModel { index: move index })
+    let space = sp.explore(.{ name: "verified search", deadlock: true })
+    assert space.states_len() == 3 * 3 * 2 * 2 * 4
+}
