@@ -25,16 +25,20 @@ The Docker build copies an allowlist of inputs. The runtime runs as an unprivile
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
-## First release
+## Routine deployment token
 
-The [Wrangler config](../wrangler.jsonc) names the Worker `blood-bank` and connects only `blood-bank.org` as a custom domain. The account ID selects the Cloudflare account. The API token authorizes the deployment. Cloudflare manages DNS and the TLS certificate for the hostname. The `www` subdomain, workers.dev and version URLs are not configured as public endpoints.
+The [Wrangler config](../wrangler.jsonc) targets the existing `blood-bank` Worker. Cloudflare keeps its existing `blood-bank.org` custom domain and TLS certificate. Keep routes out of this config so routine releases do not write domain settings. Public workers.dev and version URLs stay disabled.
 
-1. Check that the account has Workers Paid, Containers enabled, and an active `blood-bank.org` zone. Check for conflicting DNS records before the first deployment.
-2. Create a [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) scoped to this account and zone. Choose **Start from scratch**. For initial creation, grant [Workers product Admin (Full manage)](https://developers.cloudflare.com/workers/authorization/workers/) in the target account and [Containers Write](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) (also called Edit). Limit Zone Read and Workers Routes Write to `blood-bank.org`. After launch, replace the initial token with one scoped to Worker Editor on `blood-bank`, retaining the container and zone permissions for deployment. Keep the token out of the repository and the Blood process.
-3. In [GitHub settings](https://github.com/deriegle/blood-bank/settings/environments), create a `production` environment limited to the main branch and set the environment secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Repository Actions secrets with those names also work. Only the deployment step references them.
+1. Create a replacement [Cloudflare API token](https://dash.cloudflare.com/profile/api-tokens) using **Start from scratch**. Grant [Workers Editor](https://developers.cloudflare.com/workers/authorization/workers/) for the individual Worker `blood-bank` and [Containers Write](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) (also called Edit) only in the hosting account. The Containers grant covers the account. Omit zone, DNS, user and Workers Admin permissions.
+2. Use a [GitHub production environment](https://github.com/deriegle/blood-bank/settings/environments) restricted to main. Update only `CLOUDFLARE_API_TOKEN`, keeping `CLOUDFLARE_ACCOUNT_ID` unchanged. Remove any redundant repository-level token after migration.
+3. Keep the original token available until the replacement passes a full deployment from the current main branch. Revoke it in Cloudflare immediately after verification. Avoid rerunning an older workflow that still manages the custom domain.
 4. To diagnose account access, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml) on main and select **Check Cloudflare access only**. This runs a read-only Containers account check, skips deployment even if both boxes are checked, and never prints API bodies. It does not verify write permissions.
 5. To deploy, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml), select **Run workflow** on **main**, check **Deploy to blood-bank.org**, and run. The default unchecked option only runs tests. Both checks must pass before deployment.
 6. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org node tests/cloudflare.mjs`.
+
+## One-time setup or domain recovery
+
+For a new installation, confirm Workers Paid, Containers access and an active zone. Creating a Worker requires Workers product Admin on the account. To attach the domain separately, use the Cloudflare dashboard under **Workers & Pages → blood-bank → Settings → Domains & Routes → Add → Custom Domain**. Enter `blood-bank.org`. Domain changes require Workers Routes Write for the zone and Worker access at product scope. Keep these permissions outside routine CI. See [Cloudflare custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).
 
 ## Subsequent releases
 
