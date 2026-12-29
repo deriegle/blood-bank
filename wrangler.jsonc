@@ -5,7 +5,21 @@
   "preview_urls": false,
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": false, "redact_query_string": true },
+  "observability": {
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true
+    },
+    "issues": { "enabled": false }
+  },
   "version_metadata": { "binding": "VERSION" },
   "containers": [{
     "name": "blood-bank-origin",
