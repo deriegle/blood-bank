@@ -26,10 +26,11 @@ priv fn manifest_file(path: str) -> str {
 }
 
 priv fn card(p: Summary) -> Card {
-    let label = p.latest.clone().unwrap_or("Manifest only")
+    let label = p.verified_tag.clone().unwrap_or(p.latest.clone().unwrap_or("Manifest only"))
+    let href = if p.verified_tag is .Some(tag) { version_url("/package/${p.id}",tag) } else { local_url("/package/${p.id}") }
     if p.kind != "library" && p.kind != "unknown" { label.push(" · ${p.kind}") }
     Card {
-        href: local_url("/package/${p.id}"), name: p.name.clone(),
+        href: href, name: p.name.clone(),
         version: move label, official: p.official,
         description: if p.description.is_empty() { manifest_file(p.path) } else { p.description.clone() },
         repo: p.repo.clone()
@@ -71,6 +72,16 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let ffi = package_filter("ffi","Native code declaration",[
         ("any","Any FFI"),("true","Declares FFI"),("false","No FFI declared")
     ],params.get("ffi") ?? "any")
+    let compiler = numeric_tag(params.get("verifiedFor") ?? "")
+    let versions: Vec<(str,str)> = [("","No restriction")]
+    for v in index.verified_compilers { versions.push((v.clone(),"Blood $v")) }
+    if !compiler.is_empty() && !index.verified_compilers.contains(compiler) {
+        versions.push((compiler.clone(),"Blood $compiler"))
+    }
+    let verified = package_filter("verifiedFor","Verified for Blood version",versions,compiler)
+    let note = if compiler.is_empty() { html"" } else {
+        html"<p class='verification-note'>Showing revisions that passed an offline type check with Blood $compiler on Linux x86-64. Runtime behavior is untested.</p>"
+    }
     let retained: Vec<html.Html> = []
     for key in ["repo","early","min_stars","per_page","sort"] {
         let value = params.get(key) ?? ""
@@ -83,16 +94,20 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let unit = if result.total == 1 { "package" } else { "packages" }
     let cards: Vec<html.Html> = []
     for p in result.items { cards.push(package_card(card(p))) }
-    let list = if cards.is_empty() {
+    let list = if result.total == 0 && !compiler.is_empty() {
+        html"<p class='empty'>No matching packages have a passing check for Blood $compiler. Some may still be untested.</p>"
+    } else if cards.is_empty() {
         html"<p class='empty'>No results on this page. Try another keyword or clear the filters.</p>"
     } else { html"<div class='list'>$cards</div>" }
     let pager = pages("/search",params,result.page,result.pages)
     let page = html"""
         <article class='results'><h1>$title</h1>$form
           <div class='tools'>$categories$kinds$caps$ffi$retained
+            <label>Verified for $verified</label>
             <input type='hidden' form='filters' name='includeThirdParty' value='$mixed'>
             <label><input type='checkbox' id='includeThirdParty' $checked> Include third-party packages</label>
           </div>
+          $note
           <div class='rail'><h2>${result.total} $unit</h2><a href='/search'>Clear filters</a></div>
           $list$pager
         </article>

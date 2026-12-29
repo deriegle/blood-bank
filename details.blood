@@ -102,7 +102,7 @@ priv fn details(index: Index, p: Library, raw: str) -> Answer {
 
 priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/discovery" {
-        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.visible_count}" }
+        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"verified_compilers\":${std.json.encode(index.verified_compilers)},\"package_count\":${index.visible_count}" }
     }
     if path == "/api/v1/search" {
         let fields = search(index,raw) ?? ""
