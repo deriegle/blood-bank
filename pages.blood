@@ -55,7 +55,6 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let pager = pages("/search",params,result.page,result.pages)
     let page = html"""
         <article><h1>$title</h1>$form
-          <div class='rail census-link'><a href='/authors'>Browse authors</a><a href='/activity'>Activity</a></div>
           <div class='tools'>$categories
             <input type='hidden' form='filters' name='includeThirdParty' value='$mixed'>
             <label><input type='checkbox' id='includeThirdParty' $checked> Include third-party packages</label>

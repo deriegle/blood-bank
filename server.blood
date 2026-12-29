@@ -61,7 +61,7 @@ priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, c
             return response
         }
         if !read { return http.Response.text(405,"Read only").with_header("Allow","GET, HEAD") }
-        if path == "/" || path == "/index.html" || path == "/search" || path == "/authors" || path == "/activity" || path == "/projects" || path.starts_with("/package/") {
+        if path == "/" || path == "/index.html" || path == "/search" || path == "/authors" || path == "/projects" || path.starts_with("/package/") {
             let restore = (req.header("HX-History-Restore-Request") ?? "") == "true"
             let fragment = (req.header("HX-Request") ?? "") == "true" && !restore
             let raw = std.text.from_utf8_slice(req.query()) ?? "%"

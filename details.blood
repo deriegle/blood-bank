@@ -79,9 +79,6 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/discovery" {
         return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.catalog.packages.len()}" }
     }
-    if path == "/api/v1/release-history" {
-        return Answer { status: 200, fields: "\"activity\":${std.json.encode(history(index.catalog))}" }
-    }
     if path == "/api/v1/search" {
         let fields = search(index,raw) ?? ""
         if fields.is_empty() { return error_response(400,"Invalid search parameters. See /api/discovery for supported keys and limits.") }

@@ -26,7 +26,6 @@ priv fn problem(status: u16, title: str) -> Page {
 priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
     if path == "/" || path == "/index.html" { return Page { title: "Package discovery", body: site.home.clone(), home: true } }
     if path == "/projects" { return Page { title: "Projects", body: site.projects.clone() } }
-    if path == "/activity" { return Page { title: "Publication activity", body: "<article class='activity'><h1>Publication activity</h1></article>" } }
     if path == "/search" && raw.is_empty() { return Page { title: "Packages", body: site.packages.clone() } }
     if path == "/search" || path == "/authors" {
         let owners = path == "/authors"

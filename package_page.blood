@@ -8,11 +8,14 @@ priv fn publisher(p: Library) -> html.Html {
         stars.push(count[i..i+1].clone())
     }
     let repo = p.repo
-    let url = owner_url(repo.split("/")[0])
+    let parts = repo.split("/")
+    let owner = parts[0]
+    let url = owner_url(owner)
     let origin = badge(p.official)
     let github = html.Url.parse("https://github.com/$repo") ?? html.Url.invalid()
     html"""
-        <p class='links'>$origin <a href='$url'>$repo</a>
+        <p class='links'>$origin
+          <span><a class='owner' href='$url' title='View packages by @$owner'>@$owner</a> / ${parts[1]}</span>
           <a class='star-repo' href='$github' target='_blank' rel='noopener noreferrer'
             title='Star $repo on GitHub' aria-label='$stars repository stars. Star $repo on GitHub (opens in a new tab)'>
             <img src='/heart.png' width='29' height='29' alt=''>$stars

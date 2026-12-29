@@ -75,7 +75,7 @@ curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 
 Search includes third-party results by default. Set `includeThirdParty=false` for official packages only. Check `official` on each summary and package. When `latest` is null, fetch details without `version` to see the observed `manifest`, `observed_at` and an empty `versions` list. Use the returned ID because package names may repeat. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
 
-[Publication activity](http://127.0.0.1:4173/activity) uses GitHub release publication dates in UTC. Each package enters the count on its first dated release in the current catalog. Versions count each package and tag pair. The chart excludes undated tags and census-only manifests. Author browsing remains available in the website and is omitted from API discovery.
+Select the @username on a package page to browse packages from that GitHub owner. The [Authors directory](http://127.0.0.1:4173/authors) is also available from the footer.
 
 Package details accept `?version=v0.0.25`, `?version=0.0.25`, or `?version=latest`. The response narrows `package.versions` and `relations` to one revision and retains `available_tags`. Omit the parameter to include all versions. Unknown versions return 404.
 
