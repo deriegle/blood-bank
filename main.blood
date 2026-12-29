@@ -180,6 +180,16 @@ priv struct Manifest {
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool
+    @std.Json(omit_empty)
+    version: str = ""
+    @std.Json(omit_empty)
+    entry: str = ""
+    @std.Json(omit_empty)
+    description: str = ""
+    @std.Json(omit_empty)
+    description_source: str = ""
+    @std.Json(omit_empty)
+    revision: str = ""
 }
 
 priv fn tokens(source: str) -> Vec<str> {
@@ -230,6 +240,15 @@ priv fn parse_manifest(source: str) -> Manifest {
                 else { record.dependencies.push(move name) }
             }
             next_name = false
+        } else if depth == 1 && word.starts_with("\"") {
+            let literal: str = std.json.decode(word) ?? ""
+            if field == "description" && !literal.contains("$") {
+                record.description = clean_summary(literal)
+                if !record.description.is_empty() { record.description_source = "manifest" }
+            }
+            if field == "entry" { record.entry = literal.clone() }
+            if field == "version" { record.version = literal.clone() }
+            field = ""
         } else if depth == 1 {
             field = word.clone()
             next_name = word == "name"

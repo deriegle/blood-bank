@@ -50,7 +50,7 @@ priv fn merge_manifests(mut catalog: Catalog, census: Census) {
             catalog.packages.push(Library {
                 id: move id, name: item.name.clone(), repo: repo.clone(), path: move path,
                 stars: survey.repo.stargazers_count, official: false, versions: [],
-                category: "Uncategorized", description: "", observed_at: file.at.clone(), manifest: .Some(item.clone())
+                category: "Uncategorized", description: item.description.clone(), observed_at: file.at.clone(), manifest: .Some(item.clone())
             })
         }
     }

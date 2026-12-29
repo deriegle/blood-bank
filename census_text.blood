@@ -1,0 +1,27 @@
+namespace bank
+
+// Summaries are inert, short, single-line text. Never turn metadata into HTML.
+priv fn clean_summary(value: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let space = false
+    if value.contains("<") || value.contains(">") || value.contains("![") || value.contains("](") { return "" }
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if c <= 32 || c == 127 { space = true; continue }
+        if c == 42 || c == 96 { continue }
+        if space && out.len() > 0 { out.push_byte(32) }
+        space = false
+        out.push_byte(c)
+        if out.len() >= 240 && value.is_char_boundary(i + 1) { break }
+    }
+    out.to_str() ?? ""
+}
+
+test "literal metadata ignores platform specific descriptions and dependencies" {
+    let m = parse_manifest(r#"Package { name: "p" version: "1.2.3" entry: "p.main" description: "Fast **Unicode**  café" windows: Windows { description: "ignore" } deps: [Dep { name: "test" version: "2" }] }"#)
+    assert m.description == "Fast Unicode café"
+    assert m.version == "1.2.3" && m.entry == "p.main"
+    assert m.description_source == "manifest"
+    assert clean_summary("<script>bad</script>").is_empty()
+    assert clean_summary("![logo](https://invalid)").is_empty()
+}
