@@ -82,15 +82,13 @@ Complete these steps before merging a change that enables live submissions. Keep
 
 1. In [GitHub → Settings → Environments → production](https://github.com/deriegle/blood-bank/settings/environments), add environment secrets `PROJECTS_DATABASE_ID` (production D1 UUID) and `TURNSTILE_SITE_KEY` (the public site key). Using secrets masks the values in Actions logs. The browser receives the site key by design.
 2. Configure a managed [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Store its private key as the encrypted Worker secret `TURNSTILE_SECRET` on `blood-bank`. Keep it out of GitHub, local configuration and the browser.
-3. Apply the reviewed migrations to the production D1 database once, using a separate operator account with D1 write access. Keep the routine deployment token restricted. On a trusted workstation, create an ignored `.wrangler/projects.env` with the same two GitHub values, one NAME=value pair per line. From the repo root, after authenticating Wrangler to the right account, run the following.
-
-```sh
-node --env-file=.wrangler/projects.env cloudflare/release.mjs
-npx wrangler d1 migrations list SUBMISSIONS --config wrangler.release.json --remote
-npx wrangler d1 migrations apply SUBMISSIONS --config wrangler.release.json --remote
-```
-
-Verify the database and proposed migrations before confirming. This targets production. The separate `npm run projects:migrate` command always targets local storage.
-
-4. Deploy using CI from main. The production job generates an ignored `wrangler.release.json` for each run, excludes the local bindings and dummy keys, and binds `SUBMISSIONS` and `PROJECT_LIMIT`. Missing or malformed GitHub values stop deployment. Plain `wrangler deploy` uses the preview configuration and would disable storage.
+3. Grant [D1 Edit](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) in the hosting account. Prefer a dedicated token in the GitHub production environment secret `CLOUDFLARE_D1_API_TOKEN`. Only the migration step uses it. Alternatively add D1 Edit to `CLOUDFLARE_API_TOKEN` and leave the dedicated secret unset.
+4. Deploy using CI from main. After the Containers access check, Wrangler applies pending [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to the production database before publishing the Worker. A migration failure stops publication. The production job generates an ignored `wrangler.release.json` for each run, excludes the local bindings and dummy keys, and binds `SUBMISSIONS` and `PROJECT_LIMIT`. Missing or malformed GitHub values stop deployment. Plain `wrangler deploy` uses the preview configuration and would disable storage.
 5. CI checks that the public configuration reports live mode. Submit a sample from the website and verify a pending row in D1. Only this last step checks the real widget, secret, and database together. Review the data retention policy before announcing submissions.
+
+
+### Schema changes
+
+Add a new numbered SQL file in `migrations/` for each change. Never edit an applied migration. SQL-only pushes to main qualify for the same automatic deployment as application changes. CI applies migrations twice against fresh local D1 state without production credentials. Run `bash tests/migrations.sh` to reproduce this locally.
+
+Production deployments are serialized. Wrangler tracks applied migrations, so retries skip completed files. The migration step suppresses raw provider output. If deployment fails after a successful migration, the schema stays updated. Keep migrations compatible with the previous Worker and remove obsolete columns in a later release.
