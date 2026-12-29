@@ -50,7 +50,7 @@ priv fn merge_manifests(mut catalog: Catalog, census: Census) {
             catalog.packages.push(Library {
                 id: move id, name: item.name.clone(), repo: repo.clone(), path: move path,
                 stars: survey.repo.stargazers_count, official: false, versions: [],
-                category: "Uncategorized", description: "", observed_at: file.at.clone(), manifest: .Some(item.clone())
+                category: "Uncategorized", description: item.description.clone(), observed_at: file.at.clone(), manifest: .Some(item.clone())
             })
         }
     }
@@ -68,6 +68,7 @@ priv fn group_authors(entries: Vec<Library>) -> Vec<Author> {
     let positions: Map<str,u64> = Map.new()
     let seen: Map<str,bool> = Map.new()
     for entry in entries {
+        if !listed(entry) { continue }
         let name = entry.repo.split("/")[0].clone()
         let key = std.text.lower(name)
         let i = positions.get(key) ?? authors.len()

@@ -9,6 +9,8 @@ priv struct Relations {
     tag: str
     direct: Vec<Link>
     usedBy: Vec<Link>
+    unresolved: Vec<str> = []
+    transitive: Vec<Link> = []
 }
 
 priv fn related(catalog: Catalog, p: Library, v: Revision) -> Relations {
@@ -17,8 +19,9 @@ priv fn related(catalog: Catalog, p: Library, v: Revision) -> Relations {
     for other in catalog.packages {
         if p.repo != other.repo { continue }
         for rev in other.versions {
-            if rev.tag != v.tag { continue }
-            targets.insert(other.name.clone(), other.id.clone())
+            if rev.tag != v.tag || rev.sha != v.sha { continue }
+            let id = if targets.contains(other.name) { "" } else { other.id.clone() }
+            targets.insert(other.name.clone(),move id)
             if rev.dependencies.contains(p.name) {
                 result.usedBy.push(Link { id: other.id.clone(), name: other.name.clone() })
             }
@@ -26,8 +29,30 @@ priv fn related(catalog: Catalog, p: Library, v: Revision) -> Relations {
         }
     }
     for dep in v.dependencies {
-        if targets.get_cloned(dep) is .Some(id) {
-            result.direct.push(Link { id: move id, name: dep.clone() })
+        let id = targets.get_cloned(dep) ?? ""
+        if id.is_empty() { result.unresolved.push(dep.clone()); continue }
+        result.direct.push(Link { id: move id, name: dep.clone() })
+    }
+    // Follow only unambiguous dependencies pinned to this exact tree.
+    let queue = result.direct.clone()
+    let seen: Vec<str> = [p.id.clone()]
+    let i: u64 = 0
+    while i < queue.len() && i < 100 {
+        let next = queue[i].clone()
+        i += 1
+        if seen.contains(next.id) { continue }
+        seen.push(next.id.clone())
+        for other in catalog.packages {
+            if other.id != next.id { continue }
+            let .Some(rev) = revision_for(other,v.tag) else { break }
+            if rev.capabilities_declared && !rev.capabilities.is_empty() {
+                result.transitive.push(Link { id: next.id.clone(), name: std.text.join(rev.capabilities,", ") })
+            }
+            for dep in rev.dependencies {
+                let id = targets.get_cloned(dep) ?? ""
+                if !id.is_empty() && !seen.contains(id) && queue.len() < 100 { queue.push(Link { id: move id, name: dep.clone() }) }
+            }
+            break
         }
     }
     result
@@ -58,7 +83,7 @@ priv fn revision_for(p: Library, version: str) -> Option<Revision> {
     .None
 }
 
-priv fn details(catalog: Catalog, p: Library, raw: str) -> Answer {
+priv fn details(index: Index, p: Library, raw: str) -> Answer {
     let tags: Vec<str> = []
     for v in p.versions { tags.push(v.tag.clone()) }
     let item = p.clone()
@@ -71,13 +96,13 @@ priv fn details(catalog: Catalog, p: Library, raw: str) -> Answer {
         if item.versions.is_empty() { return error_response(404,"Version not found for this package.") }
     }
     let relations: Vec<Relations> = []
-    for v in item.versions { relations.push(related(catalog,p,v)) }
-    Answer { status: 200, fields: "\"package\":${std.json.encode(item)},\"available_tags\":${std.json.encode(tags)},\"relations\":${std.json.encode(relations)}" }
+    for v in item.versions { relations.push(related(index.catalog,p,v)) }
+    Answer { status: 200, fields: "\"context\":${std.json.encode(context_for(index,p))},\"package\":${std.json.encode(item)},\"available_tags\":${std.json.encode(tags)},\"relations\":${std.json.encode(relations)}" }
 }
 
 priv fn api(index: Index, path: str, raw: str) -> Answer {
     if path == "/api/discovery" {
-        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"package_count\":${index.catalog.packages.len()}" }
+        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"verified_compilers\":${std.json.encode(index.verified_compilers)},\"package_count\":${index.visible_count}" }
     }
     if path == "/api/v1/search" {
         let fields = search(index,raw) ?? ""
@@ -89,7 +114,7 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
         let id = parts[4][0..parts[4].len() - 5].clone()
         if index.by_id.get_cloned(id) is .Some(i) {
             let p = index.catalog.packages[i]
-            if parts[3] == "packages" { return details(index.catalog,p,raw) }
+            if parts[3] == "packages" { return details(index,p,raw) }
             if parts[3] == "versions" {
                 return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"official\":${p.official},\"versions\":${std.json.encode(p.versions)}" }
             }

@@ -1,0 +1,90 @@
+namespace bank
+
+// Keep ambiguous packages in search. Direct links remain valid for every kind.
+priv fn listed(p: Library) -> bool {
+    p.kind == "library" || p.kind == "unknown"
+}
+
+priv fn classify(p: Library, entry: str) -> (str,str) {
+    // Narrow exceptions use the immutable repository ID and exact path.
+    if p.id.starts_with("gh-1509451114-") && p.path == "oath.testing" && p.name == "oath.testing" {
+        return ("library","Reviewed workspace testing helpers")
+    }
+    let parts = std.text.lower(p.path).split("/")
+    let library = false
+    let app = false
+    let role = ""
+    for part in parts {
+        if part == "pkg" || part == "lib" || part == "libs" || part == "packages" { library = true }
+        if part == "app" || part == "apps" || part == "cmd" { app = true }
+        if !role.is_empty() { continue }
+        if part == "examples" || part == "example" || part == "demo" || part == "demos" || part == "sample" || part == "samples" { role = "example" }
+        if part == "test" || part == "tests" || part == "testdata" { role = "test" }
+        if part == "bench" || part == "benches" || part == "benchmark" || part == "benchmarks" { role = "benchmark" }
+        if part == "internal" { role = "internal" }
+    }
+    let leaf = parts[parts.len()-1]
+    if library && entry.is_empty() {
+        return ("library","Workspace library path")
+    }
+    if !role.is_empty() && (!entry.is_empty() || parts.len() > 1 || p.name.contains(leaf) || role == "internal") {
+        return (role,"Workspace $role path")
+    }
+    if !entry.is_empty() {
+        if leaf.ends_with("_bench") || leaf.ends_with(".bench") { return ("benchmark","Benchmark entry point") }
+        if leaf.ends_with("_test") { return ("test","Test entry point") }
+        if leaf.ends_with("_demo") { return ("example","Demo entry point") }
+        if app { return ("application","App entry point") }
+    }
+    if !p.versions.is_empty() && role.is_empty() && entry.is_empty() { return ("library","Indexed library release") }
+    ("unknown","No clear package type")
+}
+
+priv fn classify_catalog(mut catalog: Catalog) {
+    for p in mut catalog.packages {
+        let entry = if p.manifest is .Some(m) { m.entry.clone() } else { "" }
+        let (kind,reason) = classify(p,entry)
+        p.kind = move kind
+        p.kind_reason = move reason
+    }
+}
+
+test "package names alone never hide libraries" {
+    let p = fixture()?.catalog.packages[2].clone()
+    p.versions = []
+    p.name = "test"
+    assert classify(p,"").0 == "unknown"
+    p.path = "pkg/test"
+    assert classify(p,"").0 == "library"
+    p.path = "examples/lib/tool"
+    assert classify(p,"").0 == "library"
+    p.path = "examples/tool"
+    assert classify(p,"tool.main").0 == "example"
+    p.path = "tests/web"
+    assert classify(p,"").0 == "test"
+    p.path = "app"
+    assert classify(p,"app.main").0 == "application"
+    p.path = "pkg/workbench"
+    assert classify(p,"").0 == "library"
+    p.path = "internal/cache"
+    assert classify(p,"").0 == "internal"
+    p.path = "bench/blood"
+    assert classify(p,"").0 == "benchmark"
+}
+
+test "search, authors and direct links agree on excluded workspace entries" {
+    let catalog = fixture()?.catalog
+    let sample = catalog.packages[2].clone()
+    sample.id = "sample"
+    sample.path = "examples/chat"
+    catalog.packages.push(move sample)
+    let index = make_index(std.json.encode(catalog),"{}")?
+    assert index.visible_count == 3
+    assert index.authors[1].manifests == 1
+    assert find_packages(index,"author=org")?.total == 1
+    assert find_packages(index,"sort=az&per_page=8")?.total == 3
+    assert find_packages(index,"kind=all")?.total == 4
+    assert find_packages(index,"kind=example")?.items[0].id == "sample"
+    assert api(index,"/api/v1/packages/sample.json","").fields.contains("\"kind\":\"example\"")
+    assert api(index,"/api/v1/search","kind=guess").status == 400
+}

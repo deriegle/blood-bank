@@ -1,0 +1,304 @@
+namespace bank
+
+// A run can stop at any GET, including halfway through an individual workspace.
+// Immutable file observations are saved before moving on. Only a finished repo
+// replaces its last complete survey, and search absence never removes a repo.
+@derive(std.Json)
+priv struct SweepRange {
+    first: str
+    last: str
+    page: u64 = 1
+}
+
+@derive(std.Json)
+priv struct Sweep {
+    ranges: Vec<SweepRange> = []
+    pending: Vec<CensusRepo> = []
+    position: u64 = 0
+}
+
+@derive(std.Json)
+priv struct CrawlBudget {
+    limit: u64
+    calls: u64 = 0
+    bytes: u64 = 0
+    hits: u64 = 0
+    updated: u64 = 0
+    unchanged: u64 = 0
+    skipped: u64 = 0
+    retry_at: u64 = 0
+    elapsed_ms: u64 = 0
+}
+
+priv fn unix_seconds() -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns
+    if now <= 0 { return 0 }
+    (now / 1000000000).to_u64()
+}
+
+// No credentials. Enforce budget before each outbound request, including retries
+// after interrupted runs. Save server cooldowns so the next run respects them.
+priv fn crawl_get(url: str, limit: u64, search: bool, mut cost: CrawlBudget) -> Option<Observation>
+    needs { http.Client, std.sys.Clock, std.sys.Fs }
+    fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed } {
+    if cost.calls >= cost.limit || cost.retry_at > unix_seconds() { return .None }
+    std.sys.Clock.sleep(std.time.millis(if search { 10000 } else { 750 }))
+    cost.calls += 1
+    let request = http.ClientRequest.get(url).with_max_response_bytes(limit).with_header("User-Agent","blood-bank-census")?
+    if url.ends_with("/commits/HEAD") {
+        request = request.with_header("Accept","application/vnd.github.sha")?
+    }
+    let response = http.Client.execute(request)?
+    let now = unix_seconds()
+    let throttled = response.status == 403 || response.status == 429
+    if throttled || response.headers.get("X-RateLimit-Remaining") == .Some("0") {
+        cost.retry_at = now + 65
+        if response.headers.get("Retry-After") is .Some(value) {
+            let seconds = std.num.parse_u64(value) ?? 3600
+            cost.retry_at = std.num.max(cost.retry_at,now + std.num.min(seconds,86400))
+        }
+        if response.headers.get("X-RateLimit-Reset") is .Some(value) {
+            let reset = std.num.parse_u64(value) ?? 0
+            cost.retry_at = std.num.max(cost.retry_at,reset)
+        }
+        std.sys.Fs.write_atomic("data/census-cache/cooldown",std.json.encode(cost.retry_at))?
+        if throttled { return .None }
+    }
+    if response.status == 409 && url.ends_with("/commits/HEAD") {
+        return .Some(Observation { status: 404, at: std.time.format_rfc3339(std.sys.Clock.wall()), text: "" })
+    }
+    if response.status != 200 && (search || response.status != 404) { fail std.Malformed { at: cost.calls } }
+    let text = if response.status == 200 { response.text()? } else { "" }
+    cost.bytes += text.len()
+    .Some(Observation { status: response.status, at: std.time.format_rfc3339(std.sys.Clock.wall()), text: move text })
+}
+
+// Strip commit authors, messages, README bodies and unneeded tree fields before
+// saving any checkpoint. This also prevents caching invalid or truncated trees.
+priv fn reduced_observation(raw: Observation, rev: str, path: str) -> Observation fails { std.Malformed, std.json.Bad } {
+    let text = ""
+    if raw.status == 200 {
+        if rev.is_empty() {
+            text = raw.text.trim()
+            if !commit_id(text) { text = std.json.Cursor.new(raw.text).field("sha")?.as_str()? }
+            if !commit_id(text) { fail std.Malformed { at: 0 } }
+        } else if path.is_empty() {
+            text = std.json.encode(manifests(raw.text)?)
+        } else if path == "workspace.blood" {
+            text = std.json.encode(members(raw.text))
+        } else if path.ends_with("README.md") {
+            text = readme_summary(raw.text)
+        } else {
+            text = std.json.encode(parse_manifest(raw.text))
+        }
+    }
+    Observation { status: raw.status, at: raw.at.clone(), text: move text }
+}
+
+priv fn checkpoint(repo: CensusRepo, rev: str, path: str, mut cost: CrawlBudget) -> Option<Observation>
+    needs { http.Client, std.sys.Clock, std.sys.Fs }
+    fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let hash = std.enc.hex_32(std.crypto.sha256("summary-v1/${repo.id}/$rev/$path"))
+    let cache = "data/census-cache/pin-$hash.json"
+    if std.sys.Fs.exists(cache)? {
+        let saved: Observation = std.json.decode(std.sys.Fs.read_text(cache)?)?
+        let at = std.time.parse_rfc3339(saved.at)?
+        // A moving HEAD expires after one day, negative path observations after six hours.
+        let ttl: i64 = if saved.status == 404 { 21600 } else { 86400 }
+        let until = std.time.add(at,std.time.seconds(ttl)) ?? at
+        if (saved.status == 200 && !rev.is_empty()) || until > std.sys.Clock.wall() {
+            cost.hits += 1
+            return .Some(move saved)
+        }
+    }
+    let result = if rev.is_empty() {
+        crawl_get("https://api.github.com/repos/${repo.full_name}/commits/HEAD",4194304,false,mut cost)?
+    } else if path == "" {
+        crawl_get("https://api.github.com/repos/${repo.full_name}/git/trees/$rev?recursive=1",8388608,false,mut cost)?
+    } else {
+        if !safe_path(path) { fail std.Malformed { at: 0 } }
+        crawl_get("https://raw.githubusercontent.com/${repo.full_name}/$rev/$path",262144,false,mut cost)?
+    }
+    let .Some(obs) = result else { return .None }
+    let stripped = reduced_observation(obs,rev,path)?
+    std.sys.Fs.write_atomic(cache,std.json.encode(stripped))?
+    .Some(move stripped)
+}
+
+priv fn append_paths(mut files: Vec<str>, mut unresolved: Vec<str>, member: str) {
+    if member == "." || dependency_path(member) { return }
+    let path = "$member/package.blood"
+    if files.contains(path) { return }
+    if !member.is_empty() && member.len() <= 512 && safe_path(member) && files.len() < 102 {
+        files.push(move path)
+    } else { unresolved.push(member.clone()) }
+}
+
+priv fn pinned_survey(repo: CensusRepo, mut cost: CrawlBudget) -> Option<Survey>
+    needs { http.Client, std.sys.Clock, std.sys.Fs }
+    fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let pushed = repo.pushed_at.clone() ?? ""
+    let .Some(head) = checkpoint(repo,"","${repo.default_branch}/$pushed",mut cost)? else { return .None }
+    if head.status == 404 { cost.skipped += 1; return .None }
+    let rev = head.text.clone()
+    if !commit_id(rev) { fail std.Malformed { at: 0 } }
+    let paths: Vec<str> = ["package.blood","workspace.blood"]
+    let files: Vec<Finding> = []
+    let unresolved: Vec<str> = []
+    let i: u64 = 0
+    while i < paths.len() {
+        let path = paths[i].clone()
+        i += 1
+        let .Some(raw) = checkpoint(repo,rev,path,mut cost)? else { return .None }
+        let file = Finding { path: path.clone(), at: raw.at.clone(), status: raw.status }
+        if raw.status == 200 && path == "workspace.blood" {
+            file.members = std.json.decode(raw.text)?
+            let tree: Vec<str> = []
+            let listed = false
+            for member in file.members {
+                if !member.ends_with("/*") { append_paths(mut paths,mut unresolved,member); continue }
+                if !listed {
+                    let .Some(result) = checkpoint(repo,rev,"",mut cost)? else { return .None }
+                    if result.status == 200 { tree = std.json.decode(result.text)? }
+                    listed = true
+                }
+                let prefix = member[0..member.len() - 1]
+                let found = false
+                for m in tree {
+                    if !m.starts_with(prefix) || !m.ends_with("/package.blood") { continue }
+                    let directory = m[0..m.len() - "/package.blood".len()].clone()
+                    if directory.len() <= prefix.len() || directory[prefix.len()..directory.len()].contains("/") { continue }
+                    append_paths(mut paths,mut unresolved,directory)
+                    found = true
+                }
+                if !found { unresolved.push(member.clone()) }
+            }
+        } else if raw.status == 200 {
+            let item: Manifest = std.json.decode(raw.text)?
+            if !item.name.is_empty() {
+                item.revision = rev.clone()
+                if item.description.is_empty() {
+                    let readme = "${path[0..path.len() - "package.blood".len()]}README.md"
+                    let .Some(doc) = checkpoint(repo,rev,readme,mut cost)? else { return .None }
+                    if doc.status == 200 {
+                        item.description = doc.text.clone()
+                        if !item.description.is_empty() { item.description_source = "readme" }
+                    }
+                }
+                file.manifest = .Some(move item)
+            }
+        }
+        files.push(move file)
+    }
+    if repo.description is .Some(summary) { repository_summary(mut files,summary) }
+    .Some(Survey { repo: repo.clone(), head: rev.clone(), files: move files, unresolved: move unresolved })
+}
+
+priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget) -> bool
+    needs { http.Client, std.sys.Clock, std.sys.Fs }
+    fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let range = sweep.ranges[sweep.ranges.len() - 1].clone()
+    let query = "topic%3Ablood-lang+fork%3Afalse+created%3A${range.first}..${range.last}"
+    let url = "https://api.github.com/search/repositories?q=$query&sort=stars&order=desc&per_page=100&page=${range.page}"
+    let .Some(result) = crawl_get(url,8388608,true,mut cost)? else { return false }
+    let page: CensusPage = std.json.decode(result.text)?
+    if page.incomplete_results || page.items.len() > 100 { fail std.Malformed { at: range.page } }
+    let _ = sweep.ranges.pop() ?? SweepRange { first: "", last: "" }
+    if page.total_count > 1000 {
+        let mid = boundary(range.first,range.last,page.items)?
+        let start = std.time.format_date(std.time.add_days(std.time.parse_date(mid)?,1))
+        sweep.ranges.push(SweepRange { first: range.first.clone(), last: mid.clone() })
+        sweep.ranges.push(SweepRange { first: move start, last: range.last.clone() })
+        return true
+    }
+    if range.page * 100 < page.total_count {
+        sweep.ranges.push(SweepRange { first: range.first.clone(), last: range.last.clone(), page: range.page + 1 })
+    }
+    sweep.pending = []
+    for upstream in page.items {
+        if upstream.id == 0 || !valid(upstream.full_name) || upstream.private || upstream.fork {
+            cost.skipped += 1
+            continue
+        }
+        let repo = upstream.clone()
+        if upstream.description is .Some(text) { repo.description = .Some(clean_summary(text)) }
+        sweep.pending.push(move repo)
+    }
+    sweep.position = 0
+    true
+}
+
+priv fn incremental(limit: u64) -> CrawlBudget
+    needs { http.Client, std.sys.Clock, std.sys.Fs }
+    fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    let started = std.sys.Clock.now()
+    let cost = CrawlBudget { limit: limit }
+    std.sys.Fs.make_dir_all("data/census-cache")?
+    let cooldown = "data/census-cache/cooldown"
+    if std.sys.Fs.exists(cooldown)? {
+        let until: u64 = std.json.decode(std.sys.Fs.read_text(cooldown)?)?
+        if until > unix_seconds() { cost.retry_at = until; return cost }
+    }
+    let path = "data/census.json"
+    let cursor = "data/census-cache/cursor.json"
+    let sweep: Sweep = if std.sys.Fs.exists(cursor)? {
+        std.json.decode(std.sys.Fs.read_text(cursor)?)?
+    } else { Sweep {} }
+    if sweep.position >= sweep.pending.len() && sweep.ranges.is_empty() {
+        sweep.ranges.push(SweepRange { first: "2008-01-01", last: "2099-12-31" })
+    }
+    let data: Census = std.json.decode(std.sys.Fs.read_text(path)?)?
+    let positions: Map<u64,u64> = Map.new()
+    for i in 0..data.repositories.len() { positions.insert(data.repositories[i].repo.id,i) }
+    while cost.calls < limit && cost.retry_at == 0 {
+        if sweep.position >= sweep.pending.len() {
+            if sweep.ranges.is_empty() { break }
+            if !next_page(mut sweep,mut cost)? { break }
+            // Persist cursor only after saving the records preceding this page.
+            if cost.updated > 0 { std.sys.Fs.write_atomic(path,"${std.json.encode(data)}\n")? }
+            std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))?
+            continue
+        }
+        let repo = sweep.pending[sweep.position]
+        if repo.id == 0 || !valid(repo.full_name) || repo.private || repo.fork {
+            cost.skipped += 1
+            sweep.position += 1
+            continue
+        }
+        let index = positions.get(repo.id) ?? data.repositories.len()
+        if index < data.repositories.len() {
+            let old = data.repositories[index].repo
+            if commit_id(data.repositories[index].head) && old.pushed_at.is_some() &&
+                old.pushed_at == repo.pushed_at && old.default_branch == repo.default_branch {
+                if old.full_name != repo.full_name || old.stargazers_count != repo.stargazers_count || old.description != repo.description {
+                    let fallback = repo.description.clone() ?? ""
+                    repository_summary(mut data.repositories[index].files,fallback)
+                    data.repositories[index].repo = repo.clone()
+                    data.observed_at = std.time.format_rfc3339(std.sys.Clock.wall())
+        cost.updated += 1
+                } else { cost.unchanged += 1 }
+                sweep.position += 1
+                continue
+            }
+        }
+        let .Some(item) = pinned_survey(repo,mut cost)? else {
+            if cost.calls >= limit || cost.retry_at > 0 { break }
+            sweep.position += 1
+            continue
+        }
+        if index < data.repositories.len() {
+            data.repositories[index] = move item
+        } else {
+            positions.insert(repo.id,index)
+            data.repositories.push(move item)
+        }
+        data.expected = data.repositories.len()
+        data.observed_at = std.time.format_rfc3339(std.sys.Clock.wall())
+        cost.updated += 1
+        sweep.position += 1
+    }
+    if cost.updated > 0 { std.sys.Fs.write_atomic(path,"${std.json.encode(data)}\n")? }
+    std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))?
+    cost.elapsed_ms = (std.sys.Clock.now() - started) / 1000000
+    cost
+}

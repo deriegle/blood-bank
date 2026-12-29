@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
+const get = async path => {
+  const response = await fetch(base + path)
+  assert.equal(response.status, 200, path)
+  return response
+}
+const discovery = await (await get('/api/discovery')).json()
+assert.ok(discovery.endpoints.package.evidence)
+const detail = async (id, version) => {
+  const query = '?version=' + encodeURIComponent(version)
+  const url = discovery.endpoints.package.path.replace('{id}', id) + query
+  const data = await (await get(url)).json()
+  assert.equal(data.snapshot_id, discovery.snapshot_id)
+  assert.equal(data.package.versions.length, 1)
+  const [record] = data.package.versions
+  const html = await (await get('/package/' + id + query)).text()
+  assert.ok(html.includes(record.sha))
+  return { data, html, record }
+}
+const redis = await detail('redis', 'v0.0.26')
+assert.equal(redis.record.tag, 'v0.0.26')
+assert.ok(redis.record.documentation.signatures.length <= 12)
+assert.ok(redis.html.includes('Public declarations'))
+assert.ok(redis.html.includes(redis.record.documentation.license_heading))
+assert.ok(redis.data.relations[0].transitive.some(row => row.id === 'tls'))
+assert.ok(redis.data.context.examples.length <= 6)
+assert.ok(redis.html.includes('Unchecked for this revision'))
+const checked = await detail('csv', 'v0.0.25')
+assert.equal(checked.record.compatibility.sha, checked.record.sha)
+assert.equal(checked.record.compatibility.status, 'passed')
+assert.match(checked.html, /Type check passed/)
+const older = await detail('csv', 'v0.0.24')
+assert.equal(older.record.compatibility, undefined)
+assert.doesNotMatch(older.html, /Type check passed/)
+const batatui = await detail('gh-1508632847-8872893bfa0e2851', 'v0.1.1')
+assert.ok(batatui.html.includes('github:orhun/batatui@' + batatui.record.sha))
+for (const path of ['/data/checks.json', '/data/census-cache/cursor.json']) {
+  assert.equal((await fetch(base + path)).status, 404)
+}
+console.log('Verified pinned package evidence, isolation of verdicts, install target and private paths.')

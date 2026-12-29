@@ -4,6 +4,10 @@
 
 Help a developer or coding agent answer “Which Blood package does this, which revision can I use, and what permissions does it need?” Every answer should link back to the manifest and commit that support it. Publishers keep using Git. Blood Bank builds a searchable public record of what it observed.
 
+## Next steps
+
+The [ten-part catalog optimization plan](CATALOG_OPTIMIZATION.md) supersedes the initial delivery order and hosting assumptions below. It covers package discovery, compatibility checks, publication and performance on the deployed site.
+
 ## Launch decision
 
 Use one native Blood executable for repository scans, candidate discovery, catalog generation, validation, package lookups and validation-only project submissions and asset serving. The website and [reader skill](skills/blood-bank/SKILL.md) use that API. Only the browser interface and its tests use JavaScript. A thousand lookups generate zero additional GitHub calls.

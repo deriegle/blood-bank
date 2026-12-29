@@ -1,0 +1,67 @@
+name: Package compatibility pilot
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Run changed fixtures or repeat the complete pilot
+        type: choice
+        options: [changed, full]
+        default: changed
+
+permissions:
+  contents: read
+concurrency:
+  group: bank-compatibility
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      packages: ${{ steps.queue.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: queue
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          bash tests/compatibility.sh
+          packages=$(checks/plan.sh "$MODE")
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.packages != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prepare verified compiler and test isolation
+        run: |
+          checks/run.sh prepare
+          checks/run.sh isolation
+          checks/run.sh csv negative
+      - name: Check the pinned fixture
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          checks/run.sh "$PACKAGE"
+          jq -esf checks/validate.jq ".wrangler/checks/results/$PACKAGE.json" > "$RUNNER_TEMP/result.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: check-${{ matrix.package }}
+          path: ${{ runner.temp }}/result.json
+          if-no-files-found: error
+          retention-days: 3

@@ -32,6 +32,10 @@ await get('/activity', 404)
 await get('/api/v1/versions/redis.json')
 const meta = await (await get('/api/discovery')).json()
 assert.ok(meta.package_count > 0)
+if (process.env.EXPECT_LIVE_PROJECTS === 'true' && 'EXPECTED_SNAPSHOT' in process.env) {
+  assert.match(process.env.EXPECTED_SNAPSHOT, /^[0-9a-f]{64}$/)
+  assert.equal(meta.snapshot_id, process.env.EXPECTED_SNAPSHOT)
+}
 const page = await (await get('/api/v1/search?q=http&includeThirdParty=false&per_page=2')).json()
 assert.equal(page.snapshot_id, meta.snapshot_id)
 assert.ok(page.items.length > 0 && page.items.length <= 2)
@@ -41,3 +45,8 @@ for (const path of ['/data/catalog.json', '/data/census.json', '/package.lock', 
   await get(path, 404)
 }
 console.log('Verified homepage, API, skill and private file restrictions at', base)
+
+if (!process.env.EXPECT_LIVE_PROJECTS) {
+  process.env.BANK_URL = base
+  await import('./evidence.mjs')
+}

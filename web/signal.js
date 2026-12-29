@@ -15,6 +15,7 @@ function mount() {
     import('./spin/app.js')
   }
   if (main.querySelector('.projects')) projects(main, controller.signal)
+  if (main.querySelector('#filter-menu')) setupFilters(controller.signal)
   if (main.querySelector('.install-tabs')) setupInstallTabs()
 }
 
@@ -45,11 +46,89 @@ document.addEventListener('htmx:responseError', () => {
   document.querySelector('#status').textContent = 'Could not load this page. Please try again.'
 })
 document.addEventListener('change', ({ target }) => {
-  const filters = document.querySelector('#filters')
-  if (!filters || !target.matches('#category,#includeThirdParty,#author-sort')) return
-  if (target.id === 'includeThirdParty') filters.elements.includeThirdParty.value = target.checked
-  filters.requestSubmit()
+  if (target.id === 'author-sort') target.form.requestSubmit()
 })
+
+const preference = 'blood-bank.verifiedFor'
+function savedVersion() {
+  try {
+    const value = localStorage.getItem(preference)
+    return /^\d+\.\d+\.\d+$/.test(value) && value.length <= 48 ? value : ''
+  } catch { return '' }
+}
+function saveVersion(value) {
+  try {
+    if (value) localStorage.setItem(preference, value)
+    else localStorage.removeItem(preference)
+  } catch {
+    document.querySelector('#status').textContent = 'Browser storage unavailable. Filters still apply to this search.'
+  }
+}
+
+// Native details and the GET form also work without the dialog enhancement.
+function setupFilters(signal) {
+  const menu = main.querySelector('#filter-menu')
+  const form = main.querySelector('#filters')
+  const trigger = document.createElement('button')
+  trigger.type = 'button'
+  trigger.id = 'filter-trigger'
+  trigger.setAttribute('aria-haspopup', 'dialog')
+  trigger.append(...menu.querySelector('summary').childNodes)
+  const dialog = document.createElement('dialog')
+  dialog.className = 'filter-dialog'
+  dialog.setAttribute('aria-labelledby', 'filter-title')
+  dialog.append(menu.querySelector('.filter-panel'))
+  menu.replaceWith(trigger, dialog)
+  const version = dialog.querySelector('#verifiedFor')
+  const remember = dialog.querySelector('#remember-version')
+  const thirdParty = dialog.querySelector('#includeThirdParty')
+  const selects = [...dialog.querySelectorAll('select')]
+  const committed = new Map(selects.map(field => [field, field.value]))
+  const position = () => {
+    if (!dialog.open) return
+    const anchor = trigger.getBoundingClientRect()
+    dialog.style.setProperty('--anchor', anchor.bottom + 8 + 'px')
+    dialog.style.setProperty('--left', anchor.right - dialog.offsetWidth + 'px')
+  }
+  window.addEventListener('resize', position, { signal })
+  const syncRemember = () => {
+    remember.disabled = !version.value
+    if (remember.disabled) remember.checked = false
+  }
+  version.onchange = syncRemember
+  trigger.onclick = () => {
+    remember.checked = !!version.value && savedVersion() === version.value
+    syncRemember()
+    dialog.showModal()
+    position()
+  }
+  const cancel = () => {
+    for (const [field, value] of committed) field.value = value
+    thirdParty.checked = thirdParty.defaultChecked
+    dialog.close()
+  }
+  dialog.oncancel = cancel
+  dialog.onclick = e => { if (e.target === dialog) cancel() }
+  dialog.querySelector('#filter-close').onclick = cancel
+  dialog.querySelector('#filter-reset').onclick = () => {
+    for (const field of selects) field.selectedIndex = 0
+    thirdParty.checked = true
+    syncRemember()
+  }
+  form.addEventListener('submit', () => {
+    if (!dialog.open) return
+    const saved = savedVersion()
+    if (remember.checked) saveVersion(version.value)
+    else if (saved && saved === committed.get(version)) saveVersion('')
+    form.elements.includeThirdParty.value = thirdParty.checked
+    dialog.close()
+  }, true)
+  main.addEventListener('click', event => {
+    const chip = event.target.closest('[data-remove]')
+    if (!chip || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+    if (['verifiedFor', 'all'].includes(chip.dataset.remove) && version.value === savedVersion()) saveVersion('')
+  }, true)
+}
 
 function setupInstallTabs() {
   const install = main.querySelector('#install-panel code').innerHTML
@@ -146,8 +225,27 @@ function showScreen(event, path, push) {
   window.scrollTo(0, 0)
 }
 document.addEventListener('htmx:configRequest', event => {
-  if (event.target.matches('a') && event.detail.boosted) showScreen(event, event.detail.path, true)
+  const { target, detail } = event
+  if (detail.path === '/search' && target.matches('nav a, #home form')) {
+    const version = savedVersion()
+    if (version) {
+      detail.parameters.verifiedFor = version
+      return
+    }
+  }
+  if (target.id === 'filters' && target.closest('.results')) {
+    const defaults = { category: '', kind: 'default', ffi: 'any', capability: 'any', verifiedFor: '', includeThirdParty: 'true', q: '' }
+    for (const [name, value] of Object.entries(defaults)) {
+      if (detail.parameters[name] === value) delete detail.parameters[name]
+    }
+  }
+  if (target.matches('a') && detail.boosted) showScreen(event, detail.path, true)
 })
 document.addEventListener('htmx:historyCacheMiss', event => showScreen(event, event.detail.path, false))
 
-if (!legacy()) mount()
+if (!legacy()) {
+  // An explicit query always takes precedence over a local default.
+  const preferred = location.pathname === '/search' && !location.search && savedVersion()
+  if (preferred) location.replace('/search?verifiedFor=' + preferred)
+  else mount()
+}

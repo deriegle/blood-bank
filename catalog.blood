@@ -11,6 +11,10 @@ priv struct Revision {
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool
+    @std.Json(omit_empty)
+    documentation: Option<Documentation> = .None
+    @std.Json(omit_empty)
+    compatibility: Option<CheckResult> = .None
 }
 
 @derive(std.Json)
@@ -26,6 +30,8 @@ priv struct Library {
     manifest: Option<Manifest> = .None
     @std.Json(omit_empty)
     observed_at: str = ""
+    kind: str = "unknown"
+    kind_reason: str = ""
     category: str
     description: str
     @std.Json(omit_empty)
