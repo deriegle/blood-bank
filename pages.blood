@@ -91,7 +91,7 @@ priv fn author_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let result = find_authors(index.authors,raw)?
     let form = search_form("/authors",params)
     let sort = option("az","Name A–Z",params.get("sort") ?? "")
-    let out = "<article class='directory'><div class='census-nav'><a href='/search'>Packages</a><a href='/activity'>Activity</a></div><h1>Authors</h1><p>Packages grouped by GitHub owner, including organizations.</p>$form"
+    let out = "<article class='directory'><h1>Authors</h1><p>Packages grouped by GitHub owner, including organizations.</p>$form"
     out.push("<div class='rail'><h2>${result.total} authors</h2><select name='sort' form='filters' aria-label='Sort authors' id='author-sort'><option value='count'>Most packages</option>$sort</select></div><div class='list'>")
     let arrow = glyph("arrow",18)
     for a in result.items {

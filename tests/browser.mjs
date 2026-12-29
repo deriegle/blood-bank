@@ -185,6 +185,7 @@ try {
   await page.goto(url + 'authors')
   const author = page.locator('a.author').first()
   await author.waitFor()
+  assert.equal(await page.locator('main a[href="/search"], main a[href="/activity"]').count(), 0)
   const owner = (await author.locator('h3').textContent()).slice(1)
   const count = parseInt(await author.locator('small').textContent(), 10)
   await author.click()
