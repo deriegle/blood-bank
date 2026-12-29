@@ -7,3 +7,6 @@
 !data/catalog.json
 !data/census.json
 !data/endpoints.json
+!pkg/
+!pkg/components/
+!pkg/components/*.blood

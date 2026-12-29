@@ -1,0 +1,33 @@
+namespace components
+
+pub fn publisher(repo: str, url: html.Url, stars: str, official: bool) -> html.Html {
+    let origin = badge(official)
+    let github = html.Url.parse("https://github.com/$repo") ?? html.Url.invalid()
+    html"""
+        <p class='links'>$origin <a href='$url'>$repo</a>
+          <a class='star-repo' href='$github' target='_blank' rel='noopener noreferrer'
+            title='Star $repo on GitHub' aria-label='$stars repository stars. Star $repo on GitHub (opens in a new tab)'>
+            <img src='/heart.png' width='29' height='29' alt=''>$stars
+            <span>Star on GitHub<i class='out' aria-hidden='true'></i></span>
+          </a>
+        </p>
+        """
+}
+
+pub fn source(url: html.Url, file: str, api: html.Url, sha: str) -> html.Html {
+    let commit = if sha.is_empty() { html"" } else { html"$sha · " }
+    html"""
+        <dt>Source</dt><dd><a href='$url'>$file<i class='out' aria-hidden='true'></i></a> ·
+        ${commit}<a hx-boost='false' href='$api'>JSON<i class='out' aria-hidden='true'></i></a></dd>
+        """
+}
+
+pub fn install_tabs(prompt: html.Html) -> html.Html {
+    html"""
+        <div class='install-tabs' role='tablist' aria-label='Install package'>
+          <button id='agent-tab' role='tab' aria-selected='true' aria-controls='install-panel'>Agent</button>
+          <button id='terminal-tab' role='tab' aria-selected='false' aria-controls='install-panel'>Terminal</button>
+        </div>
+        <div id='install-panel' role='tabpanel' aria-labelledby='agent-tab'><code>$prompt</code><button data-copy>Copy</button></div>
+        """
+}

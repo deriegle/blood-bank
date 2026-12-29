@@ -1,4 +1,4 @@
-// Run with two loopback Blood servers. Both get identical compression and network settings.
+// Pass an optional fourth argument for the component server. All builds get identical compression and network settings.
 import http from 'node:http'
 import { brotliCompressSync } from 'node:zlib'
 import { chromium } from 'playwright'
@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 
 const ports = { vanilla: Number(process.argv[2] || 4194), htmx: Number(process.argv[3] || 4197) }
 const rounds = Number(process.argv[4] || 3)
+if (process.argv[5]) ports.components = Number(process.argv[5])
+const builds = Object.keys(ports)
 const rows = []
 const browser = await chromium.launch({ channel: 'chrome' })
 async function trial(build, mobile, route) {
@@ -110,7 +112,7 @@ async function trial(build, mobile, route) {
 }
 try {
   for (let i=0;i<rounds;i++) for (const mobile of [false,true]) for (const route of ['/search','/']) {
-    for (const build of i%2 ? ['htmx','vanilla'] : ['vanilla','htmx']) await trial(build,mobile,route)
+    for (let j=0;j<builds.length;j++) await trial(builds[(i+j) % builds.length],mobile,route)
   }
   for (const group of new Set(rows.map(x => x.group))) {
     const data = rows.filter(x => x.group === group).map(x => x.row)

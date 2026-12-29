@@ -1,0 +1,16 @@
+namespace components
+
+pub fn glyph(key: str, size: u64) -> html.Html {
+    let path = match key {
+        "search" => "M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6"
+        "arrow" => "M3 12h17m-7-7 7 7-7 7"
+        "http" => "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2Z"
+        "redis" => "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"
+        "ui" => "M2 4h20v16H2zM2 9h20M9 9v11"
+        "csv" => "M3 3h18v18H3zM3 9h18M3 15h18M9 3v18"
+        "grpc" => "M4 7h16m-4-4 4 4-4 4M20 17H4l4-4m-4 4 4 4"
+        "image" => "M2 3h20v18H2zM3 18l6-6 4 4 5-7 4 6M8 6a2 2 0 1 1 0 4 2 2 0 1 1 0-4"
+        _ => "M2 7l10-5 10 5v10l-10 5-10-5zM2 7l10 5 10-5M12 12v10"
+    }
+    html"<svg aria-hidden='true' width='$size' height='$size' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.65' stroke-linejoin='round' stroke-linecap='round'><path d='$path'/></svg>"
+}
