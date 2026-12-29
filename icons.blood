@@ -2,6 +2,9 @@ namespace bank
 
 priv fn glyph(key: str, size: u64) -> html.Html {
     let path = match key {
+        "filters" => "M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"
+        "close" => "M6 6l12 12M18 6 6 18"
+        "info" => "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 11v5m0-9v.2"
         "search" => "M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6"
         "arrow" => "M3 12h17m-7-7 7 7-7 7"
         "http" => "M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20M2 12h20M12 2C6 7 6 17 12 22 18 17 18 7 12 2Z"

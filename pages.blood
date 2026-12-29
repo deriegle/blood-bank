@@ -53,6 +53,44 @@ priv fn capability_filter(active: str) -> html.Html {
     package_filter("capability","Declared capability",options,active)
 }
 
+// Removing a filter starts on page one and keeps the search term.
+priv fn without_filter(params: Map<str,str>, key: str) -> html.Url {
+    let pairs: Vec<(str,str)> = []
+    for name in params.keys() {
+        if name == "page" || name == key || (key.is_empty() && name != "q") { continue }
+        let value = params.get_cloned(name) ?? ""
+        if !value.is_empty() { pairs.push((name.clone(),move value)) }
+    }
+    if pairs.is_empty() { return local_url("/search") }
+    local_url("/search").with_query(pairs)
+}
+
+priv fn active_filters(params: Map<str,str>) -> Vec<html.Html> {
+    let chips: Vec<html.Html> = []
+    let cross = glyph("close",15)
+    for key in ["verifiedFor","includeThirdParty","category","kind","capability","ffi","author","repo","min_stars","early"] {
+        let value = params.get(key) ?? ""
+        if value.is_empty() { continue }
+        if key == "includeThirdParty" && value != "false" { continue }
+        if key == "kind" && value == "default" { continue }
+        if (key == "capability" || key == "ffi") && std.text.lower(value) == "any" { continue }
+        let label = match key {
+            "verifiedFor" => "Blood ${numeric_tag(value)}"
+            "includeThirdParty" => "Official only"
+            "kind" => if value == "all" { "All types" } else { "Type · $value" }
+            "capability" => "Capability · $value"
+            "ffi" => if value == "true" { "Declares FFI" } else { "No FFI declared" }
+            "author" => "@$value"
+            "min_stars" => "$value+ stars"
+            "early" => if value == "true" { "Early" } else { "Exclude early" }
+            _ => value.clone()
+        }
+        let url = without_filter(params,key)
+        chips.push(html"<a class='filter-chip' data-remove='$key' href='$url' aria-label='Remove $label'>$label$cross</a>")
+    }
+    chips
+}
+
 priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     let result = find_packages(index,raw)?
@@ -79,9 +117,16 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
         versions.push((compiler.clone(),"Blood $compiler"))
     }
     let verified = package_filter("verifiedFor","Verified for Blood version",versions,compiler)
-    let note = if compiler.is_empty() { html"" } else {
-        html"<p class='verification-note'>Showing revisions that passed an offline type check with Blood $compiler on Linux x86-64. Runtime behavior is untested.</p>"
+    let chips = active_filters(params)
+    let count = if chips.is_empty() { html"" } else { html"<span>${chips.len()}</span>" }
+    let clear = without_filter(params,"")
+    let active = if chips.is_empty() { html"" } else {
+        let links = html.Html.concat(chips)
+        html"<div class='active-filters'>$links<a href='$clear' data-remove='all'>Clear filters</a></div>"
     }
+    let sliders = glyph("filters",18)
+    let close = glyph("close",20)
+    let info = glyph("info",16)
     let retained: Vec<html.Html> = []
     for key in ["repo","early","min_stars","per_page","sort"] {
         let value = params.get(key) ?? ""
@@ -102,13 +147,39 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let pager = pages("/search",params,result.page,result.pages)
     let page = html"""
         <article class='results'><h1>$title</h1>$form
-          <div class='tools'>$categories$kinds$caps$ffi$retained
-            <label>Verified for $verified</label>
-            <input type='hidden' form='filters' name='includeThirdParty' value='$mixed'>
-            <label><input type='checkbox' id='includeThirdParty' $checked> Include third-party packages</label>
+          <div class='filter-bar'>
+            <h2>${result.total} $unit</h2>
+            <details id='filter-menu'>
+              <summary id='filter-trigger'>$sliders Filters $count</summary>
+              <div class='filter-panel'>
+                <div class='filter-heading'><strong id='filter-title'>Filters</strong>
+                  <button type='button' id='filter-close' aria-label='Close filters'>$close</button>
+                </div>
+                <div class='filter-fields'>
+                  <div class='compiler-field'>
+                    <label for='verifiedFor'>Verified for</label>
+                    <details class='check-info'>
+                      <summary aria-label='About compatibility checks'>$info</summary>
+                      <p>Only revisions that passed an offline type check with the selected Blood compiler on Linux x86-64. Runtime behavior is untested.</p>
+                    </details>
+                    $verified
+                  </div>
+                  <label class='remember'><input type='checkbox' id='remember-version'> Remember on this device</label>
+                  <div class='filter-grid'>
+                    <label>Category $categories</label><label>Package type $kinds</label>
+                    <label>Capability $caps</label><label>Native code $ffi</label>
+                  </div>
+                  $retained<input type='hidden' form='filters' name='includeThirdParty' value='$mixed'>
+                  <label><input type='checkbox' id='includeThirdParty' $checked> Include third-party packages</label>
+                </div>
+                <div class='filter-actions'>
+                  <button type='button' id='filter-reset'>Reset</button>
+                  <button type='submit' id='filter-apply' form='filters'>Apply filters</button>
+                </div>
+              </div>
+            </details>
           </div>
-          $note
-          <div class='rail'><h2>${result.total} $unit</h2><a href='/search'>Clear filters</a></div>
+          $active
           $list$pager
         </article>
         """
