@@ -42,9 +42,9 @@ For a new installation, confirm Workers Paid, Containers access and an active zo
 
 ## Subsequent releases
 
-For automatic deployment after successful CI on main, set the [repository variable](https://github.com/deriegle/blood-bank/settings/variables/actions) `BANK_CLOUDFLARE_ENABLED` to `true`. Unset it to stop future automatic deployments. CI still runs on every push. Automatic releases compare the trees before and after the entire push using [the deployment input list](../scripts/deployment-changes.sh). Changes to the Blood build, website, published skill, bundled data, Docker inputs, Worker or Wrangler configuration trigger a release. Workflow, documentation and tooling-only changes skip deployment. Update the list when adding new build inputs.
+Every push to `main` deploys to production after the Blood and Wrangler/browser checks pass. This includes documentation and workflow changes. Pull requests and merge queue checks cannot deploy.
 
-Manual deployments from main remain available. If an automatic release fails, rerun it or deploy manually. A later docs-only push will skip deployment even if production is behind. To revert, revert the commit on main and deploy the resulting version.
+If a release fails, rerun it or deploy manually from `main`. To roll back, revert the change on `main` and let CI deploy the revert.
 
 Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
 
@@ -78,7 +78,7 @@ The list prints up to 50 local suggestions to your terminal. Keep this out of CI
 
 ### Production submissions
 
-Complete these steps before merging a change that enables live submissions. Keep `BANK_CLOUDFLARE_ENABLED` as a repository variable. The settings below belong to the production environment only.
+Complete these steps before merging a change that enables live submissions. The settings below belong to the production environment only.
 
 1. In [GitHub → Settings → Environments → production](https://github.com/deriegle/blood-bank/settings/environments), add environment secrets `PROJECTS_DATABASE_ID` (production D1 UUID) and `TURNSTILE_SITE_KEY` (the public site key). Using secrets masks the values in Actions logs. The browser receives the site key by design.
 2. Configure a managed [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Store its private key as the encrypted Worker secret `TURNSTILE_SECRET` on `blood-bank`. Keep it out of GitHub, local configuration and the browser.

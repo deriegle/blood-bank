@@ -47,22 +47,12 @@ jobs:
   preview:
     if: ${{ !inputs.check_access }}
     name: Wrangler and browser tests
-    outputs:
-      changed: ${{ steps.changes.outputs.changed }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
-      - name: Check production inputs across this push
-        if: github.event_name == 'push'
-        id: changes
-        env:
-          BEFORE: ${{ github.event.before }}
-        run: bash scripts/deployment-changes.sh "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - run: bash tests/deployment-changes.sh
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -92,7 +82,7 @@ jobs:
     needs: [blood, preview]
     if: >-
       github.ref == 'refs/heads/main' &&
-      ((github.event_name == 'push' && vars.BANK_CLOUDFLARE_ENABLED == 'true' && needs.preview.outputs.changed == 'true') ||
+      (github.event_name == 'push' ||
        (github.event_name == 'workflow_dispatch' && inputs.deploy && !inputs.check_access))
     runs-on: ubuntu-24.04
     concurrency: blood-bank-production
