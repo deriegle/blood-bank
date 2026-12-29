@@ -1,6 +1,6 @@
 import { landing } from './root.js'
 import * as lab from './lab.js'
-import { packageUrl, showFeatured } from './landing.js'
+import { packageUrl } from './landing.js'
 const $ = (id) => landing.querySelector('#' + id)
 const rotor = $('rotor')
 const spin = $('spin')
@@ -129,7 +129,6 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && motion) stop(motion.target)
 })
 
-showFeatured()
 lab.init(items => {
   samples = items
   if (motion?.welcome) setSample(indexAt(angle))

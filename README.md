@@ -1,6 +1,6 @@
 # Blood Bank
 
-A searchable package index for the Blood programming language. The website and skill use a paginated API backed by a server-side snapshot. The index combines tagged packages with observed default-branch manifests.
+A searchable package index for the Blood programming language. The website and paginated API share a server-side catalog snapshot. The index combines tagged packages with observed default-branch manifests.
 
 ## Preview
 
@@ -13,9 +13,15 @@ blood build -o bank
 ./bank serve
 ```
 
-Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/#/package/redis), [skill file](http://127.0.0.1:4173/SKILL.md) or [API discovery](http://127.0.0.1:4173/api/discovery). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
+Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/package/redis), [skill file](http://127.0.0.1:4173/SKILL.md) or [API discovery](http://127.0.0.1:4173/api/discovery). Pass a port as in `./bank serve 8080` to use a different port. Press / to search. Open a package and select a version to see dependencies, reverse dependencies, capabilities and the pinned manifest. An official install uses the version matching the project's Blood compiler.
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
+
+### Website
+
+Blood renders full pages for direct links and HTML fragments for [HTMX](web/vendor/htmx-license.txt) navigation. The shared shell lives in `web/index.html`. Edit the typed views in `components.blood`, `pages.blood`, `package_page.blood` and `site.blood`. Restart the server after changing web assets. The server reads them at startup.
+
+Home, unfiltered Packages and Projects are included in each initial document for immediate navigation. Reload to pick up a new deployment in an open tab. Old hash links redirect to clean URLs.
 
 ### Homepage
 
@@ -69,7 +75,7 @@ curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 
 Search includes third-party results by default. Set `includeThirdParty=false` for official packages only. Check `official` on each summary and package. When `latest` is null, fetch details without `version` to see the observed `manifest`, `observed_at` and an empty `versions` list. Use the returned ID because package names may repeat. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
 
-[Publication activity](http://127.0.0.1:4173/#/activity) uses GitHub release publication dates in UTC. Each package enters the count on its first dated release in the current catalog. Versions count each package and tag pair. The chart excludes undated tags and census-only manifests. Author browsing remains available in the website and is omitted from API discovery.
+Select the @username on a package page to browse packages from that GitHub owner. The [Authors directory](http://127.0.0.1:4173/authors) is also available from the footer.
 
 Package details accept `?version=v0.0.25`, `?version=0.0.25`, or `?version=latest`. The response narrows `package.versions` and `relations` to one revision and retains `available_tags`. Omit the parameter to include all versions. Unknown versions return 404.
 
@@ -77,7 +83,7 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 
 ## Projects
 
-[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The standalone server and default deployment validate and discard submissions, returning HTTP 202 with `{"accepted":true,"stored":false}`. For a persistent local review queue, follow [Local project submissions](cloudflare/README.md#local-project-submissions).
+[Projects](http://127.0.0.1:4173/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The standalone server and default deployment validate and discard submissions, returning HTTP 202 with `{"accepted":true,"stored":false}`. For a persistent local review queue, follow [Local project submissions](cloudflare/README.md#local-project-submissions).
 
 ## Verification
 
@@ -98,7 +104,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-Set `BANK_URL` to override the browser target.
+Set `BANK_URL` to override the browser target. Run `node tests/mobile-navigation.mjs` with Playwright WebKit and Chromium installed to check mobile navigation.
+
+For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome installed. The script reports individual runs and medians for desktop and simulated mobile (390 × 844, 4× CPU slowdown, 150 ms latency and 1.6 Mbps download). Timings are milliseconds. The scene time marks the first live canvas. Navigation measures the first animation frame with the expected markup. Transfer sizes are compressed KiB in the main document context and exclude worker imports.
 
 ### Continuous integration
 

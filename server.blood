@@ -26,7 +26,7 @@ priv fn assets(mut files: Map<str,Asset>, dir: str) needs { std.sys.Fs } fails {
     }
 }
 
-priv layer Web(move index: Index, move files: Map<str,Asset>, container: bool): http.App {
+priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, container: bool): http.App {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get,"/",0)?
         b.add(.Post,"/api/v1/projects",1)?
@@ -61,13 +61,14 @@ priv layer Web(move index: Index, move files: Map<str,Asset>, container: bool): 
             return response
         }
         if !read { return http.Response.text(405,"Read only").with_header("Allow","GET, HEAD") }
-        if files.contains("$path/index.html") {
-            let query = std.text.from_utf8_slice(req.query()) ?? ""
-            let suffix = if query.is_empty() { "" } else { "?$query" }
-            return http.Response.text(308,"").with_header("Location","$path/$suffix")
+        if path == "/" || path == "/index.html" || path == "/search" || path == "/authors" || path == "/projects" || path.starts_with("/package/") {
+            let restore = (req.header("HX-History-Restore-Request") ?? "") == "true"
+            let fragment = (req.header("HX-Request") ?? "") == "true" && !restore
+            let raw = std.text.from_utf8_slice(req.query()) ?? "%"
+            let templates = if fragment || restore { "" } else { navigation(index,site,path,raw) }
+            return page_response(site,page_for(index,site,path,raw),fragment,templates)
         }
-        let key = if path.ends_with("/") { "${path}index.html" } else { path.clone() }
-        let .Some(file) = files.get_cloned(key) else { return http.Response.text(404,"Not found") }
+        let .Some(file) = files.get_cloned(path) else { return http.Response.text(404,"Not found") }
         http.Response.bytes(200,move file.body).with_content_type(file.mime)
             .with_header("X-Content-Type-Options","nosniff")
             .with_header("Cache-Control","no-cache")
@@ -96,7 +97,8 @@ priv fn serve(port: u16, container: bool) needs { std.sys.Fs, std.sys.Stdio, std
     let files = load_assets()?
     let host = if container { "0.0.0.0" } else { "127.0.0.1" }
     std.sys.Stdio.eprintln("Serving ${index.catalog.packages.len()} packages at http://$host:$port")
-    provide { Web(move index,move files,container) } {
+    let templates = site(index)?
+    provide { Web(move templates,move index,move files,container) } {
         if container {
             http.serve_with(port,http.ServeOptions { addr: http.ANY_ADDR },|_ms: u64| -> http.TickAction { http.TickAction.Continue })?
         } else { http.serve(port)? }

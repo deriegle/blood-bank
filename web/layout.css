@@ -4,7 +4,39 @@
   font-weight: 100 900;
   font-display: swap;
 }
-html { scrollbar-gutter: stable; }
+/* Match Inter's baseline while the web font downloads. */
+@font-face {
+  font-family: InterFallback;
+  src: local("Arial"), local("Liberation Sans");
+  size-adjust: 107%;
+  ascent-override: 90.54%;
+  descent-override: 22.54%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: InterFallback;
+  src: local("Arial Bold"), local("Liberation Sans Bold");
+  font-weight: 600 900;
+  ascent-override: 96.88%;
+  descent-override: 24.12%;
+  line-gap-override: 0%;
+}
+html {
+  scrollbar-gutter: stable;
+  color-scheme: dark;
+  --bg: #0e0e10;
+  background: var(--bg);
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  font: 16px/1.55 Inter, InterFallback, Arial, sans-serif;
+  color: #f6f5f3;
+  letter-spacing: -0.018em;
+}
+* { box-sizing: border-box; }
+h1, h2, h3, p { margin: 0; }
+a { text-decoration: none; color: inherit; }
 .wrap {
   width: min(91%, 1110px);
   margin-inline: auto;
@@ -19,7 +51,7 @@ nav, footer, .brand, .external {
 nav, footer {
   gap: 34px;
   color: #c8c8cd;
-  font: 490 14px/1.55 Inter, Arial, sans-serif;
+  font: 490 14px/1.55 Inter, InterFallback, Arial, sans-serif;
   letter-spacing: -0.018em;
 }
 nav { height: 79px; }
@@ -50,10 +82,6 @@ nav a:hover, footer a:hover { color: #ff696f; }
   padding-left: 30px;
 }
 
-/* Keep the footer out of the loading shell until the route mounts. */
-@media (scripting: enabled) {
-  main:has(> noscript, > .empty:only-child) + footer { display: none; }
-}
 footer.wrap {
   border-top: 1px solid #2b2b2f;
   padding: 28px 0 40px;

@@ -90,7 +90,9 @@ priv fn group_authors(entries: Vec<Library>) -> Vec<Author> {
     authors
 }
 
-priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malformed, http.QueryError } {
+priv struct Owners { items: Vec<Author>, total: u64, page: u64, pages: u64 }
+
+priv fn find_authors(directory: Vec<Author>, raw: str) -> Owners fails { std.Malformed, http.QueryError } {
     let params = parameters(raw)?
     for key in params.keys() {
         if key != "q" && key != "page" && key != "sort" { fail std.Malformed { at: 0 } }
@@ -113,13 +115,15 @@ priv fn browse_authors(directory: Vec<Author>, raw: str) -> str fails { std.Malf
         if i >= total { break }
         authors.push(matches[i].clone())
     }
-    return "\"items\":${std.json.encode(authors)},\"total\":$total,\"page\":$page,\"total_pages\":${(total + 23) / 24}"
+    Owners { items: move authors, total: total, page: page, pages: (total + 23) / 24 }
 }
 
 test "author directory counts packages and distinct repositories" {
     let index = fixture()?
     assert index.authors[0].manifests == 2
     assert index.authors[0].repositories == 1
-    assert browse_authors(index.authors,"q=OWN")?.contains("\"total\":1")
-    assert (browse_authors(index.authors,"sort=invalid") ?? "") == ""
+    assert find_authors(index.authors,"q=OWN")?.total == 1
+    let invalid: Option<Owners> = try find_authors(index.authors,"sort=invalid")
+    assert invalid is .None
+    assert api(index,"/api/v1/authors","").status == 404
 }

@@ -1,25 +1,19 @@
-:root {
-  --paper:#f6f6f3;
-  --ink:#18191b;
-  --red:#d62320;
-  --rule:#d9dad6;
-  --muted:#585959;
-  --mono:ui-monospace,Menlo,monospace;
+#home {
+  --mono: ui-monospace, Menlo, monospace;
+  color: var(--ink);
+  font: 500 15px/1.45 Inter, InterFallback, Arial, sans-serif;
+  letter-spacing: -.025em;
 }
-* {box-sizing:border-box}
-body {background:var(--paper);color:var(--ink);font:500 15px/1.45 Inter,Arial,sans-serif;letter-spacing:-.025em;margin:0}
-h1,h2,h3,p {margin:0}
-svg {width:20px;height:20px;display:inline-block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75;vertical-align:middle;flex-shrink:0}
+:where(#home) svg {width:20px;height:20px;display:inline-block;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.75;vertical-align:middle;flex-shrink:0}
 .symbols,.sr {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
 
-a {text-decoration:none;color:inherit}
-a:hover {color:var(--red)}
-button,input {font:inherit;letter-spacing:inherit;border:none;color:inherit;background:none;min-width:0;padding:0}
-button {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background .18s,transform .18s}
-button:active {transform:scale(.97)}
-:focus-visible {outline:2px solid var(--red);outline-offset:4px}
-.controls,.rail,.snippet,form,#sample,.agent a,.rail a {display:flex;align-items:center}
-.agent a svg,.rail a svg {width:16px;height:16px}
+:where(#home) a:hover {color:var(--red)}
+:where(#home) button,:where(#home) input {font:inherit;letter-spacing:inherit;border:none;color:inherit;background:none;min-width:0;padding:0}
+:where(#home) button {display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:background .18s,transform .18s}
+:where(#home) button:active {transform:scale(.97)}
+:where(#home) :focus-visible {outline:2px solid var(--red);outline-offset:4px}
+.controls,:where(#home) .rail,:where(#home) .snippet,:where(#home) form,#sample,.agent a,:where(#home) .rail a {display:flex;align-items:center}
+.agent a svg,:where(#home) .rail a svg {width:16px;height:16px}
 .hero {
   display:grid;
   grid-template-columns:44% 54%;
@@ -29,37 +23,38 @@ button:active {transform:scale(.97)}
 }
 .intro {padding-bottom:12px}
 .label {font:500 11px/1.4 var(--mono);letter-spacing:.07em;text-transform:uppercase}
-h1 {
+:where(#home) h1 {
   font-size:clamp(58px,7.55vw,94px);
   line-height:.97;
   letter-spacing:-.058em;
   font-weight:650;
   margin-left:-.052em;
 }
-em {font-style:normal;color:var(--red)}
+:where(#home) em {font-style:normal;color:var(--red)}
 .intro p {
   font-size:clamp(16px,1.4vw,20px);font-weight:435;letter-spacing:-.031em;line-height:1.5;
-  max-width:23em;color:var(--muted);margin:27px 0 30px;
+  /* Keep the search and rotor in place while Inter replaces Arial. */
+  min-height:3lh;max-width:23em;color:var(--muted);margin:27px 0 30px;
 }
 .intro p a {color:var(--ink);text-decoration:underline;text-decoration-color:#b5b5b5;text-underline-offset:4px}
 .intro p a:hover {color:var(--red)}
-form {
+:where(#home) form {
   background:white;border:1px solid #cbccc9;gap:13px;padding:7px 7px 7px 20px;
   box-shadow:0 5px 12px #1b18110a,0 2px 3px #1b181108;
   border-radius:15px;
   width:min(100%,487px);
 }
-form:focus-within {outline:2px solid var(--red);outline-offset:3px}
-form>svg {width:22px;height:22px;color:#5e6060}
-input {flex:1;outline:none !important;font-size:17px;font-weight:440}
-input::placeholder {color:#717172}
-kbd {border-radius:5px;padding:1px 7px;font:13px/20px var(--mono);color:#727472;border:1px solid var(--rule);background:#fafaf7}
-form button {
+:where(#home) form:focus-within {outline:2px solid var(--red);outline-offset:3px}
+:where(#home) form>svg {width:22px;height:22px;color:#5e6060}
+:where(#home) input {flex:1;outline:none !important;font-size:17px;font-weight:440}
+:where(#home) input::placeholder {color:#717172}
+:where(#home) kbd {border-radius:5px;padding:1px 7px;font:13px/20px var(--mono);color:#727472;border:1px solid var(--rule);background:#fafaf7}
+:where(#home) form button {
   background:var(--red);color:white;width:48px;height:48px;border-radius:10px;
   box-shadow:inset 0 1px 1px #fff7,inset 0 -2px 3px #65040340;
 }
-form button svg {width:24px;height:24px}
-form button:hover {background:#ae1916}
+:where(#home) form button svg {width:24px;height:24px}
+:where(#home) form button:hover {background:#ae1916}
 .instrument {min-width:0}
 .viewport {position:relative;aspect-ratio:1.25;isolation:isolate}
 .viewport::before {
@@ -72,7 +67,7 @@ form button:hover {background:#ae1916}
   cursor:grab;touch-action:pan-y;user-select:none;
 }
 #rotor:active {cursor:grabbing}
-canvas {display:block;width:100%;height:100%}
+:where(#home) canvas {display:block;width:100%;height:100%}
 .shadow {
   position:absolute;top:50%;left:11%;width:78%;height:41%;border-radius:50%;
   background:radial-gradient(ellipse,#211f1e75 0%,#36313146 40%,#24222111 61%,transparent 70%);
@@ -93,30 +88,28 @@ canvas {display:block;width:100%;height:100%}
 #sample strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:590}
 #sample svg {margin-left:auto;width:16px}
 #number {color:var(--red)}
-@keyframes turn {to{transform:rotate(360deg)}}
+
 .agent {
   border-block:1px solid var(--rule);display:grid;grid-template-columns:24% 1fr;align-items:center;gap:24px;
   padding:31px 0;
 }
-h2 {font-size:clamp(21px,1.9vw,26px);font-weight:610;letter-spacing:-.052em}
-.agent a,.rail a {font-size:14px;gap:4px;width:max-content}
+:where(#home) h2 {font-size:clamp(21px,1.9vw,26px);font-weight:610;letter-spacing:-.052em}
+.agent a,:where(#home) .rail a {font-size:14px;gap:4px;width:max-content}
 .agent a {margin-top:5px;color:var(--muted)}
 .agent a:hover {color:var(--red)}
-.snippet {border:1px solid #dcdcd6;background:#eeeeea;border-radius:12px;padding:17px 19px 17px 22px;gap:24px;justify-content:space-between}
-code {font:13px/1.75 var(--mono);letter-spacing:-.02em;max-width:70ch;overflow-wrap:anywhere}
+:where(#home) .snippet {border:1px solid #dcdcd6;background:#eeeeea;border-radius:12px;padding:17px 19px 17px 22px;gap:24px;justify-content:space-between}
+:where(#home) code {font:13px/1.75 var(--mono);letter-spacing:-.02em;max-width:70ch;overflow-wrap:anywhere}
 #prompt:empty {min-height:2lh}
-code b {font-weight:500;color:#b7211d}
-.snippet button {
+:where(#home) code b {font-weight:500;color:#b7211d}
+:where(#home) .snippet button {
   height:39px;min-width:90px;flex-shrink:0;font-size:14px;padding:0 12px;border-radius:8px;
   border:1px solid #d3d4d1;background:white;box-shadow:0 1px 2px #0001;
 }
-.snippet button:hover {background:#fafafb;color:var(--red)}
-.snippet button svg {width:16px}
+:where(#home) .snippet button:hover {background:#fafafb;color:var(--red)}
+:where(#home) .snippet button svg {width:16px}
 .packages {padding:44px 0 64px}
-.rail {justify-content:space-between;margin-bottom:22px}
+:where(#home) .rail {justify-content:space-between;margin-bottom:22px}
 #featured {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 36px}
-/* Reserve two rows while the six featured packages load. */
-#featured:not(:has(> a)) {min-height:255px}
 .card {padding:24px 0;border-top:1px solid var(--rule)}
 .card h3 {display:flex;gap:10px;align-items:center;font-size:20px;font-weight:620;letter-spacing:-.04em}
 .card svg {margin-left:auto;width:16px}
@@ -125,23 +118,23 @@ code b {font-weight:500;color:#b7211d}
 @media(max-width:1000px){
   .hero {grid-template-columns:45% 54%;padding:37px 0}
   .intro p {margin:20px 0}
-  form {gap:9px;padding:6px 6px 6px 14px}
-  form button {height:42px;width:42px}
+  :where(#home) form {gap:9px;padding:6px 6px 6px 14px}
+  :where(#home) form button {height:42px;width:42px}
   #spin {min-width:168px;font-size:13px;padding:0 16px}
   #sample {width:125px;font-size:13px;padding-left:13px}
   .agent {grid-template-columns:25% 1fr;gap:14px}
-  .snippet {gap:12px;padding:13px}
-  code {font-size:12px}
+  :where(#home) .snippet {gap:12px;padding:13px}
+  :where(#home) code {font-size:12px}
 }
 @media(max-width:760px){
   .hero {display:flex;flex-direction:column;padding:35px 0 27px;gap:19px}
   .intro,.instrument {width:100%}
   .intro {padding-bottom:0}
-  h1 {font-size:clamp(53px,15vw,79px)}
+  :where(#home) h1 {font-size:clamp(53px,15vw,79px)}
   .intro p {margin:18px 0 19px;font-size:16px;max-width:28em}
-  kbd {display:none}
-  input {font-size:16px}
-  form {width:100%}
+  :where(#home) kbd {display:none}
+  :where(#home) input {font-size:16px}
+  :where(#home) form {width:100%}
   .instrument {max-width:490px}
   .hairline {left:0}
   .hairline.end {right:0}
@@ -150,11 +143,14 @@ code b {font-weight:500;color:#b7211d}
   .agent {display:block;padding:24px 0}
   .agent>div:first-child {display:flex;justify-content:space-between;align-items:center;margin-bottom:13px}
   .agent a {margin:0}
-  .snippet {flex-wrap:wrap;padding:15px}
-  .snippet button {margin-left:auto}
+  :where(#home) .snippet {flex-wrap:wrap;padding:15px}
+  :where(#home) .snippet button {margin-left:auto}
   .packages {padding:28px 0}
   #featured {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px}
   .card {padding:18px 0}
+}
+@media(min-width:410px) and (max-width:760px){
+  .intro p {min-height:2lh}
 }
 @media(max-width:525px){
   #featured {grid-template-columns:1fr}
@@ -162,11 +158,13 @@ code b {font-weight:500;color:#b7211d}
 @media(max-width:370px){
   #spin {min-width:152px;padding:0 11px;font-size:12px;gap:5px}
   #sample {width:115px;gap:5px}
-  .rail a,.agent a {font-size:12px}
-  h2 {font-size:19px}
-  .snippet {display:block}
-  .snippet button {display:flex;margin-top:12px}
+  :where(#home) .rail a,.agent a {font-size:12px}
+  :where(#home) h2 {font-size:19px}
+  :where(#home) .snippet {display:block}
+  :where(#home) .snippet button {display:flex;margin-top:12px}
 }
 @media(prefers-reduced-motion:reduce){
-  * {transition:none !important;animation:none !important}
+  :where(#home) * {transition:none !important;animation:none !important}
 }
+
+@keyframes turn {to{transform:rotate(360deg)}}

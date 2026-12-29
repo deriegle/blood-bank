@@ -23,7 +23,7 @@ assert.equal((await post('XXXX.DUMMY.TOKEN.XXXX', { ...project, name: '' })).sta
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
-  await page.goto(base + '/#/projects')
+  await page.goto(base + '/projects')
   const form = page.locator('#project-submission')
   await form.locator('button:enabled').waitFor({timeout: 20000})
   await form.scrollIntoViewIfNeeded()
