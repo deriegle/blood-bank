@@ -48,3 +48,90 @@ test "dependency paths use complete parent directory names" {
     assert !dependency_path("my_vendor/http")
     assert !dependency_path("vendorize/lib")
 }
+
+test "readme summaries skip headings badges and fenced examples" {
+    let text = "# Library\n\n![badge](https://invalid)\n\n```\nnever include this\n```\n\nA small **fast** package\nfor Blood.\n\nLater."
+    assert readme_summary(text) == "A small fast package for Blood."
+    assert readme_summary("![badge](https://invalid)").is_empty()
+    let m = parse_manifest(r#"Package {name: "hello"}"#)
+    let files: Vec<Finding> = [
+        Finding {path:"package.blood",status:200,at:"",manifest:.Some(move m)},
+        Finding {path:"workspace.blood",status:200,at:""}
+    ]
+    repository_summary(mut files,"Wrong project")
+    assert !std.json.encode(files).contains("Wrong project")
+    files[1].status = 404
+    repository_summary(mut files,"Repository fallback")
+    assert std.json.encode(files).contains("Repository fallback")
+}
+
+priv fn empty_census() needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("data/census-cache")?
+    let data = Census { observed_at: "2026-01-01T00:00:00Z", query: "topic:blood-lang", expected: 0, repositories: [] }
+    std.sys.Fs.write_atomic("data/census.json",std.json.encode(data))?
+}
+
+test "a partial package never replaces the snapshot and resumes by pinned commit" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+        empty_census()?
+        let page = census_fixture().replace("\"id\":17","\"pushed_at\":\"2026-12-26T00:00:00Z\",\"id\":17")
+        let sha = "0123456789012345678901234567890123456789"
+        http.ClientStubCtrl.on_get("/search/repositories",200,page)
+        http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,"{\"sha\":\"$sha\"}")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/package.blood",200,r#"Package { name: "hello" }"#)
+        let partial = incremental(3)?
+        assert partial.calls == 3 && partial.updated == 0
+        assert !std.sys.Fs.read_text("data/census.json")?.contains("hello")
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/owner/name/$sha/README.md",200,"# Title\n\nUseful collection of greetings.")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/workspace.blood",404,"")
+        let complete = incremental(10)?
+        assert complete.calls == 2 && complete.hits == 2 && complete.updated == 1
+        let saved = std.sys.Fs.read_text("data/census.json")?
+        assert saved.contains(sha) && saved.contains("Useful collection of greetings.")
+        http.ClientStubCtrl.clear_routes()
+        http.ClientStubCtrl.on_get("/search/repositories",200,page)
+        let repeat = incremental(10)?
+        assert repeat.calls == 1 && repeat.unchanged == 1
+        assert saved == std.sys.Fs.read_text("data/census.json")?
+    }
+}
+
+test "rate exhaustion persists cooldown and preserves prior state" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+        empty_census()?
+        let saved = std.sys.Fs.read_text("data/census.json")?
+        http.ClientStubCtrl.on_get("/search/repositories",429,"")
+        let paused = incremental(10)?
+        assert paused.retry_at == 65 && paused.calls == 1
+        assert incremental(10)?.calls == 0
+        assert saved == std.sys.Fs.read_text("data/census.json")?
+    }
+}
+
+test "truncated workspace tree fails without publishing incomplete results" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+        empty_census()?
+        let saved = std.sys.Fs.read_text("data/census.json")?
+        let sha = "0123456789012345678901234567890123456789"
+        http.ClientStubCtrl.on_get("/search/repositories",200,census_fixture())
+        http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,"{\"sha\":\"$sha\"}")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/package.blood",404,"")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/workspace.blood",200,r#"Workspace { members: ["pkg/*"] }"#)
+        http.ClientStubCtrl.on_get("/repos/owner/name/git/trees/$sha",200,r#"{"truncated":true,"tree":[]}"#)
+        let invalid: Option<CrawlBudget> = try incremental(10)
+        assert invalid is .None
+        assert saved == std.sys.Fs.read_text("data/census.json")?
+    }
+}
+
+test "only direct explicitly bundled dependencies support reverse edges" {
+    let item = parse_manifest(r#"Package {name: "q" deps: [
+        Dep { name: "tls", source: .Blood },
+        Dep { name: "foo" },
+        Dep { source: .Blood, name: "http" },
+        Dep { name: "data", source: Blood },
+        Dep { name: "pg", source: .Git { repo: "elsewhere" } }
+    ] test_deps: [Dep { name: "verify", source: .Blood }] }"#)
+    assert item.blood_deps == ["tls","http"]
+}
