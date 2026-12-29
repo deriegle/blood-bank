@@ -195,9 +195,21 @@ try {
   await page.locator('.activity h2').filter({ hasText: 'published packages' }).waitFor()
   await page.locator('nav a[href="#/projects"]').click()
   await page.locator('.project-card').first().waitFor()
-  await resize(page, 320)
-  await resize(page, 1440)
-  assert.equal(await page.locator('.project-card').count(), 6)
+  const cards = page.locator('.project-card')
+  assert.equal(await cards.count(), 6)
+  for (const [width, columns] of [[320, 1], [768, 2], [925, 3], [1200, 3], [1440, 3]]) {
+    await resize(page, width)
+    const layout = await cards.evaluateAll(items => items.map(card => {
+      const rect = selector => card.querySelector(selector).getBoundingClientRect()
+      return {
+        top: card.getBoundingClientRect().top,
+        stacked: rect('small').bottom <= rect('p').top && rect('p').bottom <= rect('.project-repo').top,
+        fullWidth: rect('p').left === rect('.tile').left,
+      }
+    }))
+    assert.equal(layout.filter(item => item.top === layout[0].top).length, columns)
+    assert.ok(layout.every(item => item.stacked && item.fullWidth), 'Project layout at ' + width)
+  }
   const form = page.locator('#project-submission')
   await form.locator('[name=name]').fill('Local test')
   await form.locator('[name=url]').fill('https://example.org/demo')

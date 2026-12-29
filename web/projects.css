@@ -1,5 +1,18 @@
 .projects .rail {
   flex-wrap: wrap;
+  gap: 12px;
+}
+.projects .list {
+  gap: 1px;
+  padding: 1px;
+  background: var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+@media (min-width: 925px) {
+  .projects .list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 .projects .project-jump {
   background: none;
@@ -12,11 +25,23 @@
 .project-card:hover .project-arrow {
   color: #ff696f;
 }
-.projects .picks .project-card {
+.projects .project-card {
+  background: #151517;
+  border: none;
+  padding: 21px;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 13px;
   grid-template-rows: auto auto 1fr auto;
   row-gap: 0;
 }
+.projects .project-card:hover {
+  background: #1e1b1d;
+}
 .project-card .tile {
+  width: 38px;
+  height: 38px;
   grid-row: 1 / 3;
 }
 .project-card h3 {
@@ -31,7 +56,8 @@
   grid-column: 2;
   overflow-wrap: anywhere;
 }
-.projects .picks .project-card p {
+.projects .project-card p {
+  grid-column: 1 / -1;
   margin: 16px 0 20px;
   align-self: start;
 }
