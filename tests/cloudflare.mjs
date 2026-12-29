@@ -8,6 +8,10 @@ async function get(path, status = 200) {
 }
 
 assert.match(await (await get('/')).text(), /<title>Blood Bank/)
+if (process.env.EXPECT_LIVE_PROJECTS === 'true') {
+  const config = await (await get('/api/v1/projects/config')).json()
+  assert.ok(config.mode === 'live' && config.siteKey?.startsWith('0x'))
+}
 const meta = await (await get('/api/discovery')).json()
 assert.ok(meta.package_count > 0)
 const page = await (await get('/api/v1/search?q=http&includeThirdParty=false&per_page=2')).json()

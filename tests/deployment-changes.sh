@@ -18,15 +18,15 @@ expect() {
   [[ "$actual" == "changed=$2" ]] || { echo "Expected $2, got $actual"; exit 1; }
 }
 
-mkdir -p web/css cloudflare tests .github/workflows data skills/blood-bank
+mkdir -p migrations web/css cloudflare tests .github/workflows data skills/blood-bank
 touch README.md
 commit
 base=$(git rev-parse HEAD)
-touch .github/workflows/ci.yml tests/browser.mjs cloudflare/README.md cloudflare/preview.mjs package-lock.json
+touch migrations/README.md .github/workflows/ci.yml tests/browser.mjs cloudflare/README.md cloudflare/preview.mjs package-lock.json
 commit
 expect "$base" false
-for file in server.blood package.lock Dockerfile .dockerignore web/css/page.css \
-  skills/blood-bank/SKILL.md data/{catalog,census,endpoints}.json cloudflare/worker.js wrangler.jsonc; do
+for file in migrations/0001_test.sql server.blood package.lock Dockerfile .dockerignore web/css/page.css \
+  skills/blood-bank/SKILL.md data/{catalog,census,endpoints}.json cloudflare/worker.js cloudflare/submissions.mjs cloudflare/release.mjs wrangler.jsonc; do
   touch "$file"
   commit
   expect HEAD^ true

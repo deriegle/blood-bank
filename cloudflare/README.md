@@ -21,7 +21,7 @@ The dry run builds the container and bundles the Worker. The browser tests exerc
 
 ## What ships
 
-The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The server logs only a fixed acceptance message and discards suggestion contents.
+The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The standalone server and default local Wrangler configuration validate and discard suggestions. The production workflow requires the submission bindings below. The application does not log their contents.
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
@@ -49,3 +49,46 @@ Manual deployments from main remain available. If an automatic release fails, re
 Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
 
 See [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), [container scheduling](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/), [pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [GitHub Actions authentication](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
+
+## Local project submissions
+
+Use Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
+
+```sh
+npm run projects:dev
+```
+
+Open [Suggest a project](http://127.0.0.1:8790/#/projects) and enter sample details. The widget uses [Cloudflare's public dummy keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Internet access is required for the widget and Siteverify. Those calls use the browser and Worker. The Blood container keeps public internet access disabled. No Cloudflare login, personal keys or remote database are needed.
+
+Use a second terminal for these commands.
+
+```sh
+npm run projects:list
+npm run projects:test
+```
+
+The list prints up to 50 local suggestions to your terminal. Keep this out of CI logs. The test uses Chromium, submits a unique example.org URL, retries it, and checks the pending row in local D1. It leaves the sample for inspection. The state under `.wrangler/state` survives restarts. After editing Blood or website files, restart the dev server to rebuild the image. Ports 4173 and 8787 still run validation-only previews.
+
+### Data flow
+
+- The form reads `GET /api/v1/projects/config` for the mode and public site key. It posts the three JSON fields to `/api/v1/projects` with the token in `X-Turnstile-Token`.
+- The Worker applies a per-IP rate limit (10 attempts per minute locally), calls [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), strips control headers supplied by the caller, and requests normalized fields from the private Blood origin.
+- Blood validates the media type, size, name, HTTPS URL and description. The Worker binds only the three validated fields into a fixed D1 insert. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
+- Review rows locally in D1. Marking a row approved or rejected should also set `reviewed_at = CURRENT_TIMESTAMP`. Featured projects are still curated separately in `web/projects.js`. There is no public read or moderation endpoint.
+
+### Production submissions
+
+Complete these steps before merging a change that enables live submissions. Keep `BANK_CLOUDFLARE_ENABLED` as a repository variable. The settings below belong to the production environment only.
+
+1. In [GitHub → Settings → Environments → production](https://github.com/deriegle/blood-bank/settings/environments), add environment secrets `PROJECTS_DATABASE_ID` (production D1 UUID) and `TURNSTILE_SITE_KEY` (the public site key). Using secrets masks the values in Actions logs. The browser receives the site key by design.
+2. Configure a managed [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Store its private key as the encrypted Worker secret `TURNSTILE_SECRET` on `blood-bank`. Keep it out of GitHub, local configuration and the browser.
+3. Grant [D1 Edit](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) in the hosting account. Prefer a dedicated token in the GitHub production environment secret `CLOUDFLARE_D1_API_TOKEN`. Only the migration step uses it. Alternatively add D1 Edit to `CLOUDFLARE_API_TOKEN` and leave the dedicated secret unset.
+4. Deploy using CI from main. After the Containers access check, Wrangler applies pending [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) to the production database before publishing the Worker. A migration failure stops publication. The production job generates an ignored `wrangler.release.json` for each run, excludes the local bindings and dummy keys, and binds `SUBMISSIONS` and `PROJECT_LIMIT`. Missing or malformed GitHub values stop deployment. Plain `wrangler deploy` uses the preview configuration and would disable storage.
+5. CI checks that the public configuration reports live mode. Submit a sample from the website and verify a pending row in D1. Only this last step checks the real widget, secret, and database together. Review the data retention policy before announcing submissions.
+
+
+### Schema changes
+
+Add a new numbered SQL file in `migrations/` for each change. Never edit an applied migration. SQL-only pushes to main qualify for the same automatic deployment as application changes. CI applies migrations twice against fresh local D1 state without production credentials. Run `bash tests/migrations.sh` to reproduce this locally.
+
+Production deployments are serialized. Wrangler tracks applied migrations, so retries skip completed files. The migration step suppresses raw provider output. If deployment fails after a successful migration, the schema stays updated. Keep migrations compatible with the previous Worker and remove obsolete columns in a later release.

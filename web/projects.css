@@ -123,3 +123,5 @@
     margin-top: 32px;
   }
 }
+.verification { min-height: 70px; }
+#project-submission [role='status'] { min-height: 1.6em; }

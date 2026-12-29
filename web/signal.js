@@ -342,7 +342,7 @@ async function render() {
   main.focus({ preventScroll: true })
   try {
     if (route === '/activity') await activity(signal)
-    else if (route === '/projects') await projects(main)
+    else if (route === '/projects') await projects(main, signal)
     else if (route === '/authors') await authors(params, signal)
     else if (route === '/census') {
       const directory = params.get('view') === 'authors'

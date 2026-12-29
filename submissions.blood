@@ -23,7 +23,7 @@ priv fn submission_url(value: str) -> bool fails { http.BadUrl } {
     url.scheme == .Https && !url.host.is_empty()
 }
 
-priv fn project_answer(method: http.Method, media: str, body: [u8]) -> Answer needs { std.sys.Stdio } {
+priv fn project_answer(method: http.Method, media: str, body: [u8], persist: bool) -> Answer {
     if method != .Post { return error_response(405,"Use POST to suggest a project.") }
     if std.text.lower(std.text.splitn(media,";",2)[0].trim()) != "application/json" {
         return error_response(415,"Send application/json.")
@@ -40,26 +40,34 @@ priv fn project_answer(method: http.Method, media: str, body: [u8]) -> Answer ne
     if !submission_text(item.url,2048) || !(submission_url(item.url) ?? false) {
         return error_response(400,"Provide an HTTPS project URL of up to 2048 characters.")
     }
-    // Never log free text or URLs. They may contain private information.
-    std.sys.Stdio.eprintln("project_submission accepted")
+    // Only the private container hands validated fields to the D1 adapter.
+    if persist {
+        return Answer { status: 200, fields: "\"submission\":${std.json.encode(item)}" }
+    }
     Answer { status: 202, fields: "\"accepted\":true,\"stored\":false" }
 }
 
 test "project submissions never log submitted values" {
     provide { std.sys.Stdio.Capture } {
         let raw = r#"{"name":"  Scene ","url":"https://example.org/demo","description":"First\nSecond","extra":"ignored"}"#
-        let answer = project_answer(.Post,"Application/JSON; charset=utf-8",raw)
+        let answer = project_answer(.Post,"Application/JSON; charset=utf-8",raw,false)
         assert answer.status == 202
         let logged = std.sys.Stdio.Capture.stderr_text()?
-        assert logged.trim() == "project_submission accepted"
+        assert logged.is_empty()
+        assert !answer.fields.contains("Scene")
+        let pending = project_answer(.Post,"application/json",raw,true)
+        assert pending.status == 200
+        assert pending.fields.contains(r#""name":"Scene""#)
+        assert !pending.fields.contains("extra")
+        assert std.sys.Stdio.Capture.stderr_text()?.is_empty()
     }
 }
 
 test "invalid project requests are never logged" {
     provide { std.sys.Stdio.Capture } {
-        assert project_answer(.Get,"","").status == 405
-        assert project_answer(.Post,"text/plain","{}").status == 415
-        assert project_answer(.Post,"application/json",std.text.repeat("x",16385)).status == 413
+        assert project_answer(.Get,"","",true).status == 405
+        assert project_answer(.Post,"text/plain","{}",true).status == 415
+        assert project_answer(.Post,"application/json",std.text.repeat("x",16385),true).status == 413
         for body in [
             "{",
             "{}",
@@ -68,7 +76,7 @@ test "invalid project requests are never logged" {
             r#"{"name":"Scene","url":"https://user:pass@example.org/","description":"Demo"}"#,
             r#"{"name":"Scene","url":"https://example.org","description":"\u001b[31mred"}"#
         ] {
-            assert project_answer(.Post,"application/json",body).status == 400
+            assert project_answer(.Post,"application/json",body,true).status == 400
         }
         assert std.sys.Stdio.Capture.stderr_text()?.is_empty()
     }
