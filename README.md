@@ -77,7 +77,7 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 
 ## Projects
 
-[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The preview logs only a fixed acceptance message and returns HTTP 202 with `{"accepted":true,"stored":false}`. There is no project database, publication, or review queue.
+[Projects](http://127.0.0.1:4173/#/projects) features editorial selections. Send JSON to `POST /api/v1/projects` with `name` (1–100 characters), `url` (HTTPS, up to 2,048 characters), and `description` (1–500 characters). The request limit is 16 KiB. The standalone server and default deployment validate and discard submissions, returning HTTP 202 with `{"accepted":true,"stored":false}`. For a persistent local review queue, follow [Local project submissions](cloudflare/README.md#local-project-submissions).
 
 ## Verification
 

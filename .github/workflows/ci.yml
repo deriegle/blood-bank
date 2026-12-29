@@ -69,6 +69,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npx playwright install --with-deps chromium
       - run: node tests/check-access.mjs
+      - run: node tests/submissions.mjs
       - run: npm run check:cloudflare
       - name: Exercise the Worker and Blood container locally
         run: |

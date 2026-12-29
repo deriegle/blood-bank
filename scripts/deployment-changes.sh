@@ -12,7 +12,7 @@ fi
 if git diff --quiet --no-renames "$before" "$after" -- \
   ':(top,glob)*.blood' package.lock Dockerfile .dockerignore \
   web/ skills/blood-bank/SKILL.md data/catalog.json data/census.json data/endpoints.json \
-  cloudflare/worker.js wrangler.jsonc; then
+  cloudflare/worker.js cloudflare/submissions.mjs wrangler.jsonc; then
   echo 'changed=false'
 else
   status=$?

@@ -25,7 +25,7 @@ priv fn assets(mut files: Map<str,Asset>, dir: str) needs { std.sys.Fs } fails {
     }
 }
 
-priv layer Web(move index: Index, move files: Map<str,Asset>): http.App needs { std.sys.Stdio } {
+priv layer Web(move index: Index, move files: Map<str,Asset>, container: bool): http.App {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get,"/",0)?
         b.add(.Post,"/api/v1/projects",1)?
@@ -34,9 +34,15 @@ priv layer Web(move index: Index, move files: Map<str,Asset>): http.App needs { 
     fn handle(mut req: http.Request) -> http.Response {
         let path = std.text.from_utf8_slice(req.path()) ?? ""
         let read = req.method() == .Get || req.method() == .Head
+        if read && path == "/api/v1/projects/config" {
+            return http.Response.text(200,r#"{"mode":"preview"}"#)
+                .with_content_type("application/json; charset=utf-8")
+                .with_header("Cache-Control","no-store")
+        }
         if path == "/api/v1/projects" {
             let media = req.header("Content-Type") ?? ""
-            let answer = project_answer(req.method(),media,req.body_bytes())
+            let persist = container && (req.header("X-Bank-Storage") ?? "") == "d1"
+            let answer = project_answer(req.method(),media,req.body_bytes(),persist)
             let response = http.Response.text(answer.status,"{${answer.fields}}")
                 .with_content_type("application/json; charset=utf-8")
                 .with_header("Cache-Control","no-store")
@@ -89,7 +95,7 @@ priv fn serve(port: u16, container: bool) needs { std.sys.Fs, std.sys.Stdio, std
     let files = load_assets()?
     let host = if container { "0.0.0.0" } else { "127.0.0.1" }
     std.sys.Stdio.eprintln("Serving ${index.catalog.packages.len()} packages at http://$host:$port")
-    provide { Web(move index,move files) } {
+    provide { Web(move index,move files,container) } {
         if container {
             http.serve_with(port,http.ServeOptions { addr: http.ANY_ADDR },|_ms: u64| -> http.TickAction { http.TickAction.Continue })?
         } else { http.serve(port)? }

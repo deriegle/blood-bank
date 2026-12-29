@@ -21,7 +21,7 @@ The dry run builds the container and bundles the Worker. The browser tests exerc
 
 ## What ships
 
-The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The server logs only a fixed acceptance message and discards suggestion contents.
+The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The default deployment validates and discards suggestions. The application does not log their contents.
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
@@ -49,3 +49,38 @@ Manual deployments from main remain available. If an automatic release fails, re
 Pull requests run an isolated local Wrangler preview inside the CI runner. There is no public PR URL. Cloudflare's [Containers FAQ](https://developers.cloudflare.com/containers/faq/) explains the Durable Object limitation. A future hosted preview would need a separate Worker, container application and hostname with cleanup when the PR closes.
 
 See [custom domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/), [container scheduling](https://developers.cloudflare.com/containers/guides/migrate-to-durable-object-scheduling-policy/), [pricing](https://developers.cloudflare.com/containers/platform/pricing/) and [GitHub Actions authentication](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/).
+
+## Local project submissions
+
+Use Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
+
+```sh
+npm run projects:dev
+```
+
+Open [Suggest a project](http://127.0.0.1:8790/#/projects) and enter sample details. The widget uses [Cloudflare's public dummy keys](https://developers.cloudflare.com/turnstile/troubleshooting/testing/). Internet access is required for the widget and Siteverify. Those calls use the browser and Worker. The Blood container keeps public internet access disabled. No Cloudflare login, personal keys or remote database are needed.
+
+Use a second terminal for these commands.
+
+```sh
+npm run projects:list
+npm run projects:test
+```
+
+The list prints up to 50 local suggestions to your terminal. Keep this out of CI logs. The test uses Chromium, submits a unique example.org URL, retries it, and checks the pending row in local D1. It leaves the sample for inspection. The state under `.wrangler/state` survives restarts. After editing Blood or website files, restart the dev server to rebuild the image. Ports 4173 and 8787 still run validation-only previews.
+
+### Data flow
+
+- The form reads `GET /api/v1/projects/config` for the mode and public site key. It posts the three JSON fields to `/api/v1/projects` with the token in `X-Turnstile-Token`.
+- The Worker applies a per-IP rate limit (10 attempts per minute locally), calls [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), strips control headers supplied by the caller, and requests normalized fields from the private Blood origin.
+- Blood validates the media type, size, name, HTTPS URL and description. The Worker binds only the three validated fields into a fixed D1 insert. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
+- Review rows locally in D1. Marking a row approved or rejected should also set `reviewed_at = CURRENT_TIMESTAMP`. Featured projects are still curated separately in `web/projects.js`. There is no public read or moderation endpoint.
+
+### Before enabling live submissions
+
+Keep `env.local` local. The default deployment has no D1 or Turnstile configuration.
+
+1. Create a separate production D1 database, bind it as `SUBMISSIONS` in the production configuration, and apply the reviewed SQL migrations to that database before enabling writes. The local scripts always use `--local`.
+2. Create a [Turnstile widget](https://developers.cloudflare.com/turnstile/get-started/widget-management/dashboard/) for `blood-bank.org`. Set the public `TURNSTILE_SITE_KEY` variable and supply `TURNSTILE_SECRET` as a Worker secret outside source control. Never deploy dummy keys.
+3. Configure a `PROJECT_LIMIT` rate limit binding with its own namespace. Set `PROJECT_HOSTNAME=blood-bank.org` and `PROJECT_MODE=live`. Live verification checks both hostname and action (`suggest_project`). Missing required bindings in live mode fail closed.
+4. Test the real widget and review the D1 access and retention policy before announcing submissions. A successful local dummy token only tests integration.

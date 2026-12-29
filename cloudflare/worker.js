@@ -1,3 +1,4 @@
+import { projects } from './submissions.mjs'
 import { DurableObject } from 'cloudflare:workers'
 
 export class BankOrigin extends DurableObject {
@@ -48,6 +49,11 @@ export class BankOrigin extends DurableObject {
 export default {
   fetch(request, env) {
     // A release gets a fresh snapshot even when the last version is still running.
-    return env.BANK.getByName(env.VERSION.id).fetch(request)
+    const origin = req => env.BANK.getByName(env.VERSION.id).fetch(req)
+    if (new URL(request.url).pathname.startsWith('/api/v1/projects') ||
+        request.headers.has('X-Bank-Storage') || request.headers.has('X-Turnstile-Token')) {
+      return projects(request, env, origin)
+    }
+    return origin(request)
   },
 }
