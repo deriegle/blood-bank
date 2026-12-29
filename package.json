@@ -13,7 +13,7 @@
     "test:cloudflare": "node tests/cloudflare.mjs && BANK_URL=http://127.0.0.1:8787 node tests/browser.mjs"
   },
   "devDependencies": {
-    "playwright": "1.59.1",
+    "playwright": "1.66.1",
     "wrangler": "4.177.0"
   }
 }
