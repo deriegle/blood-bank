@@ -104,3 +104,44 @@ test "search is deduplicated and reports incomplete pages" {
         assert result.review_required
     }
 }
+
+@derive(std.Json)
+priv struct Disposition {
+    repository_id: u64
+    path: str
+    outcome: str
+}
+
+// Compare discovery leads by durable ID and literal path. This output is for
+// review only and cannot insert a package or claim that it was checked.
+priv fn audit_leads(census: Census, hits: Vec<Candidate>) -> Vec<Disposition> {
+    let positions: Map<u64,u64> = Map.new()
+    let report: Vec<Disposition> = []
+    for i in 0..census.repositories.len() {
+        let item = census.repositories[i]
+        positions.insert(item.repo.id,i)
+        for path in item.unresolved {
+            report.push(Disposition { repository_id: item.repo.id, path: path.clone(), outcome: "unresolved member" })
+        }
+    }
+    for hit in hits {
+        let id = hit.repository_id
+        let outcome = "outside census"
+        if hit.fork || id == 0 || !valid(hit.repo) || !safe_path(hit.path) || dependency_path(hit.path) {
+            outcome = "excluded"
+        } else if positions.lookup(id) is .Some(position) {
+            let entry = census.repositories[position]
+            outcome = "unobserved path"
+            for file in entry.files {
+                if file.path != hit.path { continue }
+                if file.status != 200 { outcome = "unavailable" }
+                else if entry.repo.full_name != hit.repo { outcome = "repository alias" }
+                else if file.manifest.is_some() || file.path == "workspace.blood" { outcome = "observed" }
+                else { outcome = "unresolved manifest" }
+                break
+            }
+        }
+        report.push(Disposition { repository_id: id, path: hit.path.clone(), outcome: move outcome })
+    }
+    report
+}
