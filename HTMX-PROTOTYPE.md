@@ -21,11 +21,11 @@ Physical lines including blanks and inline Blood tests, compared to commit `3af1
 
 | Area | Existing | Prototype | Change |
 | --- | ---: | ---: | ---: |
-| Application JavaScript | 1,494 | 1,234 | −260 |
-| HTML and partials | 100 | 124 | +24 |
-| CSS | 1,022 | 1,016 | −6 |
-| Blood modules | 520 | 909 | +389 |
-| **Total** | **3,136** | **3,283** | **+147** |
+| Application JavaScript | 1,494 | 1,231 | −263 |
+| HTML and partials | 100 | 126 | +26 |
+| CSS | 1,022 | 1,001 | −21 |
+| Blood modules | 520 | 908 | +388 |
+| **Total** | **3,136** | **3,266** | **+130** |
 
 HTMX 2.0.11 is vendored with its license. It adds 52,182 bytes before compression. There is no new frontend build step. Blood now declares a direct dependency on the same HTML package version already in the lockfile.
 
@@ -34,7 +34,13 @@ HTMX 2.0.11 is vendored with its license. It adds 52,182 bytes before compressio
 - **Integration work** — HTMX snapshots the destination of a boosted link during setup. The spinner needs a request hook to follow the latest selected vial. Home also preserves a live canvas across page swaps. The browser tests exercise both cases. History snapshots are disabled to keep form contents and live widget state out of HTMX storage. Back and Forward reuse the initial public markup for the three primary destinations. Other history entries fetch fresh content.
 - **Deployment** — Check direct links, history restoration and fragment responses through Cloudflare before rollout. In particular, any shared cache must distinguish the HTML variants or bypass fragment caching. Both versions use a Blood container. Neither the cold-start cost nor production traffic was simulated.
 
+## Mobile navigation
+
+Keep the dark background and base styles active across every route. Changing stylesheet media on navigation caused WebKit to request CSS again and briefly paint the default page. Home and directory selectors now scope overlapping rules to their respective content. The mobile test taps the header links with an iPhone viewport, samples every animation frame and checks for additional CSS requests.
+
 ## Browser measurements
+
+The following timing comparison uses prototype commit `8da7d9d`, before the mobile stylesheet fix.
 
 | Metric in ms | Desktop existing | Desktop HTMX | Mobile existing | Mobile HTMX |
 | --- | ---: | ---: | ---: | ---: |
@@ -66,7 +72,7 @@ The direct-load benefit comes from returning populated HTML with the first respo
 
 ## Reproduce
 
-Use a second checkout of `3af1e58` for the baseline. In each checkout run `blood pkg fetch` and `blood build -o bank` with Blood 0.0.25. Serve the baseline with `./bank serve 4194` and the prototype with `./bank serve 4197`, each from its own checkout. Install the locked npm dependencies, Playwright Chromium and local Chrome. In the prototype checkout run
+Use a second checkout of `3af1e58` for the baseline. In each checkout run `blood pkg fetch` and `blood build -o bank` with Blood 0.0.25. Serve the baseline with `./bank serve 4194` and the prototype with `./bank serve 4197`, each from its own checkout. Install the locked npm dependencies, Playwright Chromium, Playwright WebKit and local Chrome. In the prototype checkout run
 
 ```sh
 blood test
@@ -77,5 +83,6 @@ blood lint --dead --entry bank.main
 BANK_URL=http://127.0.0.1:4197 node tests/cloudflare.mjs
 BANK_URL=http://127.0.0.1:4197 node tests/browser.mjs
 GITHUB_ACTIONS=true BANK_URL=http://127.0.0.1:4197 node tests/browser.mjs
+BANK_URL=http://127.0.0.1:4197 node tests/mobile-navigation.mjs
 node tests/compare-htmx.mjs 4194 4197 3
 ```

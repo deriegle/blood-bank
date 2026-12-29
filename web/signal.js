@@ -10,9 +10,6 @@ function mount() {
   controller?.abort()
   controller = new AbortController()
   const home = main.querySelector('#home')
-  for (const link of document.querySelectorAll('link[data-spin], link[data-directory]')) {
-    link.media = link.hasAttribute('data-spin') === Boolean(home) ? 'all' : 'not all'
-  }
   if (home) {
     mountHome(home)
     import('./spin/app.js')

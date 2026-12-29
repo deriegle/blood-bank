@@ -74,8 +74,7 @@ priv fn page_response(site: Site, page: Page, fragment: bool, templates: str) ->
     let main = page_main(page)
     let body = if fragment { "<title>$title</title>$main" } else {
         let shell = std.text.replace(site.shell,"<!--title-->",title)
-        let themed = if page.home { std.text.replace(shell,"data-spin media='not all'","data-spin") } else { std.text.replace(shell,"data-directory media='not all'","data-directory") }
-        let layout = std.text.replace(themed,"<!--navigation-->",templates)
+        let layout = std.text.replace(shell,"<!--navigation-->",templates)
         std.text.replace(layout,"<!--page-->",main)
     }
     http.Response.text(page.status,body).with_content_type("text/html; charset=utf-8")

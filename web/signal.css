@@ -1,93 +1,68 @@
 :root {
-  color-scheme: dark;
-  --bg: #0e0e10;
   --line: #2b2b2f;
   --surf: #19191c;
   --muted: #a9a9b0;
   --red: #ff4048;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-* {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  background: var(--bg);
-  font:
-    16px/1.55 Inter,
-    Arial,
-    sans-serif;
-  color: #f6f5f3;
-  letter-spacing: -0.018em;
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
-a {
-  text-decoration: none;
-  color: inherit;
-}
-a:hover,
-.rail a:hover,
+:where(article) a:hover,
+:where(article) .rail a:hover,
 .detail a,
 .pages a,
 .empty a {
   color: #ff696f;
 }
-button,
-select,
-input {
+:where(article) button,
+:where(article) select,
+:where(article) input {
   font: inherit;
   color: inherit;
   letter-spacing: inherit;
 }
-button,
-select,
-input[type='checkbox'] {
+:where(article) button,
+:where(article) select,
+:where(article) input[type='checkbox'] {
   cursor: pointer;
 }
-button {
+:where(article) button {
   border: none;
   background: none;
   padding: 0;
 }
-svg {
+:where(article) svg {
   flex-shrink: 0;
 }
-:focus-visible {
+:where(article) :focus-visible {
   outline: 2px solid #ff8587;
   outline-offset: 4px;
 }
 main:focus {
   outline: none;
 }
-form,
-button,
-.rail,
-.snippet,
+:where(article) form,
+:where(article) button,
+:where(article) .rail,
+:where(article) .snippet,
 .package,
 .tile,
 .tools,
 .pages,
-label,
+:where(article) label,
 .version {
   display: flex;
   align-items: center;
 }
-em {
+:where(article) em {
   color: var(--red);
   font-style: normal;
 }
-h1 {
+:where(article) h1 {
   font-size: clamp(52px, 6.65vw, 86px);
   line-height: 0.99;
   font-weight: 620;
   letter-spacing: -0.068em;
 }
-form {
+:where(article) form {
   gap: 14px;
   border-radius: 10px;
   padding: 8px 8px 8px 20px;
@@ -98,11 +73,11 @@ form {
     inset 0 1px 0 #ffffff08,
     0 7px 18px #0002;
 }
-form:focus-within {
+:where(article) form:focus-within {
   border-color: var(--red);
   box-shadow: 0 0 0 3px #ff40481f;
 }
-input[type='search'] {
+:where(article) input[type='search'] {
   flex: 1;
   min-width: 0;
   padding: 0;
@@ -113,16 +88,16 @@ input[type='search'] {
   outline: none;
   font-size: 17px;
 }
-input::placeholder {
+:where(article) input::placeholder {
   color: #a2a2aa;
 }
-kbd {
+:where(article) kbd {
   font: 13px var(--mono);
   border: 1px solid #45454b;
   border-radius: 4px;
   padding: 4px 7px;
 }
-button {
+:where(article) button {
   justify-content: center;
   gap: 8px;
   background: var(--red);
@@ -131,24 +106,24 @@ button {
   color: #110b0d;
   border-radius: 6px;
 }
-button:hover {
+:where(article) button:hover {
   background: #ff696f;
 }
-.rail {
+:where(article) .rail {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 16px;
 }
-h2 {
+:where(article) h2 {
   font-weight: 610;
   font-size: 23px;
   letter-spacing: -0.046em;
 }
-.rail a {
+:where(article) .rail a {
   font-size: 14px;
   color: #cbcbcf;
 }
-.snippet {
+:where(article) .snippet {
   gap: 20px;
   justify-content: space-between;
   padding: 15px 17px 15px 21px;
@@ -156,17 +131,17 @@ h2 {
   border-radius: 9px;
   background: #161618;
 }
-code {
+:where(article) code {
   font: 14px/1.8 var(--mono);
   color: #dadadf;
   overflow-wrap: anywhere;
   letter-spacing: -0.018em;
 }
-code b {
+:where(article) code b {
   font-weight: 400;
   color: #ff626c;
 }
-.snippet button {
+:where(article) .snippet button {
   background: #252529;
   border: 1px solid #414147;
   color: #f6f5f3;
@@ -176,7 +151,7 @@ code b {
   padding: 0 13px;
   height: 36px;
 }
-.snippet button:hover,
+:where(article) .snippet button:hover,
 .package:hover .tile {
   background: #38383d;
 }
@@ -213,21 +188,21 @@ code b {
   transform: translateX(3px);
   color: var(--red);
 }
-h3 {
+:where(article) h3 {
   font-size: 19px;
   font-weight: 590;
   line-height: 1.2;
   letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
-small,
+:where(article) small,
 .links,
 .pages {
   font: 12px/1.6 var(--mono);
   color: var(--muted);
   letter-spacing: 0;
 }
-h3 small {
+:where(article) h3 small {
   margin-left: 5px;
 }
 .package p {
@@ -253,21 +228,21 @@ article h1 {
   margin: 22px 0 40px;
 }
 .tools,
-label {
+:where(article) label {
   font-size: 14px;
   color: #ccc;
 }
-label {
+:where(article) label {
   gap: 8px;
   cursor: pointer;
 }
-input[type='checkbox'] {
+:where(article) input[type='checkbox'] {
   accent-color: var(--red);
   margin: 0;
   width: 16px;
   height: 16px;
 }
-select {
+:where(article) select {
   border: 1px solid #38383d;
   border-radius: 6px;
   appearance: none;
@@ -361,20 +336,20 @@ select {
 .detail .warning {
   color: #ffbb87;
 }
-dl {
+:where(article) dl {
   display: grid;
   grid-template-columns: 170px 1fr;
   margin-top: 36px;
 }
-dt,
-dd {
+:where(article) dt,
+:where(article) dd {
   border-top: 1px solid var(--line);
   padding: 14px 0;
   font-size: 14px;
   margin: 0;
   overflow-wrap: anywhere;
 }
-dt {
+:where(article) dt {
   color: var(--muted);
 }
 @media (max-width: 980px) {
@@ -386,29 +361,29 @@ dt {
   }
 }
 @media (max-width: 760px) {
-  h1 {
+  :where(article) h1 {
     font-size: 8vw;
   }
   .list {
     grid-template-columns: 1fr;
   }
-  kbd {
+  :where(article) kbd {
     display: none;
   }
-  .snippet {
+  :where(article) .snippet {
     align-items: flex-start;
     gap: 12px;
     padding: 14px;
   }
-  .snippet button {
+  :where(article) .snippet button {
     font-size: 12px;
     padding: 0 10px;
     height: 32px;
   }
-  .snippet button svg {
+  :where(article) .snippet button svg {
     display: none;
   }
-  code {
+  :where(article) code {
     font-size: 13px;
     line-height: 1.65;
   }
@@ -418,35 +393,35 @@ dt {
   article {
     padding-top: 38px;
   }
-  dl {
+  :where(article) dl {
     grid-template-columns: 1fr;
   }
-  dd {
+  :where(article) dd {
     padding-top: 0;
     border: none;
   }
-  dt {
+  :where(article) dt {
     padding-bottom: 6px;
   }
-  input[type='search'] {
+  :where(article) input[type='search'] {
     font-size: 16px;
   }
-  form {
+  :where(article) form {
     gap: 10px;
     padding: 6px 6px 6px 14px;
   }
 }
 @media (max-width: 430px) {
-  h2 {
+  :where(article) h2 {
     font-size: 21px;
   }
-  .rail a {
+  :where(article) .rail a {
     font-size: 13px;
   }
-  .snippet code {
+  :where(article) .snippet code {
     display: block;
   }
-  .snippet {
+  :where(article) .snippet {
     display: flex;
     flex-direction: column;
   }
@@ -532,7 +507,7 @@ dt {
   .activity figcaption { display: grid; }
 }
 @media (forced-colors: active) {
-  select { appearance: auto; background-image: none; }
+  :where(article) select { appearance: auto; background-image: none; }
 }
 
 .origin {
@@ -553,7 +528,7 @@ dt {
 .star-repo span { margin-left:4px; padding-left:9px; border-left:1px solid #ffffff30; color:#ccc; }
 .star-repo:hover { border-color:#f56565; background:#f33a3a14; }
 @media (prefers-reduced-motion:no-preference) {
-  .star-repo:is(:hover,:focus-visible) img { animation:heartbeat .78s ease-in-out 2; }
+  .star-repo:is(:hover,:where(article) :focus-visible) img { animation:heartbeat .78s ease-in-out 2; }
   @keyframes heartbeat { 18%,46% {transform:scale(1.18)} 33%,68% {transform:scale(1)} }
 }
 
