@@ -1,4 +1,9 @@
-#field { position:absolute; inset:-2% 0; pointer-events:none; height:104% }
+#rotor-poster, #field { position:absolute; inset:-2% 0; pointer-events:none; width:100%; height:104% }
+#rotor.ready + #rotor-poster { opacity:0 }
+@media (prefers-reduced-motion:no-preference) {
+  #rotor.ready + #rotor-poster { transition:opacity 100ms ease-out }
+}
+#stage.scanning #rotor-poster { visibility:hidden }
 #field[hidden] { display:none }
 #stage.scanning #rotor, #stage.scanning .shadow { opacity:0 }
 .scope, .instrument .controls, #result { width:min(100%,396px); margin-inline:auto }

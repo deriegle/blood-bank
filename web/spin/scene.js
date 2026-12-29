@@ -4,9 +4,7 @@ const TAU = Math.PI * 2
 const vector = (x, y, z) => new THREE.Vector3(x,y,z)
 
 function texture(width, height, paint) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
+  const canvas = new OffscreenCanvas(width, height)
   paint(canvas.getContext('2d'), width, height)
   const map = new THREE.CanvasTexture(canvas)
   map.colorSpace = THREE.SRGBColorSpace
@@ -276,10 +274,7 @@ function buildRotor(scene) {
   }
 }
 
-export function centrifuge(root, fallback) {
-  const canvas = document.createElement('canvas')
-  const gl = canvas.getContext('webgl2',{alpha:true,antialias:true,powerPreference:'low-power'})
-  if (!gl) throw Error('WebGL 2 unavailable')
+export function centrifuge(canvas, gl) {
   const renderer = new THREE.WebGLRenderer({canvas,context:gl,alpha:true,antialias:true})
   renderer.setClearColor(0,0)
   const scene = new THREE.Scene()
@@ -295,32 +290,18 @@ export function centrifuge(root, fallback) {
   edge.position.set(3,4,-3)
   scene.add(edge)
   const setAngle = buildRotor(scene)
-  let orientation = 0
-  let speed = 0
-  function render(angle=orientation, motion=speed) {
-    orientation = angle
-    speed = motion
+  return ({ angle, motion, width, height }) => {
+    if (canvas.width !== width || canvas.height !== height) {
+      renderer.setSize(width, height, false)
+    }
     setAngle(angle,motion)
     const radius = 3.52+.46*motion
-    const height = radius*root.clientHeight/Math.max(1,root.clientWidth)
+    const halfHeight = radius*height/width
     camera.left=-radius
     camera.right=radius
-    camera.top=height-.28
-    camera.bottom=-height-.28
+    camera.top=halfHeight-.28
+    camera.bottom=-halfHeight-.28
     camera.updateProjectionMatrix()
     renderer.render(scene,camera)
   }
-  root.replaceChildren(canvas)
-  const resize = new ResizeObserver(() => {
-    renderer.setPixelRatio(Math.min(2, Math.max(1.5,devicePixelRatio)))
-    renderer.setSize(root.clientWidth,root.clientHeight,false)
-    render()
-  })
-  resize.observe(root)
-  canvas.addEventListener('webglcontextlost',() => {
-    resize.disconnect()
-    renderer.dispose()
-    fallback()
-  },{once:true})
-  return render
 }
