@@ -18,14 +18,16 @@ priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.
 }
 
 priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fails { std.json.Bad, std.Malformed } {
-    build_index(raw,endpoints,observations,"[]")?
+    build_index(raw,endpoints,IndexData { census: observations.clone(), checks: "[]" })?
 }
 
-priv fn build_index(raw: str, endpoints: str, observations: str, checks: str) -> Index fails { std.json.Bad, std.Malformed } {
+priv struct IndexData { census: str, checks: str }
+
+priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { std.json.Bad, std.Malformed } {
     let catalog = decode_catalog(raw)?
-    attach_checks(mut catalog,checks)?
-    if !observations.is_empty() {
-        let census: Census = std.json.decode(observations)?
+    attach_checks(mut catalog,data.checks)?
+    if !data.census.is_empty() {
+        let census: Census = std.json.decode(data.census)?
         merge_manifests(mut catalog,census)
     }
     classify_catalog(mut catalog)

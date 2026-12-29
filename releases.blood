@@ -99,7 +99,9 @@ priv fn add_revision(mut p: Library, v: Revision) fails { std.Malformed } {
     p.versions.sort_by({ a,b => newest(Tag { name: release_number(a.tag), sha: "" },Tag { name: release_number(b.tag), sha: "" }) })
 }
 
-priv fn import_release(repo: str, tag: str, sha: str, dir: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+priv fn import_release(repo: str, source_tag: Tag, dir: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let tag = source_tag.name
+    let sha = source_tag.sha
     if !valid(repo) || !commit_id(sha) || release_number(tag).is_empty() { fail std.Malformed { at: 0 } }
     let original = std.sys.Fs.read_text("data/catalog.json")?
     let catalog = decode_catalog(original)?

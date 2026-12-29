@@ -25,9 +25,11 @@ Home, unfiltered Packages and Projects are included in each initial document for
 
 ### Homepage
 
-Spin the centrifuge to draw from the full catalog or clear **Include third-party** to select official packages only. Drag the rotor or use the arrow keys to move between vials. The homepage uses [Three.js](web/vendor/three/LICENSE.txt) with a Canvas fallback and supports reduced motion. Package pages use the heart to link to the GitHub repository.
+Spin the centrifuge to draw from default search results or clear **Include third-party** to select official packages only. Drag the rotor or use the arrow keys to move between vials. The homepage uses [Three.js](web/vendor/three/LICENSE.txt) with a Canvas fallback and supports reduced motion. Package pages use the heart to link to the GitHub repository.
 
 ## Repository census
+
+See the [catalog review guide](CATALOG_REVIEW.md) for feature walkthroughs, coverage, performance and hosted publication. Use [incremental indexing](CENSUS.md) for routine updates.
 
 Run `./bank census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.
 
@@ -73,7 +75,7 @@ curl -fsS http://127.0.0.1:4173/api/v1/packages/redis.json
 curl -fsS http://127.0.0.1:4173/api/v1/versions/redis.json
 ```
 
-Search includes third-party results by default. Set `includeThirdParty=false` for official packages only. Check `official` on each summary and package. When `latest` is null, fetch details without `version` to see the observed `manifest`, `observed_at` and an empty `versions` list. Use the returned ID because package names may repeat. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
+Search includes third-party results by default. Use `kind=all` to include examples, benchmarks, applications and tests. Use `capability=Net`, `capability=none` or `capability=unknown` for direct declarations. Set `includeThirdParty=false` for official packages only. Check `official` on each summary and package. When `latest` is null, fetch details without `version` to see the observed `manifest`, `observed_at` and an empty `versions` list. Use the returned ID because package names may repeat. Search combines `q`, `category`, `min_stars` (inclusive), `author=owner`, `repo=owner/name`, `early=true|false` and `ffi=true|false` before pagination. Author matches the exact GitHub owner or organization, ignoring case. For example, `?author=R3DIANCE&includeThirdParty=true` finds the indexed community packages from that owner. Stars apply to the GitHub repository. FFI reflects the latest indexed manifest. Use `sort=stars` for descending repository stars, `page` for the page number and `per_page` (1–25) for page size.
 
 Select the @username on a package page to browse packages from that GitHub owner. The [Authors directory](http://127.0.0.1:4173/authors) is also available from the footer.
 
@@ -110,11 +112,11 @@ For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome insta
 
 ### Continuous integration
 
-[CI](.github/workflows/ci.yml) runs on pull requests, merge queue checks, pushes to main and manual runs. One job checks the locked dependencies, runs Blood tests in development and guarded release modes, checks types and ownership, lints for dead code, compiles the server and verifies the snapshot. The other builds the container with Wrangler and exercises the local Worker and site in Chromium. Both jobs must pass before an opted-in deployment from main.
+[CI](.github/workflows/ci.yml) runs on pull requests, merge queue checks, pushes to main and manual runs. One job checks the locked dependencies, runs Blood tests in development and guarded release modes, checks types and ownership, lints for dead code, compiles the server and verifies the snapshot. The other builds the container with Wrangler and exercises the local Worker and site in Chromium. Both jobs must pass before deployment from main.
 
 [Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and catalog workflow in sync.
 
-The [catalog workflow](.github/workflows/catalog.yml) runs manual checks and supports an optional six-hour refresh when `BANK_SCHEDULE_REFRESH` equals `true`. It verifies the result on the runner and discards it. It never publishes or updates a running service.
+The [refresh workflow](.github/workflows/refresh.yml) supports manual checks and an optional six-hour schedule. The [review guide](CATALOG_REVIEW.md) explains the separate opt-in for data PRs.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).
 

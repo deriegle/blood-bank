@@ -274,7 +274,8 @@ priv fn incremental(limit: u64) -> CrawlBudget
                     let fallback = repo.description.clone() ?? ""
                     repository_summary(mut data.repositories[index].files,fallback)
                     data.repositories[index].repo = repo.clone()
-                    cost.updated += 1
+                    data.observed_at = std.time.format_rfc3339(std.sys.Clock.wall())
+        cost.updated += 1
                 } else { cost.unchanged += 1 }
                 sweep.position += 1
                 continue
@@ -292,6 +293,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
             data.repositories.push(move item)
         }
         data.expected = data.repositories.len()
+        data.observed_at = std.time.format_rfc3339(std.sys.Clock.wall())
         cost.updated += 1
         sweep.position += 1
     }

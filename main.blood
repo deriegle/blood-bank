@@ -129,6 +129,16 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         std.sys.Stdio.write_out("${std.json.encode(coverage(load_index()?.catalog))}\n")?
         return 0
     }
+    if args.len() == 1 && args[0] == "report" {
+        let index = load_index()?
+        let data: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let unresolved: u64 = 0
+        for survey in data.repositories { unresolved += survey.unresolved.len() }
+        let counts = coverage(index.catalog)
+        let status = "{${index.meta},\"visible\":${index.visible_count},\"unresolved\":$unresolved,\"official\":${counts.official},\"coverage\":${std.json.encode(counts)}}"
+        std.sys.Stdio.write_out("$status\n")?
+        return 0
+    }
     if args.len() == 1 && args[0] == "verify" {
         verify()?
         return 0
@@ -153,7 +163,7 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         return 0
     }
     if args.len() == 5 && args[0] == "import-release" {
-        import_release(args[1],args[2],args[3],args[4])?
+        import_release(args[1],Tag { name: args[2].clone(), sha: args[3].clone() },args[4])?
         return 0
     }
     if args.len() == 1 && args[0] == "container" {

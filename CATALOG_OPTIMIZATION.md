@@ -2,6 +2,8 @@
 
 **December 29, 2026 · Proposed roadmap** · [Project plan](PROJECT_PLAN.md)
 
+See the [integrated review guide](CATALOG_REVIEW.md) for implemented features, measurements and rollout limits.
+
 A developer searching for a Redis client should be able to pick a package, see what it requires, and copy installation instructions for a specific version. A coding agent should reach the same answer from the public API. Every claim should point to a source revision or a dated check.
 
 **Start with the data.** Most community entries have a name and little else. We can make search much more useful before spending compute on compilation. Keep the current server-rendered Blood pages, centrifuge, project showcase, paginated API and reader skill. Keep indexing and validation logic in Blood. Use GitHub-hosted CI for orchestration and retain the existing Cloudflare deployment.
