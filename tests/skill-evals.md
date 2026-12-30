@@ -105,3 +105,36 @@ from an absent release, cited its manifest and suggested `blood pkg add csv`
 without running it (5 GETs, 5,933 bytes). These runs measure response body
 bytes and correctness on a single snapshot. Repeated-run variance, billed
 tokens, latency and automatic skill selection remain unmeasured.
+
+## Low-effort model checks
+
+Snapshot `8f3a4bf59de57b4a799034aab955e70d6c38319e8c9f6478a91a51726b7bba7f`
+on the PR branch has official releases through v0.0.26. Use the four
+prompts above. To isolate failures, start with the 0.0.24 prompt and
+the first two sentences of prompt 1. Check for plain `blood pkg add csv`
+even when the matching release is unchecked. A tag suffix or GitHub pin
+for this official package fails the installation check.
+
+With 113 words, GPT-5.6 Luna appended a tag and GPT-6 Sol suggested a
+GitHub pin. Explaining that the compiler selects the version fixed the
+first isolated rerun. At 118 and 122 words the older Luna still omitted
+check scope on the mixed prompt. The 130-word version spells out the
+check result and distinguishes revision details from history.
+
+One fresh agent per prompt at low effort, tested in the order below.
+Each model identified the four packages correctly, cited both comparison
+manifests, returned 18 / ansi / bitmap and gave the official command
+for the unchecked release. Counts include the skill download.
+
+| Model | Comparison GETs | Filter GETs | Filter bytes | Unchecked release GETs |
+| --- | ---: | ---: | ---: | ---: |
+| GPT-5.6 Luna | 6 | 3 | 8,918 | 5 |
+| GPT-6 Luna | 6 | 5 | 7,483 | 5 |
+| GPT-6 Sol | 7 | 3 | 4,555 | 8 |
+
+GPT-5.6 Luna requested 25 results. GPT-6 Luna requested two and fetched
+both details. GPT-6 Sol fetched extra history for the unchecked release.
+Some traces omitted query strings, so full filter compliance is unconfirmed.
+Freshness warnings and supporting links outside the comparison were
+inconsistent. Three GPT-6 Luna agents used the same temporary skill path
+with identical contents. Use distinct temporary directories for future runs.
