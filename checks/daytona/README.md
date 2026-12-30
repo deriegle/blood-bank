@@ -2,22 +2,45 @@
 
 The runner pairs each official release with its matching Linux x86-64 compiler. A pass covers offline type checking only. The guest never runs package tests, binaries, examples or installation scripts.
 
+## Update official releases
+
+Start on a clean, current main branch with the local server and indexer built. Install Git, jq and the tools below. Sign in to GitHub CLI and configure push access to origin for PR mode.
+
+```sh
+blood build bank.main -o bank
+blood build indexer.main -o bank-index
+checks/daytona/run.sh update
+```
+
+The last command reads the latest 25 GitHub releases from anomalyco/blood, checks the published Linux SDK digests and lists new stable versions and cached work. It makes no Daytona calls. A response with no overlap with pinned releases requires manual review. For a complete update with an explicit spending limit, run
+
+```sh
+checks/daytona/run.sh update --max-vms 3 --pr
+```
+
+- Blood processes new versions in numeric order. The existing metadata importer checks the Git tag and reads manifests without checking out or running upstream code. The runner binds the catalog commit to the source archive checksum it observes and the GitHub SDK digest. Review these pins in the PR. Upstream GitHub is trusted for initial discovery.
+- Official packages ship together in Blood releases. Each revision is checked with its matching compiler. Community release metadata continues through the existing catalog refresh. Community code is outside the verification scope.
+- A budget of 0 through 12 applies to the entire invocation. One VM runs at a time with one core, 4 GiB and a five-minute lifetime. Only a clean deadline deferral with progress allows continuation. Failures stop the command. A cache hit costs no VM. No scheduled job has the Daytona credential.
+- Omit `--pr` to keep edits local. With `--max-vms 0` the runner may import releases and regenerate the report but cannot start a VM. Exit 3 means more checks are needed. Review local edits and use `--resume-pr` in place of `--pr` on the same main checkout to allow previously generated changes. Each invocation gets its own explicit budget.
+- Once all pins have complete evidence, Blood updates the report and runs `./bank verify`. PR mode stages only the catalog, release pins, versioned result maps and public report. It creates a branch named from the main commit, pushes without force and opens a review PR. No changes means no branch or PR. Resolve Git or PR errors on the generated branch before running again.
+- The same inputs yield the same target keys, order and report. First observation and check timestamps record actual events. Reusing saved results preserves those timestamps.
+
 ## Official releases
 
-The default release is 0.0.28. Pass 0.0.27 to select the preceding release. Both plans are offline and require no credentials.
+The default release is 0.0.28. Pass a pinned compiler such as 0.0.25, 0.0.26 or 0.0.27 to select another release. Both plans are offline and require no credentials.
 
 ```sh
 checks/daytona/run.sh plan official
 checks/daytona/run.sh plan official 0.0.27
 ```
 
-After reviewing a plan, use `checks/daytona/run.sh live official 0.0.27` for one potentially billable attempt. Recheck the plan before starting another VM. Append `--terminal-4g` only for the last terminal check as described below.
+After reviewing a plan, use `checks/daytona/run.sh live official 0.0.27` for one potentially billable attempt. Recheck the plan before starting another VM. Append `--batch-4g` to explicitly request 4 GiB for this attempt, or use `--terminal-4g` for the last terminal check.
 
 The plan checks the local result files before accessing credentials. A fully cached run spends nothing. A live miss uses at most one VM and uploads the SDK and archive once. Use the key and resource limits described below. Each group starts with a fresh home directory and workspace in a new network namespace. A failed group stops the run without labeling individual packages incompatible. Completed groups keep their results. After 175 seconds the runner defers any unstarted group, deletes the VM and returns exit code 3. Review the remaining plan before starting another VM. Inspect the pending marker and confirm deletion before resuming.
 
 The website and planner use [the same catalog](../../data/catalog.json). The planner selects `official: true` entries with the requested release tag. It checks repository, package name, path and exact release commit before building the dependency graph from that revision’s `dependencies` and `test_dependencies`. Test dependencies participate in workspace resolution only. Project popularity, user submissions and untagged observations never grant eligibility. No community source goes to this runner.
 
-The [release pins](official.blood) bind the trusted commit and source and compiler checksums independently of the catalog. Add new releases deliberately after validating those pins and their catalog metadata. Each compiler has its own results map. A stock ephemeral VM is sufficient with the verified SDK and source archives uploaded at runtime.
+The [release pins](releases.json) and [original 0.0.28 fixture](cache.blood) bind the trusted commit and source and compiler checksums independently of the catalog. Review new releases and their catalog metadata together. Each compiler has its own results map. A stock ephemeral VM is sufficient with the verified SDK and source archives uploaded at runtime.
 
 - CSV on 0.0.28 retains its original import check and cache identity. Its fixture must reject a missing type and accept `csv.Options`.
 - Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The UI family and ui.terminal run in separate groups to limit the size of each workspace. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
@@ -29,7 +52,7 @@ Exit 137 means the compiler was killed. It does not establish a type error or id
 
 ## Website publication
 
-After every successful `live official` run, including a full cache hit or the larger terminal check, the runner validates every matching record and atomically replaces `data/official-checks.json` under the same writer lock. The report contains 0.0.28 and includes 0.0.27 when its results map exists. Every included release must be complete. Partial runs leave the previous snapshot in place. Keep incomplete maps local until the checks finish. Commit the generated report alongside the reviewed cache records. CI runs `export official` offline and compares its output with the committed file. A missing, stale or damaged record blocks that check. No scheduled Daytona access or credential is needed.
+After every successful `live official` run, including a full cache hit or the larger terminal check, the runner validates every matching record and atomically replaces `data/official-checks.json` under the same writer lock. Every pinned release must be complete. The 19 exact passing 0.0.25 pilot rows remain in `data/checks.json` and count toward coverage. Their original evidence stays separate from Daytona results. Partial runs leave the previous snapshot in place. Keep incomplete maps local until the checks finish. Commit the generated report alongside the reviewed cache records. CI runs `export official` offline and compares its output with the committed file. A missing, stale or damaged record blocks that check. No scheduled Daytona access or credential is needed.
 
 The server reads the report at startup alongside the existing 0.0.25 evidence. It joins checks by official package ID and commit. A successful deployment from main updates search, API discovery and package pages. The production image contains the report without the runner or its cache.
 
@@ -53,7 +76,7 @@ The first model covers all eight combinations of cache presence, plan mode and a
 
 The local launcher builds and starts the Blood executable. Blood handles arguments, locking, cache keys, eviction, acquisition of pinned archives, VM lifecycle, resource checks, firewall verification and interpreting guest outcomes. It invokes curl for HTTPS with the project credential read from its file, and uses shasum and split for large archives.
 
-The guest receives shell commands assembled by Blood for Linux isolation and the offline workspace fixtures. Bash handles resource limits and shell redirection. The guest SDK runs only offline dependency resolution and type checks. It does not need Clang or a compiled copy of the orchestrator.
+The guest receives shell commands assembled by Blood for Linux isolation and the offline workspace fixtures. Bash handles resource limits and shell redirection. The guest SDK runs only offline dependency resolution and type checks. Blood 0.0.25 accepts `--offline` for locking and rejects it for `check`. Its checks run inside the same isolated network namespace after verifying an empty lock. Later versions also pass `--offline` to `check`. It does not need Clang or a compiled copy of the orchestrator.
 
 ## Run only CSV
 

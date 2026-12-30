@@ -103,11 +103,13 @@ priv fn dispatch(args: Vec<str>)
     -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let action = if args.is_empty() { "plan" } else { args[0].clone() }
+    if action == "update" { return update(args)? }
     let official = args.len()>=2 && args[1]=="official" && (action=="plan" || action=="live")
+    let batch = official && action=="live" && args[args.len()-1]=="--batch-4g"
     let large = official && action=="live" && args[args.len()-1]=="--terminal-4g"
-    let compiler = if official && args.len()>2 && args[2]!="--terminal-4g" { args[2].clone() } else { target().compiler }
+    let compiler = if official && args.len()>2 && args[2]!="--terminal-4g" && args[2]!="--batch-4g" { args[2].clone() } else { target().compiler }
     if official {
-        let count = if large { args.len()-1 } else { args.len() }
+        let count = if large || batch { args.len()-1 } else { args.len() }
         require(count==2 || (count==3 && args[2]==compiler))?
     }
     if action == "export" && args.len()==2 && args[1]=="official" {
@@ -145,7 +147,7 @@ priv fn dispatch(args: Vec<str>)
         save(backend,[target()])?
         return 0
     }
-    live(work,step,plan,if large { 4096 } else { 2048 })
+    live(work,step,plan,if large || batch { 4096 } else { 2048 })
 }
 
 // Hold the same writer lock through publication. Plans, partial runs and

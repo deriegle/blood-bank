@@ -129,6 +129,7 @@ test "a saved group survives eviction of an unrelated package" {
         std.sys.Fs.make_dir_all("results")?
         std.sys.Fs.make_dir_all(STATE)?
         std.sys.Fs.make_dir_all("../../data")?
+        std.sys.Fs.write_atomic("releases.json","[]")?
         std.sys.Fs.write_atomic("../../data/catalog.json",fixture_catalog())?
         let plan = official_plan()?
         assert plan.len() == 7
@@ -232,39 +233,84 @@ test "compiler maps reject mismatched rows and preserve other versions on evicti
 }
 
 test "official selection follows the catalog flag, pinned tag and revision-specific test edges" {
-    let old = release("0.0.27")?
-    let raw = r#"{"packages":[
-        {"id":"csv","name":"csv","path":"pkg/csv","repo":"anomalyco/blood","official":true,"versions":[
-            {"tag":"v0.0.28","sha":"CURRENT","dependencies":[]},
-            {"tag":"v0.0.27","sha":"PRIOR","dependencies":[],"test_dependencies":["verify"]}]},
-        {"id":"verify","name":"verify","path":"pkg/verify","repo":"anomalyco/blood","official":true,"versions":[
-            {"tag":"v0.0.27","sha":"PRIOR","dependencies":[]}]},
-        {"id":"untrusted","official":false,"versions":[{"tag":"v0.0.27","sha":"PRIOR"}]}
-    ]}"#.replace("CURRENT",target().sha).replace("PRIOR",old.sha)
-    let graph = catalog_graph(raw,old)?
-    assert graph.len() == 2
-    let csv = official_target("csv","0.0.27")?
-    assert key(csv) != key(target())
-    let plan = groups(graph,[csv.clone()])?
-    assert plan[0].paths == ["pkg/csv","pkg/verify"]
-    assert workspace_probe(plan[0].paths,csv).contains(old.sha)
-    assert sdk_file(old) != sdk_file(target()) && source_file(old) != source_file(target())
-    assert catalog_graph(raw,target())?.len() == 1
-    for bad in [raw.replace(old.sha,"moved"),raw.replace("pkg/csv","pkg/../csv"),
-                raw.replace("anomalyco/blood","other/blood"),raw.replace("pkg/verify","pkg/unknown")] {
-        let rejected = catalog_graph(bad,old) ?? []
-        assert rejected.is_empty()
-    }
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        let fixture = Pin { compiler: "0.0.27", sha: "1111111111111111111111111111111111111111",
+            sdk_sha256: key(target()), archive_sha256: key(target()) }
+        std.sys.Fs.write_atomic("releases.json","[${std.json.encode(fixture)}]")?
+        let old = release("0.0.27")?
+        let raw = r#"{"packages":[
+            {"id":"csv","name":"csv","path":"pkg/csv","repo":"anomalyco/blood","official":true,"versions":[
+                {"tag":"v0.0.28","sha":"CURRENT","dependencies":[]},
+                {"tag":"v0.0.27","sha":"PRIOR","dependencies":[],"test_dependencies":["verify"]}]},
+            {"id":"verify","name":"verify","path":"pkg/verify","repo":"anomalyco/blood","official":true,"versions":[
+                {"tag":"v0.0.27","sha":"PRIOR","dependencies":[]}]},
+            {"id":"untrusted","official":false,"versions":[{"tag":"v0.0.27","sha":"PRIOR"}]}
+        ]}"#.replace("CURRENT",target().sha).replace("PRIOR",old.sha)
+        let graph = catalog_graph(raw,old)?
+        assert graph.len() == 2
+        let csv = official_target("csv",old)?
+        assert key(csv) != key(target())
+        let plan = groups(graph,[csv.clone()])?
+        assert plan[0].paths == ["pkg/csv","pkg/verify"]
+        assert workspace_probe(plan[0].paths,csv).contains(old.sha)
+        assert sdk_file(old) != sdk_file(target()) && source_file(old) != source_file(target())
+        assert catalog_graph(raw,target())?.len() == 1
+        for bad in [raw.replace(old.sha,"moved"),raw.replace("pkg/csv","pkg/../csv"),
+                    raw.replace("anomalyco/blood","other/blood"),raw.replace("pkg/verify","pkg/unknown")] {
+            let rejected = catalog_graph(bad,old) ?? []
+            assert rejected.is_empty()
+        }
         std.sys.Fs.make_dir_all("results")?
         std.sys.Fs.make_dir_all("../../data")?
         std.sys.Fs.write_atomic("../../data/catalog.json",raw)?
         save("daytona",[target()])?
         assert official_plan()?.is_empty()
         assert official_plan("0.0.27")?.len() == 1
-        save("daytona",[csv.clone(),official_target("verify","0.0.27")?])?
+        save("daytona",[csv.clone(),official_target("verify",old)?])?
         assert official_plan("0.0.27")?.is_empty()
         let report: Vec<PublicCheck> = std.json.decode(official_report()?)?
         assert report.len() == 3 && report[0].compiler == "0.0.28" && report[1].compiler == "0.0.27"
+    }
+}
+
+test "release discovery orders stable versions and rejects changed SDK digests" {
+    let sample = r#"{"draft":false,"prerelease":false,"tag_name":"v0.0.28","assets":[{"name":"blood-0.0.28-linux-x86_64.tar.gz","digest":"sha256:HASH"}]}"#.replace("HASH",target().sdk_sha256)
+    let next = sample.replace("0.0.28","0.0.29")
+    let later = sample.replace("0.0.28","0.0.100")
+    let draft = next.replace("false","true")
+    let raw = "[$later,$draft,$next,$sample]"
+    let todo = candidates(raw,[])?
+    assert todo.len()==2 && todo[0].compiler=="0.0.29" && todo[1].compiler=="0.0.100"
+    for bad in ["[$next]", "[$sample,$next,$next]",raw.replace(target().sdk_sha256,key(target()))] {
+        let result = candidates(bad,[]) ?? []
+        assert result.is_empty()
+    }
+    for invalid in ["0.0.28/..","0.0.29-rc","00.0.28","0.1","0..1"] { assert !stable(invalid) }
+}
+
+test "the pilot only covers exact passes on the matching compiler, revision and platform" {
+    provide { std.sys.MemFs() } {
+        std.sys.Fs.make_dir_all("../../data")?
+        let pin = target()
+        pin.compiler = "0.0.25"
+        let good = PublicCheck { id: "csv", compiler: pin.compiler.clone(), platform: pin.platform.clone(),
+            sha: pin.sha.clone(), status: "passed", checked_at: "2026-12-29T18:40:15Z", lock_sha256: "", harness: "" }
+        let row = std.json.encode(good)
+        for other in [row.replace("passed","unchecked"),row.replace(pin.sha,"wrong"),row.replace(pin.platform,"other"),row.replace("0.0.25","0.0.26")] {
+            std.sys.Fs.write_atomic("../../data/checks.json","[$row,$other]")?
+            assert prior_passes(pin)? == ["csv"]
+        }
+    }
+}
+
+test "0.0.25 keeps offline resolution and both controls with the older check CLI" {
+    let t = target()
+    for v in ["0.0.25","0.0.26","0.0.27","0.0.28"] {
+        t.compiler = v.clone()
+        let script = workspace_probe(["pkg/csv"],t)
+        assert script.contains("blood pkg lock --offline") && script.contains("Lock{deps:[]}")
+        assert script.contains("MissingType") && script.contains("status == 1")
+        let command = if v == "0.0.25" { "blood check" } else { "blood check --offline" }
+        assert script.contains("$command || status=$?") && script.ends_with("$command || exit $?")
     }
 }

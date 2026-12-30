@@ -12,22 +12,53 @@ priv fn member_path(id: str) -> str fails { std.Malformed } {
     if id == "blood_core" { "pkg/core" } else { "pkg/${id.replace(".","/")}" }
 }
 
-// Only release pins live here. Package membership and dependency edges come
-// from the matching catalog revision, never the latest revision by position.
-priv fn release(compiler: str) -> Target fails { std.Malformed } {
-    let t = target()
-    if compiler == t.compiler { return t }
-    require(compiler == "0.0.27")?
-    t.compiler = compiler.clone()
-    t.version = "v$compiler"
-    t.sha = "635fdfc3b31d20361847ba01d5da6d3fd8193937"
-    t.sdk_sha256 = "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a"
-    t.archive_sha256 = "3ee75624f7cc9f10e8790c4fe3839314e252ad5e0d8a8aa97f00e43e10f960ba"
-    t
+@derive(std.Json)
+priv struct Pin { compiler: str, sha: str, sdk_sha256: str, archive_sha256: str }
+
+priv fn hex_value(s: str, size: u64) -> bool {
+    for c in s.chars() { if !(c>=48 && c<=57 || c>=97 && c<=102) { return false } }
+    s.len()==size
 }
 
-priv fn official_target(id: str, compiler: str = "0.0.28") -> Target fails { std.Malformed } {
-    let t = release(compiler)?
+priv fn stable(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len()!=3 { return false }
+    for part in parts {
+        if part.is_empty() || part.len()>9 || part.len()>1 && part.starts_with("0") { return false }
+        for c in part.chars() { if c<48 || c>57 { return false } }
+    }
+    true
+}
+
+priv fn pins() -> Vec<Pin> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let rows: Vec<Pin> = std.json.decode(std.sys.Fs.read_text("releases.json")?)?
+    let seen: Vec<str> = [target().compiler]
+    for row in rows {
+        require(stable(row.compiler) && !seen.contains(row.compiler) && hex_value(row.sha,40) &&
+            hex_value(row.sdk_sha256,64) && hex_value(row.archive_sha256,64))?
+        seen.push(row.compiler.clone())
+    }
+    rows
+}
+
+priv fn release(compiler: str) -> Target needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let t = target()
+    if compiler == t.compiler { return t }
+    for pin in pins()? {
+        if pin.compiler != compiler { continue }
+        t.compiler = compiler.clone()
+        t.version = "v$compiler"
+        t.sha = pin.sha.clone()
+        t.sdk_sha256 = pin.sdk_sha256.clone()
+        t.archive_sha256 = pin.archive_sha256.clone()
+        return t
+    }
+    fail std.Malformed { at: 0 }
+}
+
+priv fn official_target(id: str, pin: Target = target()) -> Target fails { std.Malformed } {
+    let t = pin.clone()
+    let compiler = t.compiler
     if id == "csv" && compiler == "0.0.28" { return t }
     t.id = id.clone()
     let path = member_path(id)?
@@ -69,9 +100,9 @@ priv fn catalog_graph(raw: str, pin: Target) -> Vec<Member> fails { std.json.Bad
     graph
 }
 
-priv fn official_graph(compiler: str) -> Vec<Member> needs { std.sys.Fs }
+priv fn official_graph(pin: Target) -> Vec<Member> needs { std.sys.Fs }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    catalog_graph(std.sys.Fs.read_text("../../data/catalog.json")?,release(compiler)?)?
+    catalog_graph(std.sys.Fs.read_text("../../data/catalog.json")?,pin)?
 }
 
 priv fn closure(graph: Vec<Member>, batch: Vec<Target>) -> Vec<str> fails { std.Malformed } {
@@ -132,11 +163,14 @@ priv fn groups(graph: Vec<Member>, misses: Vec<Target>) -> Vec<Group> fails { st
 
 priv fn official_plan(compiler: str = "0.0.28") -> Vec<Group> needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    let graph = official_graph(compiler)?
+    let pin = release(compiler)?
+    let graph = official_graph(pin)?
+    let reused = prior_passes(pin)?
     let entries = load_results("daytona",compiler)?
     let misses: Vec<Target> = []
     for member in graph {
-        let t = official_target(member.id,compiler)?
+        if reused.contains(member.id) { continue }
+        let t = official_target(member.id,pin)?
         if !entries.contains(key(t)) { misses.push(move t) }
     }
     let plan = groups(graph,misses)?
@@ -145,6 +179,9 @@ priv fn official_plan(compiler: str = "0.0.28") -> Vec<Group> needs { std.sys.Fs
 }
 
 priv fn workspace_probe(paths: Vec<str>, t: Target) -> str {
+    // 0.0.25 supports offline locking but rejects the flag on check itself.
+    // Both invocations still run in the verified loopback-only namespace.
+    let check = if t.compiler == "0.0.25" { "blood check" } else { "blood check --offline" }
     let entries = paths.clone()
     entries.push("control")
     let members = std.json.encode(entries)
@@ -162,9 +199,9 @@ priv fn workspace_probe(paths: Vec<str>, t: Target) -> str {
         "echo 'Workspace { members: $members }' > workspace.blood",
         "blood pkg lock --offline",
         r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
-        "status=0", "blood check --offline || status=$?", "[[ $$status == 1 ]]",
+        "status=0", "$check || status=$?", "[[ $$status == 1 ]]",
         "sed -i 's/MissingType/u64/' control/main.blood",
-        "blood check --offline || exit $?"
+        "$check || exit $?"
     ],"\n")
 }
 
@@ -182,12 +219,29 @@ priv struct PublicCheck {
     harness: str
 }
 
+// The original pilot remains independently published in data/checks.json.
+priv fn prior_passes(pin: Target) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let ids: Vec<str> = []
+    if pin.compiler == "0.0.25" {
+        let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/checks.json")?)?
+        for row in rows {
+            if row.compiler == pin.compiler && row.sha == pin.sha && row.platform == pin.platform && row.status == "passed" {
+                ids.push(row.id.clone())
+            }
+        }
+    }
+    ids
+}
+
 priv fn release_rows(compiler: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    let graph = official_graph(compiler)?
+    let pin = release(compiler)?
+    let graph = official_graph(pin)?
+    let reused = prior_passes(pin)?
     let entries = load_results("daytona",compiler)?
     let rows: Vec<str> = []
     for member in graph {
-        let t = official_target(member.id,compiler)?
+        if reused.contains(member.id) { continue }
+        let t = official_target(member.id,pin)?
         let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: rows.len() } }
         let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
         rows.push(std.json.encode(PublicCheck {
@@ -202,8 +256,8 @@ priv fn release_rows(compiler: str) -> Vec<str> needs { std.sys.Fs } fails { std
 
 priv fn official_report() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let rows = release_rows("0.0.28")?
-    if std.sys.Fs.exists("results/0.0.27.results.json")? {
-        for row in release_rows("0.0.27")? { rows.push(row.clone()) }
+    for pin in pins()? {
+        for row in release_rows(pin.compiler)? { rows.push(row.clone()) }
     }
     let body = std.text.join(rows,",\n  ")
     "[\n  $body\n]\n"
