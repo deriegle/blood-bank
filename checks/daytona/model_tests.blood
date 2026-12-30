@@ -38,27 +38,37 @@ priv struct Trace {
     isolated: bool = false
     uploaded: bool = false
     passed: bool = false
+    limit: u64 = 1
+    groups: u64 = 0
     saved: bool = false
+    deferred: bool = false
     cleanup: bool = false
     invalid: bool = false
 }
 
 @derive(Copy)
-priv enum Outcome { Ok, Fail, PartialCreate }
+priv enum Outcome { Ok, Fail, PartialCreate, Deadline }
 
 @derive(Copy)
 priv struct LifecycleModel {}
 
 impl verify.Model<Trace,Outcome> for LifecycleModel {
-    fn init(_m: Self, mut out: Vec<Trace>) { out.push(Trace {}) }
+    fn init(_m: Self, mut out: Vec<Trace>) { for n in 1..=8 { out.push(Trace { limit: n }) } }
     fn actions(_m: Self, s: Trace, mut out: Vec<Outcome>) {
         if s.next == .Done || s.next == .Failed { return }
         out.push(.Ok)
         out.push(.Fail)
         if s.next == .Create { out.push(.PartialCreate) }
+        if s.next == .Check { out.push(.Deadline) }
     }
     fn step(_m: Self, s: Trace, outcome: Outcome) -> Option<Trace> {
         let t = s
+        if outcome is .Deadline {
+            t.next = admit_group(175000000000)
+            t.deferred = true
+            t.invalid = t.next != .Delete || !s.uploaded || s.saved
+            return .Some(t)
+        }
         let ok = outcome is .Ok
         match s.next {
             .Prepare => (),
@@ -71,11 +81,15 @@ impl verify.Model<Trace,Outcome> for LifecycleModel {
             .Isolate => { t.invalid = !s.verified; t.isolated = ok },
             .Upload => { t.invalid = !s.isolated; t.uploaded = ok },
             .Check => { t.invalid = !s.uploaded; t.passed = ok },
-            .Save => { t.invalid = !s.passed; t.saved = ok },
+            .Save => {
+                t.invalid = !s.passed || s.groups >= s.limit
+                t.saved = ok && s.groups + 1 == s.limit
+                if ok { t.groups += 1; t.passed = false }
+            },
             .Delete | .CleanupFailedRun => { t.invalid = !s.created || s.cleanup; t.cleanup = true },
             _ => { t.invalid = true }
         }
-        t.next = advance(s.next,ok,t.created)
+        t.next = advance(s.next,ok,t.created,s.groups + 1 < s.limit)
         .Some(t)
     }
 }
@@ -83,15 +97,20 @@ impl verify.Model<Trace,Outcome> for LifecycleModel {
 @tag("model")
 test "a paid run never uploads before isolation or caches a failure and always attempts cleanup with an ID" {
     let space = verify.spec<LifecycleModel,Trace,Outcome>(LifecycleModel {}).explore(.{ name: "daytona" })
-    assert space.states_len() == 23
+    assert space.states_len() == 460
     let completed: u64 = 0
+    let deferred: u64 = 0
     for i in 0..space.states_len() {
         let s = space.get_cloned(i) ?? Trace { invalid: true }
         assert !s.invalid
-        if s.next == .Done { assert s.saved && s.cleanup; completed += 1 }
+        if s.next == .Done {
+            assert s.cleanup
+            if s.deferred { assert !s.saved && s.groups < s.limit; deferred += 1 }
+            else { assert s.saved && s.groups == s.limit; completed += 1 }
+        }
         if s.next == .Failed && s.created { assert s.cleanup }
         // A crash after a create leaves the durable marker or a cache hit.
         if s.created { assert first(s.saved,false,s.reserved) != .Prepare }
     }
-    assert completed == 1
+    assert completed == 8 && deferred == 36
 }

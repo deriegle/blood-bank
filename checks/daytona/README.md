@@ -1,6 +1,24 @@
 # Daytona compatibility pilot
 
-This manual pilot checks the official CSV package from Blood v0.0.28 with the Linux x86-64 compiler from that release. The compiler must reject a missing type and accept `csv.Options` in a fresh workspace with no external dependencies. No package tests, binaries, examples or installation scripts run. A pass covers this import only. Third-party inputs are out of scope.
+Two manual commands check reviewed first-party sources with the pinned Linux x86-64 Blood 0.0.28 compiler. Neither runs package tests, binaries, examples or installation scripts. A pass covers offline type checking only. Third-party inputs and other releases are out of scope.
+
+## Official release
+
+From the repository root, preview the work before choosing the paid command.
+
+```sh
+checks/daytona/run.sh plan official
+checks/daytona/run.sh live official
+checks/daytona/run.sh plan official
+```
+
+The plan checks the local result files before accessing credentials. A fully cached run spends nothing. A live miss uses at most one VM and uploads the SDK and archive once. Use the key and resource limits described below. Each group starts with a fresh home directory and workspace in a new network namespace. A failed group stops the run without labeling individual packages incompatible. Completed groups keep their results. After 175 seconds the runner defers any unstarted group, deletes the VM and returns exit code 3. Review the remaining plan before starting another VM. Inspect the pending marker and confirm deletion before resuming.
+
+[official.json](official.json) lists 128 package names and their direct dependencies, including test dependencies, from the checksum-pinned v0.0.28 archive. The scope is the official catalog entries at this revision. It excludes examples and older tags. When updating the release, review the manifest names, paths and dependency graph against the new pinned source before enabling live runs.
+
+- CSV retains its original import check and cache identity. Its fixture must reject a missing type and accept `csv.Options`.
+- Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
+- Results are keyed per target. A cached package can still be required as a dependency of a missing target. Only the missing targets receive new records. The package graph, compiler and SDK come from pinned inputs. A change to the probe semantics requires a new contract.
 
 ## Review without spending
 
@@ -14,15 +32,15 @@ checks/daytona/run.sh plan
 
 CI fetches the locked verify dependency, then runs tests with in-memory records and checks the local plan. No Daytona credentials are needed. The application does not include the pilot or its test dependency.
 
-The first model covers all eight combinations of cache presence, plan mode and a pending attempt. The second explores 23 lifecycle states through the same transition function the runner uses, including failed creation with a known ID and failure to confirm deletion. It checks that uploads follow isolation, saving follows both controls, and known VMs reach a deletion attempt. These tests model the control flow. Provider behavior and process termination still require integration testing.
+The first model covers all eight combinations of cache presence, plan mode and a pending attempt. The second explores 460 lifecycle states for plans of one through eight groups. It exercises the production transitions for partial creation, a deadline before each group, and failure to confirm deletion. It checks that uploads follow isolation, saving follows both controls, and known VMs reach a deletion attempt. These tests model the control flow. Provider behavior and process termination still require integration testing.
 
 ## What runs where
 
 The local launcher builds and starts the Blood executable. Blood handles arguments, locking, cache keys, eviction, acquisition of pinned archives, VM lifecycle, resource checks, firewall verification and interpreting guest outcomes. It invokes curl for HTTPS with the project credential read from its file, and uses shasum and split for large archives.
 
-The guest receives shell commands assembled by Blood for Linux isolation and the offline CSV fixture. Bash handles resource limits and shell redirection. The guest SDK runs only offline dependency resolution and type checks. It does not need Clang or a compiled copy of the orchestrator.
+The guest receives shell commands assembled by Blood for Linux isolation and the offline workspace fixtures. Bash handles resource limits and shell redirection. The guest SDK runs only offline dependency resolution and type checks. It does not need Clang or a compiled copy of the orchestrator.
 
-## Run one check
+## Run only CSV
 
 ```sh
 checks/daytona/run.sh live
@@ -48,7 +66,7 @@ checks/daytona/run.sh invalidate daytona --compiler 0.0.28
 
 The runner moves matching JSON to ignored local storage. Review the deletion in Git. Restore the tracked file to undo it. The original 0.0.25 pilot and public evidence in `data/checks.json` stay separate. This pilot never schedules those older checks or publishes the new result to the site.
 
-For the official fixture only, `checks/daytona/run.sh docker-check docker` builds the minimal local image and runs with networking disabled. Its ignored cache is independent. Use `invalidate docker` with the same filters to test eviction without spending.
+For the CSV fixture only, `checks/daytona/run.sh docker-check docker` builds the minimal local image and runs with networking disabled. Its ignored cache is independent. Use `invalidate docker` with the same filters to test eviction without spending.
 
 ## Isolation
 

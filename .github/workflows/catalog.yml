@@ -76,6 +76,7 @@ jobs:
           blood lint --dead --entry pilot.main
           blood build -o "$RUNNER_TEMP/pilot"
           "$RUNNER_TEMP/pilot" plan
+          "$RUNNER_TEMP/pilot" plan official
       - name: Restore trusted incremental crawl state
         if: github.ref == 'refs/heads/main' && inputs.refresh
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5

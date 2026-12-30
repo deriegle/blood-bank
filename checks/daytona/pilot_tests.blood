@@ -38,21 +38,21 @@ test "targeted eviction, backend separation and durable reuse" {
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("results")?
         std.sys.Fs.make_dir_all(STATE)?
-        assert !lookup("daytona")?
-        save("daytona")?
-        assert lookup("daytona")?
-        assert !lookup("docker")?
+        assert !lookup("daytona",target())?
+        save("daytona",target())?
+        assert lookup("daytona",target())?
+        assert !lookup("docker",target())?
         invalidate("daytona",["invalidate","daytona","--compiler","0.0.27"])?
-        assert lookup("daytona")?
+        assert lookup("daytona",target())?
         invalidate("daytona",["invalidate","daytona","--package","csv","--version","0.0.28","--compiler","v0.0.28"])?
-        assert !lookup("daytona")?
+        assert !lookup("daytona",target())?
     }
 }
 
 test "real cache hit requires no credential and corrupt evidence cannot trigger work" {
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
         std.sys.Fs.make_dir_all("results")?
-        save("daytona")?
+        save("daytona",target())?
         assert pilot(["live"])? == 0
         std.sys.Fs.write_atomic("results/${key(target())}.json","{}")?
         let code = pilot(["live"]) ?? 2
@@ -92,4 +92,63 @@ test "eviction filters are conjunctive and an empty filter cannot wipe evidence"
     assert matches(Filter { id: "csv" },t)
     assert !matches(Filter { id: "csv", compiler: "0.0.25" },t)
     assert !matches(Filter { id: "redis", version: "v0.0.28" },t)
+}
+
+test "official groups are dependency closed and exclude cached targets" {
+    let graph: Vec<Member> = [
+        Member { id: "http", deps: ["tls","tls.io"] },
+        Member { id: "tls.io", deps: ["tls"] },
+        Member { id: "tls", deps: ["verify"] },
+        Member { id: "verify", deps: [] }
+    ]
+    let plan = groups(graph,[official_target("http")?])?
+    assert plan.len() == 1 && plan[0].targets.len() == 1
+    assert plan[0].paths == ["pkg/http","pkg/tls","pkg/tls/io","pkg/verify"]
+    assert key(official_target("csv")?) == key(target())
+    assert key(official_target("http")?) != key(target())
+    assert member_path("blood_core")? == "pkg/core"
+    for bad in ["", "../csv", "csv;false", "a..b", "x'","a/b"] {
+        assert (member_path(bad) ?? "") == ""
+    }
+    let invalid = closure(graph,[official_target("unknown")?]) ?? []
+    assert invalid.is_empty()
+}
+
+test "a saved group survives eviction of an unrelated package" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all(STATE)?
+        let graph: Vec<Member> = []
+        for i in 0..128 { graph.push(Member { id: "lib$i", deps: [] }) }
+        std.sys.Fs.write_atomic("official.json",std.json.encode(graph))?
+        let plan = official_plan()?
+        assert plan.len() == 7
+        for t in plan[0].targets { save("daytona",t)? }
+        let rest = official_plan()?
+        assert rest.len() == 6 && rest[0].targets[0].id == "lib20"
+        for group in rest { for t in group.targets { save("daytona",t)? } }
+        assert official_plan()?.is_empty()
+        assert pilot(["live","official"])? == 0
+        assert !std.sys.Fs.exists(PENDING)?
+        std.sys.Fs.write_atomic(PENDING,"pending")?
+        invalidate("daytona",["invalidate","daytona","--package","lib57"])?
+        assert pilot(["live","official"])? == 1
+        let retry = official_plan()?
+        assert retry.len() == 1 && retry[0].targets.len() == 1
+        assert retry[0].targets[0].id == "lib57"
+    }
+}
+
+test "each offline group keeps the compiler cache outside the workspace" {
+    let script = workspace_probe(["pkg/ansi"])
+    assert script.contains("cd \"$$HOME/work\"")
+    assert script.contains("blood pkg lock --offline")
+    assert script.contains("blood check --offline")
+    assert script.contains("MissingType")
+}
+
+test "a new group must fit before the guest and cleanup deadlines" {
+    assert admit_group(174999999999) == .Check
+    assert admit_group(175000000000) == .Delete
+    assert admit_group(300000000000) == .Delete
 }

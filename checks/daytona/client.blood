@@ -102,18 +102,18 @@ priv fn exited(reply: str) -> bool fails { std.json.Bad } {
 }
 
 priv fn guest(c: Client, script: str, seconds: u64)
-    needs { std.sys.Fs, std.sys.Process } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
     let cmd = launcher(script,seconds)
     let reply = request(c,"POST","/processes?waitMs=${cmd.timeoutMs+2000}",.Json(std.json.encode(cmd)))?
     let result = std.json.Cursor.new(reply)
-    if result.field("state")?.as_str()? == "terminal" { require(exited(reply)?)?; return }
+    if result.field("state")?.as_str()? == "terminal" { check_exit(reply)?; return }
     let id = result.field("id")?.as_str()?
     require(atom(id,false))?
-    require(exited(request(c,"GET","/processes/$id/wait?timeoutMs=${cmd.timeoutMs}")?)?)?
+    check_exit(request(c,"GET","/processes/$id/wait?timeoutMs=${cmd.timeoutMs}")?)?
 }
 
 priv fn upload(c: Client, name: str, file: str)
-    needs { std.sys.Fs, std.sys.Process } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
     let _ = execute("split",["-b","16777216",file.clone(),"${c.work}/part-"])?
     for item in std.sys.Fs.list(c.work)? {
         if !item.name.starts_with("part-") { continue }
@@ -123,4 +123,12 @@ priv fn upload(c: Client, name: str, file: str)
         std.sys.Fs.remove(path)?
     }
     guest(c,"cat $name.part-* > $name",15)?
+}
+
+// Return only a bounded numeric diagnostic. Never print command output or API replies.
+priv fn check_exit(reply: str) needs { std.sys.Stdio } fails { std.json.Bad, std.Malformed } {
+    if exited(reply)? { return }
+    let code = std.json.Cursor.new(reply).field("exitCode")?.as_u64() ?? 256
+    std.sys.Stdio.eprintln("Guest check failed (exit $code)")
+    fail std.Malformed { at: 0 }
 }
