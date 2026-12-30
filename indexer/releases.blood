@@ -147,7 +147,7 @@ priv fn import_release(repo: str, source_tag: Tag, dir: str) needs { std.sys.Fs,
         let evidence = documentation(root,prefix,signatures)?
         let v = records.Revision { tag: tag.clone(), sha: sha.clone(), published_at: date.clone(),
             release_url: if official_repo { "https://github.com/$repo/releases/tag/$tag" } else { "" },
-            dependencies: item.dependencies.clone(), capabilities: item.capabilities.clone(),
+            dependencies: item.dependencies.clone(), test_dependencies: item.test_dependencies.clone(), capabilities: item.capabilities.clone(),
             capabilities_declared: item.capabilities_declared, ffi: item.ffi, documentation: .Some(evidence.clone()) }
         add_revision(mut p,v)?
         p.manifest = .None

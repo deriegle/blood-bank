@@ -112,7 +112,9 @@ priv fn evidence_rows(p: records.Library, v: records.Revision) -> html.Html {
             else if c.status == "unchecked" { "Unsupported fixture" }
             else { std.text.replace(c.status,"_"," ") }
         let date = c.checked_at.split("T")[0].clone()
-        html"<dd>$status · Blood ${c.compiler} · Linux x86-64 · $date<br>Offline fixture only. Runtime behavior and safety are untested.</dd>"
+        let context = if c.status == "passed" { "Checked offline in an isolated Linux x86-64 sandbox." }
+            else { "Compatibility with Linux x86-64 is unconfirmed." }
+        html"<dd>$status · Blood ${c.compiler} · $date<br>$context Runtime behavior and safety are untested.</dd>"
     } else { html"<dd>Unchecked for this revision</dd>" }
     let license = html"<dd>Unknown</dd>"
     if v.documentation is .Some(doc) {

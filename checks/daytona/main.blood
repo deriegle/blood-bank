@@ -27,27 +27,27 @@ priv fn advance(step: Step, success: bool, has_id: bool, more: bool) -> Step {
 priv fn perform(mut c: Client, step: Step, group: Group)
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    let t = target()
+    let t = group.targets[0]
     match step {
         .Prepare => {
             c.key_file = credential()?
-            stage_inputs(c.work)?
+            stage_inputs(c.work,t)?
         }
         .Reserve => std.sys.Fs.write_atomic(PENDING,"creating")?,
         .Create => create(mut c)?,
         .Verify => ready(mut c)?,
         .Isolate => guest(c,std.sys.Fs.read_text("isolation.sh")?,20)?,
         .Upload => {
-            upload(c,"sdk.tgz","$STATE/sdk/sdk.tgz")?
+            upload(c,"sdk.tgz",sdk_file(t))?
             guest(c,"echo '${t.sdk_sha256}  sdk.tgz' | sha256sum -c - && mkdir sdk && tar -xzf sdk.tgz -C sdk",40)?
-            upload(c,"blood.tgz","$STATE/source.tgz")?
+            upload(c,"blood.tgz",source_file(t))?
         }
         .Check => {
             let script = std.text.join([
                 std.sys.Fs.read_text("isolation.sh")?,
                 "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
                 "export PATH=/tmp/sdk:/usr/bin:/bin",
-                if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths) }
+                if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths,t) }
             ],"\n")
             guest(c,script,100)?
         }
@@ -103,21 +103,28 @@ priv fn dispatch(args: Vec<str>)
     -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let action = if args.is_empty() { "plan" } else { args[0].clone() }
-    let large = args.len()==3 && args[0]=="live" && args[1]=="official" && args[2]=="--terminal-4g"
+    if action == "update" { return update(args)? }
+    let official = args.len()>=2 && args[1]=="official" && (action=="plan" || action=="live")
+    let batch = official && action=="live" && args[args.len()-1]=="--batch-4g"
+    let large = official && action=="live" && args[args.len()-1]=="--terminal-4g"
+    let compiler = if official && args.len()>2 && args[2]!="--terminal-4g" && args[2]!="--batch-4g" { args[2].clone() } else { target().compiler }
+    if official {
+        let count = if large || batch { args.len()-1 } else { args.len() }
+        require(count==2 || (count==3 && args[2]==compiler))?
+    }
     if action == "export" && args.len()==2 && args[1]=="official" {
         std.sys.Stdio.write_out(official_report()?)?
         return 0
     }
-    let official = large || args.len()==2 && args[1]=="official" && (action=="plan" || action=="live")
     let backend = if official || args.len()<2 { "daytona" } else { args[1].clone() }
     require(backend == "docker" || backend == "daytona")?
     std.sys.Fs.make_dir_all(results(backend))?
     if action == "invalidate" { invalidate(backend,args)?; return 0 }
-    require((action == "plan" && args.len()<=2) || (action == "live" && (args.len()==1 || official)) ||
+    require((action == "plan" && (args.len()<=2 || official)) || (action == "live" && (args.len()==1 || official)) ||
         (action == "docker-check" && args.len()==2 && backend=="docker"))?
     let plan: Vec<Group> = []
     if official {
-        plan = official_plan()?
+        plan = official_plan(compiler)?
     } else {
         let hit = lookup(backend,target())?
         let label = if hit { "hit" } else { "miss" }
@@ -135,12 +142,12 @@ priv fn dispatch(args: Vec<str>)
     require(work.starts_with(prefix) && atom(work[prefix.len()..],false))?
     defer std.sys.Fs.remove_tree(work) catch { _ => std.sys.Stdio.eprintln("Check private work directory") }
     if backend == "docker" {
-        stage_inputs(work)?
+        stage_inputs(work,target())?
         docker()?
         save(backend,[target()])?
         return 0
     }
-    live(work,step,plan,if large { 4096 } else { 2048 })
+    live(work,step,plan,if large || batch { 4096 } else { 2048 })
 }
 
 // Hold the same writer lock through publication. Plans, partial runs and

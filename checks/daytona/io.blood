@@ -32,11 +32,18 @@ priv fn stage(input: Archive, work: str) needs { std.sys.Process, std.sys.Fs } f
     std.sys.Fs.rename(tmp,path)?
 }
 
-priv fn stage_inputs(work: str) needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let t = target()
+priv fn sdk_file(t: Target) -> str {
+    if t.compiler == "0.0.28" { "$STATE/sdk/sdk.tgz" } else { "$STATE/sdk-${t.compiler}.tgz" }
+}
+
+priv fn source_file(t: Target) -> str {
+    if t.compiler == "0.0.28" { "$STATE/source.tgz" } else { "$STATE/source-${t.compiler}.tgz" }
+}
+
+priv fn stage_inputs(work: str, t: Target) needs { std.sys.Process, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     std.sys.Fs.make_dir_all("$STATE/sdk")?
-    stage(Archive { path: "$STATE/sdk/sdk.tgz", url: "https://github.com/anomalyco/blood/releases/download/v${t.compiler}/blood-${t.compiler}-linux-x86_64.tar.gz", digest: t.sdk_sha256.clone() },work)?
-    stage(Archive { path: "$STATE/source.tgz", url: "https://codeload.github.com/anomalyco/blood/tar.gz/${t.sha}", digest: t.archive_sha256.clone() },work)?
+    stage(Archive { path: sdk_file(t), url: "https://github.com/anomalyco/blood/releases/download/v${t.compiler}/blood-${t.compiler}-linux-x86_64.tar.gz", digest: t.sdk_sha256.clone() },work)?
+    stage(Archive { path: source_file(t), url: "https://codeload.github.com/anomalyco/blood/tar.gz/${t.sha}", digest: t.archive_sha256.clone() },work)?
 }
 
 priv fn atom(value: str, token: bool) -> bool {

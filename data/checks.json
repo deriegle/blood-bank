@@ -110,16 +110,6 @@
     "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
   },
   {
-    "id": "gguf",
-    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
-    "status": "resolution_failed",
-    "checked_at": "2026-12-29T18:41:06Z",
-    "platform": "linux-x86_64",
-    "compiler": "0.0.25",
-    "lock_sha256": "7865c0cf1c521426a498dfce7b9759f91627e4301c70fd37c89a7f6f070a517c",
-    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
-  },
-  {
     "id": "graph",
     "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
     "status": "passed",
@@ -137,26 +127,6 @@
     "platform": "linux-x86_64",
     "compiler": "0.0.25",
     "lock_sha256": "bb1d0ffb3090427947417258b29c5d0229c6ab50071ccee1532a9b268ecb8df4",
-    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
-  },
-  {
-    "id": "http",
-    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
-    "status": "unchecked",
-    "checked_at": "2026-12-29T18:42:37Z",
-    "platform": "linux-x86_64",
-    "compiler": "0.0.25",
-    "lock_sha256": "c5092dcbad6db39fba2e2bf9aaf8dce97de295ca965924291b59a0dc754e7784",
-    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
-  },
-  {
-    "id": "image",
-    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
-    "status": "resolution_failed",
-    "checked_at": "2026-12-29T18:41:33Z",
-    "platform": "linux-x86_64",
-    "compiler": "0.0.25",
-    "lock_sha256": "03ce6e793704ed3bb08eb63867c55219bb817f1ac3a15cf9008f121e2f8c8be3",
     "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
   },
   {
@@ -187,26 +157,6 @@
     "platform": "linux-x86_64",
     "compiler": "0.0.25",
     "lock_sha256": "d361830c141edab0123363ba0682667f93732342b011380cddd3a265feeda896",
-    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
-  },
-  {
-    "id": "redis",
-    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
-    "status": "unchecked",
-    "checked_at": "2026-12-29T18:42:37Z",
-    "platform": "linux-x86_64",
-    "compiler": "0.0.25",
-    "lock_sha256": "60d03a6040f06a37302181dd5aca424235f52339cda153dcd17a2fb938d54d8f",
-    "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
-  },
-  {
-    "id": "regex",
-    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
-    "status": "resolution_failed",
-    "checked_at": "2026-12-29T18:42:13Z",
-    "platform": "linux-x86_64",
-    "compiler": "0.0.25",
-    "lock_sha256": "9715a70bf2ea2242e59420d226c17aae09f1b3b20ecda4424995c4bd459bc46e",
     "harness": "31aa095cd4db86a6a0c0c161d83a809d383a65d991709a3f29373e45f5c93a6f"
   },
   {

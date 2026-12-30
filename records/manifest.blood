@@ -6,6 +6,8 @@ namespace records
 pub struct Manifest {
     name: str
     dependencies: Vec<str>
+    @std.Json(omit_empty)
+    test_dependencies: Vec<str> = []
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool
@@ -78,6 +80,7 @@ pub fn parse_manifest(source: str) -> Manifest {
             if word.len() > 2 && word.byte(0) == 34 && word.byte(word.len() - 1) == 34 {
                 let name = word[1..word.len() - 1].clone()
                 if depth == 1 { record.name = move name }
+                else if field == "test_deps" { record.test_dependencies.push(move name) }
                 else { direct = name.clone(); record.dependencies.push(move name) }
             }
             next_name = false
@@ -97,6 +100,8 @@ pub fn parse_manifest(source: str) -> Manifest {
             if word == "ffi" { record.ffi = true }
         } else if depth == 2 && field == "caps" {
             record.capabilities.push(word.clone())
+        } else if depth == 3 && field == "test_deps" {
+            next_name = word == "name"
         } else if depth == 3 && field == "deps" {
             next_name = word == "name"
             if origin == "." && word == "Blood" { bundled = true }
@@ -120,6 +125,7 @@ test "only direct dependencies and explicit package capabilities" {
     """)
     assert item.name == "app"
     assert item.dependencies == ["tls.io", "csv"]
+    assert item.test_dependencies == ["verify"]
     assert item.capabilities == ["Net", "Fs"]
     assert item.capabilities_declared
     assert item.ffi
