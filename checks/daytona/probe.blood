@@ -1,0 +1,32 @@
+namespace pilot
+
+// Construct an offline fixture from reviewed constants only. The guest needs
+// no build toolchain. Each command is guarded by the guest shell's errexit.
+priv fn fixture(symbol: str) -> str {
+    "printf '%s\\n' 'namespace bank_probe' 'pub fn imported(value: csv.$symbol) -> bool { true }' > app/main.blood"
+}
+
+priv fn probe(archive: str) -> str {
+    let t = target()
+    let commands: Vec<str> = [
+        "set -euo pipefail", "umask 077", "[[ $(id -u) != 0 && $(uname -m) == x86_64 ]]",
+        "ulimit -c 0", "ulimit -n 128", "ulimit -f 262144", "ulimit -u 64",
+        "export HOME", "HOME=$(mktemp -d)", "mkdir \"$$HOME/work\"", "cd \"$$HOME/work\"",
+        "[[ $(blood --version) == 'blood ${t.compiler} '* ]]", "mkdir app",
+        "tar -xz --no-same-owner --no-same-permissions --strip-components=1 -f $archive blood-${t.sha}/pkg/csv",
+        "[[ -z $(find pkg ! -type f ! -type d -print -quit) ]]",
+        r#"echo 'Workspace { members: ["app","pkg/csv"] }' > workspace.blood"#,
+        r#"echo 'Package { name: "bank_probe", deps: [Dep { name: "csv", source: .Path { path: "../pkg/csv" }, caps: [] }] }' > app/package.blood"#,
+        "blood pkg lock --offline",
+        r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
+        fixture("IntentionallyMissingType"), "status=0", "blood check || status=$?", "[[ $$status == 1 ]]",
+        fixture("Options"), "blood check"
+    ]
+    std.text.join(commands,"\n")
+}
+
+priv fn docker() needs { std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    let _ = execute("docker",["build","--network","none","--platform","linux/amd64","-t","bb-check-csv28","-f","Dockerfile","$STATE/sdk"])?
+    // Redirect the verified archive via stdin. No mount or socket enters the container.
+    let _ = execute("/bin/bash",["-c",r#"exec docker run --rm -i --pull never --network none --platform linux/amd64 --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges --read-only --memory 1536m --memory-swap 1536m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nodev,nosuid,size=512m,mode=1777 --log-driver none bb-check-csv28 timeout -k 2 100 bash -c "$1" < "$2""#,"docker",probe("-"),"$STATE/source.tgz"])?
+}

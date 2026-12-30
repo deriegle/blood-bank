@@ -1,0 +1,119 @@
+namespace pilot
+
+@derive(Eq, Hash, Copy, Show)
+priv enum Step {
+    Hit, Plan, Blocked, Prepare, Reserve, Create, Verify, Isolate, Upload, Check,
+    Save, Delete, CleanupFailedRun, Done, Failed
+}
+
+priv fn first(hit: bool, plan: bool, pending: bool) -> Step {
+    if hit { .Hit } else if plan { .Plan } else if pending { .Blocked } else { .Prepare }
+}
+
+// No transition can issue a second create. Any failure after provisioning
+// goes through deletion, even if saving the result itself failed.
+priv fn advance(step: Step, success: bool, has_id: bool) -> Step {
+    if !success {
+        if has_id && step != .Delete && step != .CleanupFailedRun { return .CleanupFailedRun }
+        return .Failed
+    }
+    match step {
+        .Prepare => .Reserve, .Reserve => .Create, .Create => .Verify, .Verify => .Isolate,
+        .Isolate => .Upload, .Upload => .Check, .Check => .Save, .Save => .Delete,
+        .Delete => .Done, _ => .Failed
+    }
+}
+
+priv fn perform(mut c: Client, step: Step)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let t = target()
+    match step {
+        .Prepare => {
+            c.key_file = credential()?
+            stage_inputs(c.work)?
+        }
+        .Reserve => std.sys.Fs.write_atomic(PENDING,"creating")?,
+        .Create => create(mut c)?,
+        .Verify => ready(mut c)?,
+        .Isolate => guest(c,std.sys.Fs.read_text("isolation.sh")?,20)?,
+        .Upload => {
+            upload(c,"sdk.tgz","$STATE/sdk/sdk.tgz")?
+            guest(c,"echo '${t.sdk_sha256}  sdk.tgz' | sha256sum -c - && mkdir sdk && tar -xzf sdk.tgz -C sdk",40)?
+            upload(c,"blood.tgz","$STATE/source.tgz")?
+        }
+        .Check => {
+            let script = std.text.join([
+                std.sys.Fs.read_text("isolation.sh")?,
+                "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
+                "export PATH=/tmp/sdk:/usr/bin:/bin",
+                probe("/tmp/blood.tgz")
+            ],"\n")
+            guest(c,script,100)?
+        }
+        .Save => save("daytona")?,
+        .Delete => {
+            destroy(c)?
+            std.sys.Fs.remove(PENDING)?
+        }
+        .CleanupFailedRun => destroy(c)?,
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+priv fn live(work: str, initial: Step) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let c = Client { work: work.clone() }
+    let step = initial
+    while step != .Done && step != .Failed {
+        std.sys.Stdio.eprintln("Daytona: $step")
+        let success = true
+        perform(mut c,step) catch { _ => {
+            std.sys.Stdio.eprintln("Failed at $step. Inspect Daytona before clearing the pending marker.")
+            success = false
+        } }
+        step = advance(step,success,!c.id.is_empty())
+    }
+    if step == .Done { std.sys.Stdio.eprintln("Passed, saved and deleted sandbox."); return 0 }
+    1
+}
+
+priv fn pilot(args: Vec<str>)
+    -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let action = if args.is_empty() { "plan" } else { args[0].clone() }
+    let backend = if args.len()<2 { "daytona" } else { args[1].clone() }
+    require(backend == "docker" || backend == "daytona")?
+    std.sys.Fs.make_dir_all(results(backend))?
+    if action == "invalidate" { invalidate(backend,args)?; return 0 }
+    require((action == "plan" && args.len()<=2) || (action == "live" && args.len()==1) ||
+        (action == "docker-check" && args.len()==2 && backend=="docker"))?
+    let step = first(lookup(backend)?,action=="plan",backend=="daytona" && std.sys.Fs.exists(PENDING)?)
+    let label = if step == .Hit { "hit" } else { "miss" }
+    std.sys.Stdio.eprintln("$backend csv v0.0.28 on Blood 0.0.28: cache $label")
+    if step == .Hit || step == .Plan { return 0 }
+    if step == .Blocked { std.sys.Stdio.eprintln("Review the pending Daytona attempt."); return 1 }
+    let work = execute("mktemp",["-d","$STATE/work.XXXXXXXX"])?.trim().clone()
+    let prefix = "$STATE/work."
+    require(work.starts_with(prefix) && atom(work[prefix.len()..],false))?
+    defer std.sys.Fs.remove_tree(work) catch { _ => std.sys.Stdio.eprintln("Check private work directory") }
+    if backend == "docker" {
+        stage_inputs(work)?
+        docker()?
+        save(backend)?
+        return 0
+    }
+    live(work,step)
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all(STATE)?
+        let .Some(lock) = std.sys.Fs.try_lock_path("$STATE/pilot-run")? else {
+            std.sys.Stdio.eprintln("Another check is active.")
+            return 1
+        }
+        defer lock.release()
+        pilot(std.os.args())?
+    }
+}

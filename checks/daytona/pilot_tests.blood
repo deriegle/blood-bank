@@ -1,0 +1,95 @@
+namespace pilot
+
+test "VM reservation and launcher cap resources and drop privileges before Bash" {
+    let spec = Reservation {}
+    assert spec.cpu == 1 && spec.cores_max == 1 && spec.memory_max_mib == 2048
+    assert !spec.persistent && spec.lifecycle_policy.timeout_seconds <= 300 && spec.lifecycle_policy.on_timeout == "delete"
+    assert closed(std.json.Cursor.new(std.json.encode(spec.network_policy)))?
+    let cmd = launcher("true",15)
+    assert cmd.timeoutMs == 15000 && cmd.keepLogs == "none"
+    assert cmd.argv == ["/usr/bin/unshare","--net","--","/usr/bin/setpriv","--reuid=65534",
+        "--regid=65534","--clear-groups","--bounding-set=-all","--no-new-privs",
+        "/usr/bin/env","-i","PATH=/usr/bin:/bin","/bin/bash","-ec","true"]
+}
+
+test "only the applied deny-all revision permits uploads" {
+    let rules = std.json.encode(Firewall {})
+    let policy = "{\"status\":\"applied\",\"desired_revision\":1,\"applied_revision\":1,\"desired\":$rules,\"applied\":$rules}"
+    assert applied(policy)?
+    assert !applied(policy.replace("applied_revision\":1","applied_revision\":2"))?
+    assert !applied(policy.replace("applied","pending"))?
+    for bad in ["\"block_all\":false","\"block_all\":true,\"outbound_proxy\":{}",
+        "\"block_all\":true,\"allow_domains\":[\"example.com\"]","\"block_all\":true,\"allow_cidrs\":[\"0.0.0.0/0\"]"] {
+        assert !applied(policy.replace(rules,"{$bad}"))?
+    }
+}
+
+test "untrusted toolbox URLs and missing process results fail closed" {
+    assert toolbox_host("https://proxy.ric-1.us-east.daytona.app/toolbox")
+    assert !toolbox_host("https://proxy.zone.daytona.app.evil.org/toolbox")
+    assert !toolbox_host("https://proxy.zone/path.daytona.app/toolbox")
+    assert !atom("bad\nheader",true)
+    assert exited(r#"{"reason":"exited","exitCode":0}"#)?
+    assert !exited(r#"{"reason":"timed_out","exitCode":0}"#)?
+    assert !exited(r#"{"reason":"exited","exitCode":1}"#)?
+}
+
+test "targeted eviction, backend separation and durable reuse" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all(STATE)?
+        assert !lookup("daytona")?
+        save("daytona")?
+        assert lookup("daytona")?
+        assert !lookup("docker")?
+        invalidate("daytona",["invalidate","daytona","--compiler","0.0.27"])?
+        assert lookup("daytona")?
+        invalidate("daytona",["invalidate","daytona","--package","csv","--version","0.0.28","--compiler","v0.0.28"])?
+        assert !lookup("daytona")?
+    }
+}
+
+test "real cache hit requires no credential and corrupt evidence cannot trigger work" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("results")?
+        save("daytona")?
+        assert pilot(["live"])? == 0
+        std.sys.Fs.write_atomic("results/${key(target())}.json","{}")?
+        let code = pilot(["live"]) ?? 2
+        assert code == 2
+    }
+}
+
+test "creation wire format and VM response enforce resource and lifetime bounds" {
+    let raw = std.json.encode(Reservation {})
+    let spec = std.json.Cursor.new(raw)
+    assert spec.field("cpu")?.as_u64()? == 1
+    assert spec.field("network_policy")?.field("block_all")?.as_bool()?
+    let vm = raw.replace("{\"cpu_arch\"","{\"status\":\"running\",\"port_map\":[],\"cpu_arch\"")
+    assert limited(std.json.Cursor.new(vm))?
+    assert !limited(std.json.Cursor.new(vm.replace("300","3600")))?
+    assert !limited(std.json.Cursor.new(vm.replace("2048","8192")))?
+}
+
+test "pending attempt blocks a live miss and lock excludes a second writer" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all(STATE)?
+        std.sys.Fs.write_atomic(PENDING,"creating")?
+        assert pilot(["live"])? == 1
+        assert std.sys.Fs.read_text(PENDING)? == "creating"
+        let lock = std.sys.Fs.lock_path("$STATE/pilot-run")?
+        defer lock.release()
+        let .Some(duplicate) = std.sys.Fs.try_lock_path("$STATE/pilot-run")? else { return }
+        duplicate.release()
+        assert false
+    }
+}
+
+test "eviction filters are conjunctive and an empty filter cannot wipe evidence" {
+    let t = target()
+    assert !matches(Filter {},t)
+    assert matches(Filter { compiler: "0.0.28" },t)
+    assert matches(Filter { id: "csv" },t)
+    assert !matches(Filter { id: "csv", compiler: "0.0.25" },t)
+    assert !matches(Filter { id: "redis", version: "v0.0.28" },t)
+}

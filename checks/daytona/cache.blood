@@ -36,37 +36,6 @@ priv fn target() -> Target {
     }
 }
 
-pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    provide { std.sys.Host } {
-        let args = std.os.args()
-        let t = target()
-        if args.len() == 1 && args[0] == "target" {
-            std.sys.Stdio.write_out(std.json.encode(t))?
-            return 0
-        }
-        if args.len() != 3 && args.len() != 4 { return 2 }
-        let backend = args[1]
-        if backend != "daytona" && backend != "docker" { return 2 }
-        let file = "${args[2]}/${key(t)}.json"
-        if args[0] == "lookup" {
-            if std.sys.Fs.exists(file)? {
-                let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded(file,4096)?.to_str()?)?
-                let _ = std.time.parse_rfc3339(record.checked_at)?
-                if key(record.target) != key(t) || record.backend != backend || record.status != "passed" { return 2 }
-                std.sys.Stdio.write_out("hit\n")?
-            } else { std.sys.Stdio.write_out("miss\n")? }
-            return 0
-        }
-        if args[0] == "save" && args.len() == 4 && !std.sys.Fs.exists(file)? {
-            let _ = std.time.parse_rfc3339(args[3])?
-            let record = Record { target: t.clone(), backend: backend.clone(), status: "passed", checked_at: args[3].clone() }
-            std.sys.Fs.write_atomic(file,"${std.json.encode(record)}\n")?
-            return 0
-        }
-        2
-    }
-}
-
 test "release, revision, compiler and contract are independent cache inputs" {
     let t = target()
     let original = key(t)
@@ -82,4 +51,61 @@ test "release, revision, compiler and contract are independent cache inputs" {
     t.sha = target().sha
     t.contract = "changed"
     assert key(t) != original
+}
+
+priv const STATE: str = "../../.wrangler/daytona"
+priv const PENDING: str = "../../.wrangler/daytona/pending"
+
+priv fn results(backend: str) -> str {
+    if backend == "docker" { "$STATE/docker" } else { "results" }
+}
+
+priv fn lookup(backend: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let file = "${results(backend)}/${key(target())}.json"
+    if !std.sys.Fs.exists(file)? { return false }
+    let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded_nofollow(file,4096)?.to_str()?)?
+    let _ = std.time.parse_rfc3339(record.checked_at)?
+    if key(record.target) != key(target()) || record.backend != backend || record.status != "passed" {
+        fail std.Malformed { at: 0 }
+    }
+    true
+}
+
+priv fn save(backend: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let record = Record { target: target(), backend: backend.clone(), status: "passed",
+        checked_at: std.time.format_rfc3339(std.sys.Clock.wall()) }
+    std.sys.Fs.write_atomic("${results(backend)}/${key(record.target)}.json","${std.json.encode(record)}\n")?
+}
+
+priv struct Filter { id: str = "", compiler: str = "", version: str = "" }
+
+priv fn matches(f: Filter, t: Target) -> bool {
+    (!f.id.is_empty() || !f.compiler.is_empty() || !f.version.is_empty()) &&
+    (f.id.is_empty() || f.id == t.id) && (f.compiler.is_empty() || f.compiler == t.compiler) &&
+    (f.version.is_empty() || f.version == t.version)
+}
+
+priv fn invalidate(backend: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    if args.len() < 4 || args.len() % 2 != 0 { fail std.Malformed { at: 0 } }
+    let f = Filter {}
+    let i: u64 = 2
+    while i < args.len() {
+        let v = args[i+1]
+        if v.is_empty() || v == "v" { fail std.Malformed { at: i } }
+        if args[i] == "--package" { f.id = v.clone() }
+        else if args[i] == "--compiler" { f.compiler = if v.starts_with("v") { v[1..].clone() } else { v.clone() } }
+        else if args[i] == "--version" { f.version = if v.starts_with("v") { v.clone() } else { "v$v" } }
+        else { fail std.Malformed { at: i } }
+        i += 2
+    }
+    let dir = results(backend)
+    for entry in std.sys.Fs.list(dir)? {
+        if !entry.name.ends_with(".json") { continue }
+        let file = "$dir/${entry.name}"
+        let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded_nofollow(file,4096)?.to_str()?)?
+        if record.backend == backend && matches(f,record.target) {
+            std.sys.Fs.rename(file,"$STATE/$backend-${entry.name}.invalidated")?
+            std.sys.Stdio.eprintln("Invalidated $file")
+        }
+    }
 }
