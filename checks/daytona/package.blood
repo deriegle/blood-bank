@@ -1,0 +1,6 @@
+Package {
+    name: "pilot"
+    version: "0.1.0"
+    entry: "pilot.main"
+    toolchain: "0.0.28"
+}

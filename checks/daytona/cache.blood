@@ -1,0 +1,85 @@
+namespace pilot
+
+// One logical check per immutable package, compiler, target and probe contract.
+// Transport, dates, scripts and billing metadata don't invalidate evidence.
+@derive(std.Json)
+priv struct Target {
+    id: str
+    version: str
+    sha: str
+    compiler: str
+    sdk_sha256: str
+    archive_sha256: str
+    platform: str
+    contract: str
+}
+
+@derive(std.Json)
+priv struct Record {
+    target: Target
+    backend: str
+    status: str
+    checked_at: str
+}
+
+priv fn key(t: Target) -> str {
+    std.enc.hex_32(std.crypto.sha256(std.json.encode(t)))
+}
+
+priv fn target() -> Target {
+    Target {
+        id: "csv", version: "v0.0.28", compiler: "0.0.28",
+        sha: "c3b7430d145ebedb7248e0b92a86780d14c8c211",
+        sdk_sha256: "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b",
+        archive_sha256: "b5b87eea7f4be87bf54194b66977b2acbd07c45679f7fc3d77572fec9adc9804",
+        platform: "linux-x86_64", contract: "anomalyco/blood/pkg/csv:Options:offline-empty-lock-v1"
+    }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let t = target()
+        if args.len() == 1 && args[0] == "target" {
+            std.sys.Stdio.write_out(std.json.encode(t))?
+            return 0
+        }
+        if args.len() != 3 && args.len() != 4 { return 2 }
+        let backend = args[1]
+        if backend != "daytona" && backend != "docker" { return 2 }
+        let file = "${args[2]}/${key(t)}.json"
+        if args[0] == "lookup" {
+            if std.sys.Fs.exists(file)? {
+                let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded(file,4096)?.to_str()?)?
+                let _ = std.time.parse_rfc3339(record.checked_at)?
+                if key(record.target) != key(t) || record.backend != backend || record.status != "passed" { return 2 }
+                std.sys.Stdio.write_out("hit\n")?
+            } else { std.sys.Stdio.write_out("miss\n")? }
+            return 0
+        }
+        if args[0] == "save" && args.len() == 4 && !std.sys.Fs.exists(file)? {
+            let _ = std.time.parse_rfc3339(args[3])?
+            let record = Record { target: t.clone(), backend: backend.clone(), status: "passed", checked_at: args[3].clone() }
+            std.sys.Fs.write_atomic(file,"${std.json.encode(record)}\n")?
+            return 0
+        }
+        2
+    }
+}
+
+test "release, revision, compiler and contract are independent cache inputs" {
+    let t = target()
+    let original = key(t)
+    assert original == key(target())
+    t.compiler = "0.0.29"
+    assert key(t) != original
+    t.compiler = "0.0.28"
+    t.version = "v0.0.29"
+    assert key(t) != original
+    t.version = "v0.0.28"
+    t.sha = "different"
+    assert key(t) != original
+    t.sha = target().sha
+    t.contract = "changed"
+    assert key(t) != original
+}
