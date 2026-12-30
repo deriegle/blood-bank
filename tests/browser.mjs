@@ -236,7 +236,16 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 6)
+  assert.equal(await cards.count(), 11)
+  for (const [name, url] of Object.entries({
+    Transfuse: 'https://github.com/s-kris/transfuse',
+    Bleed: 'https://bleed.build/',
+    Bloodwright: 'https://github.com/raihankhan-rk/bloodwright',
+    Switchblade: 'https://anoma.ly/switchblade/',
+    'Blood Hex': 'https://anoma.ly/hex/blood/',
+  })) {
+    assert.equal(await cards.filter({ has: page.getByRole('heading', { name, exact: true }) }).getAttribute('href'), url)
+  }
   for (const [width, columns] of [[320, 1], [768, 2], [925, 3], [1200, 3], [1440, 3]]) {
     await resize(page, width)
     const layout = await cards.evaluateAll(items => items.map(card => {
@@ -289,7 +298,7 @@ try {
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 6)
+  assert.equal(await plain.locator('.project-card').count(), 11)
   await plain.close()
 
   await page.goto(url + 'search')

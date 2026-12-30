@@ -112,14 +112,15 @@ test "filters and pagination keep values inside their HTML contexts" {
 
 priv struct Project {
     name: str
-    repo: str
+    url: str
     category: str
     description: str
     icon: str
 }
 
 priv fn project_card(p: Project) -> html.Html {
-    let href = html.Url.parse("https://github.com/${p.repo}") ?? html.Url.invalid()
+    let href = html.Url.parse(p.url) ?? html.Url.invalid()
+    let label = std.text.replace(std.text.replace(p.url,"https://github.com/",""),"https://","")
     html"""
         <a class='package project-card' href='$href'>
           <span class='tile' aria-hidden='true'>
@@ -127,7 +128,7 @@ priv fn project_card(p: Project) -> html.Html {
               stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'><path d='${p.icon}'/></svg>
           </span>
           <h3>${p.name}</h3><span class='project-arrow' aria-hidden='true'></span>
-          <small>${p.category}</small><p>${p.description}</p><small class='project-repo'>${p.repo}</small>
+          <small>${p.category}</small><p>${p.description}</p><small class='project-repo'>$label</small>
         </a>
         """
 }
