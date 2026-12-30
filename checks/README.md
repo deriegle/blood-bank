@@ -1,6 +1,6 @@
 # Offline compatibility pilot
 
-See the [Daytona phase-one pilot](daytona/README.md) for the separate 0.0.28 CSV check and durable cache.
+See the [Daytona runner](daytona/README.md) for the separate 0.0.28 official package checks and durable cache.
 
 The pilot checks one exported type from each eligible package in a clean workspace. It pins Blood 0.0.25 on Linux x86-64 and uses reviewed source revisions. A pass means this workspace type-checked. It gives no assurance about network installation, other platforms, runtime behavior or safety.
 

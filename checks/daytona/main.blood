@@ -12,20 +12,20 @@ priv fn first(hit: bool, plan: bool, pending: bool) -> Step {
 
 // No transition can issue a second create. Any failure after provisioning
 // goes through deletion, even if saving the result itself failed.
-priv fn advance(step: Step, success: bool, has_id: bool) -> Step {
+priv fn advance(step: Step, success: bool, has_id: bool, more: bool) -> Step {
     if !success {
         if has_id && step != .Delete && step != .CleanupFailedRun { return .CleanupFailedRun }
         return .Failed
     }
     match step {
         .Prepare => .Reserve, .Reserve => .Create, .Create => .Verify, .Verify => .Isolate,
-        .Isolate => .Upload, .Upload => .Check, .Check => .Save, .Save => .Delete,
+        .Isolate => .Upload, .Upload => .Check, .Check => .Save, .Save => if more { .Check } else { .Delete },
         .Delete => .Done, _ => .Failed
     }
 }
 
-priv fn perform(mut c: Client, step: Step)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env }
+priv fn perform(mut c: Client, step: Step, group: Group)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let t = target()
     match step {
@@ -47,11 +47,11 @@ priv fn perform(mut c: Client, step: Step)
                 std.sys.Fs.read_text("isolation.sh")?,
                 "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
                 "export PATH=/tmp/sdk:/usr/bin:/bin",
-                probe("/tmp/blood.tgz")
+                if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths) }
             ],"\n")
             guest(c,script,100)?
         }
-        .Save => save("daytona")?,
+        .Save => save("daytona",group.targets)?,
         .Delete => {
             destroy(c)?
             std.sys.Fs.remove(PENDING)?
@@ -61,38 +61,75 @@ priv fn perform(mut c: Client, step: Step)
     }
 }
 
-priv fn live(work: str, initial: Step) -> u8
+// Leave 100 seconds for the guest and 25 seconds for teardown. The provider
+// independently enforces the hard 300-second limit, including uploads.
+priv fn admit_group(elapsed_ns: u64) -> Step {
+    if elapsed_ns < 175000000000 { .Check } else { .Delete }
+}
+
+priv fn live(work: str, initial: Step, plan: Vec<Group>, memory: u64) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    let c = Client { work: work.clone() }
+    let c = Client { work: work.clone(), memory: memory }
+    let started = std.sys.Clock.now()
     let step = initial
+    let i: u64 = 0
+    let deferred = false
     while step != .Done && step != .Failed {
         std.sys.Stdio.eprintln("Daytona: $step")
         let success = true
-        perform(mut c,step) catch { _ => {
+        if step == .Create { started = std.sys.Clock.now() }
+        if step == .Check {
+            step = admit_group(std.sys.Clock.now() - started)
+            if step == .Delete { deferred = true; continue }
+            std.sys.Stdio.eprintln("Group ${i+1}/${plan.len()} starting with ${plan[i].targets[0].id}")
+        }
+        perform(mut c,step,plan[i]) catch { _ => {
             std.sys.Stdio.eprintln("Failed at $step. Inspect Daytona before clearing the pending marker.")
             success = false
         } }
-        step = advance(step,success,!c.id.is_empty())
+        let more = i + 1 < plan.len()
+        if success && step == .Save && more { i += 1 }
+        step = advance(step,success,!c.id.is_empty(),more)
+    }
+    if step == .Done && deferred {
+        std.sys.Stdio.eprintln("Deleted sandbox before timeout. Review the plan for remaining work.")
+        return 3
     }
     if step == .Done { std.sys.Stdio.eprintln("Passed, saved and deleted sandbox."); return 0 }
     1
 }
 
-priv fn pilot(args: Vec<str>)
+priv fn dispatch(args: Vec<str>)
     -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let action = if args.is_empty() { "plan" } else { args[0].clone() }
-    let backend = if args.len()<2 { "daytona" } else { args[1].clone() }
+    let large = args.len()==3 && args[0]=="live" && args[1]=="official" && args[2]=="--terminal-4g"
+    if action == "export" && args.len()==2 && args[1]=="official" {
+        std.sys.Stdio.write_out(official_report()?)?
+        return 0
+    }
+    let official = large || args.len()==2 && args[1]=="official" && (action=="plan" || action=="live")
+    let backend = if official || args.len()<2 { "daytona" } else { args[1].clone() }
     require(backend == "docker" || backend == "daytona")?
     std.sys.Fs.make_dir_all(results(backend))?
     if action == "invalidate" { invalidate(backend,args)?; return 0 }
-    require((action == "plan" && args.len()<=2) || (action == "live" && args.len()==1) ||
+    require((action == "plan" && args.len()<=2) || (action == "live" && (args.len()==1 || official)) ||
         (action == "docker-check" && args.len()==2 && backend=="docker"))?
-    let step = first(lookup(backend)?,action=="plan",backend=="daytona" && std.sys.Fs.exists(PENDING)?)
-    let label = if step == .Hit { "hit" } else { "miss" }
-    std.sys.Stdio.eprintln("$backend csv v0.0.28 on Blood 0.0.28: cache $label")
+    let plan: Vec<Group> = []
+    if official {
+        plan = official_plan()?
+    } else {
+        let hit = lookup(backend,target())?
+        let label = if hit { "hit" } else { "miss" }
+        std.sys.Stdio.eprintln("$backend csv v0.0.28 on Blood 0.0.28: cache $label")
+        if !hit { plan.push(Group { targets: [target()] }) }
+    }
+    let step = first(plan.is_empty(),action=="plan",backend=="daytona" && std.sys.Fs.exists(PENDING)?)
     if step == .Hit || step == .Plan { return 0 }
     if step == .Blocked { std.sys.Stdio.eprintln("Review the pending Daytona attempt."); return 1 }
+    if large {
+        require(plan.len()==1 && plan[0].targets.len()==1 && plan[0].targets[0].id=="ui.terminal")?
+    }
     let work = execute("mktemp",["-d","$STATE/work.XXXXXXXX"])?.trim().clone()
     let prefix = "$STATE/work."
     require(work.starts_with(prefix) && atom(work[prefix.len()..],false))?
@@ -100,10 +137,23 @@ priv fn pilot(args: Vec<str>)
     if backend == "docker" {
         stage_inputs(work)?
         docker()?
-        save(backend)?
+        save(backend,[target()])?
         return 0
     }
-    live(work,step)
+    live(work,step,plan,if large { 4096 } else { 2048 })
+}
+
+// Hold the same writer lock through publication. Plans, partial runs and
+// failures leave the last complete release intact.
+priv fn pilot(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let status = dispatch(args)?
+    if status == 0 && args.len() >= 2 && args[0] == "live" && args[1] == "official" {
+        std.sys.Fs.write_atomic("../../data/official-checks.json",official_report()?)?
+        std.sys.Stdio.eprintln("Published the complete official report to data/official-checks.json")
+    }
+    status
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {

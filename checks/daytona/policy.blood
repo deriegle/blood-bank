@@ -54,12 +54,13 @@ priv fn applied(raw: str) -> bool fails { std.json.Bad } {
         closed(p.field("desired")?)? && closed(p.field("applied")?)?
 }
 
-priv fn limited(vm: std.json.Cursor) -> bool fails { std.json.Bad } {
+priv fn limited(vm: std.json.Cursor, memory: u64 = 2048) -> bool fails { std.json.Bad } {
     let life = vm.field("lifecycle_policy")?
     let seconds = life.field("timeout_seconds")?.as_u64()?
     vm.field("status")?.as_str()? == "running" && !vm.field("persistent")?.as_bool()? &&
         vm.field("cpu")?.as_f64()? == 1.0 && vm.field("cores_max")?.as_f64()? == 1.0 &&
-        vm.field("memory_mib")?.as_u64()? == 2048 && vm.field("memory_max_mib")?.as_u64()? == 2048 &&
+        (memory == 2048 || memory == 4096) &&
+        vm.field("memory_mib")?.as_u64()? == memory && vm.field("memory_max_mib")?.as_u64()? == memory &&
         !vm.bool_or("kvm",false)? && empty_array(vm.field("port_map")?)? &&
         life.field("on_timeout")?.as_str()? == "delete" && seconds > 0 && seconds <= 300
 }

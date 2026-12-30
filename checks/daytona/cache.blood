@@ -60,21 +60,61 @@ priv fn results(backend: str) -> str {
     if backend == "docker" { "$STATE/docker" } else { "results" }
 }
 
-priv fn lookup(backend: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    let file = "${results(backend)}/${key(target())}.json"
-    if !std.sys.Fs.exists(file)? { return false }
-    let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded_nofollow(file,4096)?.to_str()?)?
-    let _ = std.time.parse_rfc3339(record.checked_at)?
-    if key(record.target) != key(target()) || record.backend != backend || record.status != "passed" {
-        fail std.Malformed { at: 0 }
+priv const SUFFIX: str = ".results.json"
+
+// Validate every entry before treating even one missing key as billable work.
+priv fn load_results(backend: str, compiler: str) -> Map<str,Record>
+    needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let file = "${results(backend)}/$compiler$SUFFIX"
+    if !std.sys.Fs.exists(file)? { return Map.new() }
+    let raw = std.sys.Fs.read_regular_bounded_nofollow(file,16777216)?.to_str()?
+    let entries: Map<str,Record> = Map.new()
+    let cursor = std.json.Cursor.new(raw)
+    while true {
+        let .Some(field) = cursor.next_field()? else { break }
+        let hash = field.key_str()?
+        require(!entries.contains(hash))?
+        let record: Record = field.value.decode()?
+        let _ = std.time.parse_rfc3339(record.checked_at)?
+        require(record.target.compiler == compiler && key(record.target) == hash &&
+            record.backend == backend && record.status == "passed")?
+        entries.insert(move hash,move record)
     }
-    true
+    require(cursor.at_end())?
+    entries
 }
 
-priv fn save(backend: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let record = Record { target: target(), backend: backend.clone(), status: "passed",
-        checked_at: std.time.format_rfc3339(std.sys.Clock.wall()) }
-    std.sys.Fs.write_atomic("${results(backend)}/${key(record.target)}.json","${std.json.encode(record)}\n")?
+// Stable ordering keeps a one-package change local in a review.
+priv fn write_results(file: str, entries: Map<str,Record>) needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed } {
+    let hashes = entries.keys()
+    hashes.sort()
+    let rows: Vec<str> = []
+    for hash in hashes {
+        let .Some(record) = entries.lookup(hash) else { fail std.Malformed { at: 0 } }
+        rows.push("\"$hash\": ${std.json.encode(record)}")
+    }
+    let body = std.text.join(rows,",\n  ")
+    std.sys.Fs.write_atomic(file,if rows.is_empty() { "{}\n" } else { "{\n  $body\n}\n" })?
+}
+
+priv fn lookup(backend: str, t: Target) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    load_results(backend,t.compiler)?.contains(key(t))
+}
+
+priv fn save(backend: str, targets: Vec<Target>) needs { std.sys.Fs, std.sys.Clock }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    require(!targets.is_empty())?
+    let compiler = targets[0].compiler
+    let entries = load_results(backend,compiler)?
+    for t in targets {
+        require(t.compiler == compiler)?
+        let hash = key(t)
+        if entries.contains(hash) { continue }
+        entries.insert(move hash,Record { target: t.clone(), backend: backend.clone(), status: "passed",
+            checked_at: std.time.format_rfc3339(std.sys.Clock.wall()) })
+    }
+    write_results("${results(backend)}/$compiler$SUFFIX",entries)?
 }
 
 priv struct Filter { id: str = "", compiler: str = "", version: str = "" }
@@ -100,12 +140,19 @@ priv fn invalidate(backend: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Std
     }
     let dir = results(backend)
     for entry in std.sys.Fs.list(dir)? {
-        if !entry.name.ends_with(".json") { continue }
-        let file = "$dir/${entry.name}"
-        let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded_nofollow(file,4096)?.to_str()?)?
-        if record.backend == backend && matches(f,record.target) {
-            std.sys.Fs.rename(file,"$STATE/$backend-${entry.name}.invalidated")?
-            std.sys.Stdio.eprintln("Invalidated $file")
+        if !entry.name.ends_with(SUFFIX) { continue }
+        let compiler = entry.name[0..entry.name.len()-SUFFIX.len()].clone()
+        if !f.compiler.is_empty() && compiler != f.compiler { continue }
+        let entries = load_results(backend,compiler)?
+        let removed: Map<str,Record> = Map.new()
+        for hash in entries.keys() {
+            let .Some(record) = entries.lookup(hash) else { fail std.Malformed { at: 0 } }
+            if matches(f,record.target) { removed.insert(hash.clone(),record.clone()) }
         }
+        if removed.is_empty() { continue }
+        for hash in removed.keys() { let _ = entries.remove(hash) }
+        write_results("$STATE/$backend-${entry.name}.invalidated",removed)?
+        write_results("$dir/${entry.name}",entries)?
+        std.sys.Stdio.eprintln("Invalidated ${removed.len()} checks for Blood $compiler")
     }
 }

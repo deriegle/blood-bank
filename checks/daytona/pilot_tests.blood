@@ -38,23 +38,23 @@ test "targeted eviction, backend separation and durable reuse" {
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
         std.sys.Fs.make_dir_all("results")?
         std.sys.Fs.make_dir_all(STATE)?
-        assert !lookup("daytona")?
-        save("daytona")?
-        assert lookup("daytona")?
-        assert !lookup("docker")?
+        assert !lookup("daytona",target())?
+        save("daytona",[target()])?
+        assert lookup("daytona",target())?
+        assert !lookup("docker",target())?
         invalidate("daytona",["invalidate","daytona","--compiler","0.0.27"])?
-        assert lookup("daytona")?
+        assert lookup("daytona",target())?
         invalidate("daytona",["invalidate","daytona","--package","csv","--version","0.0.28","--compiler","v0.0.28"])?
-        assert !lookup("daytona")?
+        assert !lookup("daytona",target())?
     }
 }
 
 test "real cache hit requires no credential and corrupt evidence cannot trigger work" {
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
         std.sys.Fs.make_dir_all("results")?
-        save("daytona")?
+        save("daytona",[target()])?
         assert pilot(["live"])? == 0
-        std.sys.Fs.write_atomic("results/${key(target())}.json","{}")?
+        std.sys.Fs.write_atomic("results/0.0.28.results.json","{bad")?
         let code = pilot(["live"]) ?? 2
         assert code == 2
     }
@@ -92,4 +92,133 @@ test "eviction filters are conjunctive and an empty filter cannot wipe evidence"
     assert matches(Filter { id: "csv" },t)
     assert !matches(Filter { id: "csv", compiler: "0.0.25" },t)
     assert !matches(Filter { id: "redis", version: "v0.0.28" },t)
+}
+
+test "official groups are dependency closed and exclude cached targets" {
+    let graph: Vec<Member> = [
+        Member { id: "http", deps: ["tls","tls.io"] },
+        Member { id: "tls.io", deps: ["tls"] },
+        Member { id: "tls", deps: ["verify"] },
+        Member { id: "verify", deps: [] }
+    ]
+    let plan = groups(graph,[official_target("http")?])?
+    assert plan.len() == 1 && plan[0].targets.len() == 1
+    assert plan[0].paths == ["pkg/http","pkg/tls","pkg/tls/io","pkg/verify"]
+    assert key(official_target("csv")?) == key(target())
+    assert key(official_target("http")?) != key(target())
+    assert member_path("blood_core")? == "pkg/core"
+    for bad in ["", "../csv", "csv;false", "a..b", "x'","a/b"] {
+        assert (member_path(bad) ?? "") == ""
+    }
+    let invalid = closure(graph,[official_target("unknown")?]) ?? []
+    assert invalid.is_empty()
+}
+
+test "a saved group survives eviction of an unrelated package" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all(STATE)?
+        let graph: Vec<Member> = []
+        for i in 0..128 { graph.push(Member { id: "lib$i", deps: [] }) }
+        std.sys.Fs.write_atomic("official.json",std.json.encode(graph))?
+        let plan = official_plan()?
+        assert plan.len() == 7
+        save("daytona",plan[0].targets)?
+        let rest = official_plan()?
+        assert rest.len() == 6 && rest[0].targets[0].id == "lib20"
+        for group in rest { save("daytona",group.targets)? }
+        assert official_plan()?.is_empty()
+        std.sys.Fs.make_dir_all("../../data")?
+        let file = "../../data/official-checks.json"
+        assert pilot(["plan","official"])? == 0
+        assert !std.sys.Fs.exists(file)?
+        assert pilot(["live","official"])? == 0
+        let published = std.sys.Fs.read_text(file)?
+        let checks: Vec<PublicCheck> = std.json.decode(published)?
+        assert checks.len() == 128 && checks[57].id == "lib57"
+        assert checks[57].compiler == "0.0.28" && checks[57].status == "passed"
+        assert !std.sys.Fs.exists(PENDING)?
+        std.sys.Fs.write_atomic(PENDING,"pending")?
+        invalidate("daytona",["invalidate","daytona","--package","lib57"])?
+        assert pilot(["live","official"])? == 1
+        assert (official_report() ?? "") == ""
+        assert std.sys.Fs.read_text(file)? == published
+        let retry = official_plan()?
+        assert retry.len() == 1 && retry[0].targets.len() == 1
+        assert retry[0].targets[0].id == "lib57"
+    }
+}
+
+test "each offline group keeps the compiler cache outside the workspace" {
+    let script = workspace_probe(["pkg/ansi"])
+    assert script.contains("cd \"$$HOME/work\"")
+    assert script.contains("blood pkg lock --offline")
+    assert script.contains("blood check --offline")
+    assert script.contains("MissingType")
+}
+
+test "a new group must fit before the guest and cleanup deadlines" {
+    assert admit_group(174999999999) == .Check
+    assert admit_group(175000000000) == .Delete
+    assert admit_group(300000000000) == .Delete
+}
+
+test "large terminal workspace remains separate from smaller package checks" {
+    let graph: Vec<Member> = [
+        Member { id: "ui.terminal", deps: ["ui"] },
+        Member { id: "ui", deps: [] },
+        Member { id: "walk", deps: [] }
+    ]
+    let plan = groups(graph,[official_target("ui")?,official_target("ui.terminal")?,official_target("walk")?])?
+    assert plan.len() == 3
+    assert plan[0].paths == ["pkg/walk"]
+    assert plan[1].paths == ["pkg/ui"]
+    assert plan[2].paths == ["pkg/ui/terminal","pkg/ui"]
+}
+
+test "terminal memory override must match the exact reservation and cannot cover a full plan" {
+    let raw = std.json.encode(Reservation { memory_mib: 4096, memory_max_mib: 4096 })
+    let vm = raw.replace("{\"cpu_arch\"","{\"status\":\"running\",\"port_map\":[],\"cpu_arch\"")
+    assert !limited(std.json.Cursor.new(vm))?
+    assert limited(std.json.Cursor.new(vm),4096)?
+    assert !limited(std.json.Cursor.new(vm.replace("4096","8192")),8192)?
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        let graph: Vec<Member> = []
+        for i in 0..128 { graph.push(Member { id: "lib$i", deps: [] }) }
+        std.sys.Fs.write_atomic("official.json",std.json.encode(graph))?
+        let code = pilot(["live","official","--terminal-4g"]) ?? 2
+        assert code == 2
+        assert !std.sys.Fs.exists(PENDING)?
+    }
+}
+
+test "compiler maps reject mismatched rows and preserve other versions on eviction" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all(STATE)?
+        let csv = target()
+        let http = official_target("http")?
+        let prior = csv.clone()
+        prior.compiler = "0.0.27"
+        save("daytona",[http.clone(),csv.clone()])?
+        save("daytona",[prior])?
+        let file = "results/0.0.28.results.json"
+        let other = "results/0.0.27.results.json"
+        let original = std.sys.Fs.read_text(file)?
+        let previous = std.sys.Fs.read_text(other)?
+        assert std.sys.Fs.list("results")?.len() == 2
+        assert load_results("daytona","0.0.28")?.len() == 2
+        for bad in [previous.clone(),original.replace(key(http),"wrong"),original.replace("daytona","docker"),
+            original.replace("passed","failed"),original.replace(key(http),key(csv))] {
+            std.sys.Fs.write_atomic(file,bad)?
+            let ok = lookup("daytona",csv) ?? false
+            assert !ok
+        }
+        std.sys.Fs.write_atomic(file,original)?
+        invalidate("daytona",["invalidate","daytona","--package","csv","--compiler","0.0.28"])?
+        assert !lookup("daytona",csv)? && lookup("daytona",http)?
+        assert std.sys.Fs.read_text(other)? == previous
+        save("daytona",[csv])?
+        assert std.sys.Fs.read_text(file)? == original
+    }
 }

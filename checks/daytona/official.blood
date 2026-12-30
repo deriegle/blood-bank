@@ -1,0 +1,158 @@
+namespace pilot
+
+// Reviewed workspace members of the pinned source archive, including test deps.
+// Catalog descriptions, manifests and third-party paths never enter commands.
+@derive(std.Json)
+priv struct Member { id: str, deps: Vec<str> }
+
+priv struct Group { targets: Vec<Target>, paths: Vec<str> = [] }
+
+priv fn member_path(id: str) -> str fails { std.Malformed } {
+    for part in id.split(".") { require(atom(part,false))? }
+    if id == "blood_core" { "pkg/core" } else { "pkg/${id.replace(".","/")}" }
+}
+
+priv fn official_target(id: str) -> Target fails { std.Malformed } {
+    let t = target()
+    if id == t.id { return t }
+    t.id = id.clone()
+    let path = member_path(id)?
+    t.contract = "anomalyco/blood/$path:workspace-check:offline-empty-lock-v1"
+    t
+}
+
+priv fn closure(graph: Vec<Member>, batch: Vec<Target>) -> Vec<str> fails { std.Malformed } {
+    let ids: Vec<str> = []
+    for t in batch { ids.push(t.id.clone()) }
+    let paths: Vec<str> = []
+    let i: u64 = 0
+    while i < ids.len() {
+        let found = false
+        for m in graph {
+            if m.id != ids[i] { continue }
+            require(!found)?
+            found = true
+            paths.push(member_path(m.id)?)
+            for dep in m.deps {
+                if !ids.contains(dep) { ids.push(dep.clone()) }
+            }
+        }
+        require(found)?
+        i += 1
+    }
+    paths
+}
+
+priv fn groups(graph: Vec<Member>, misses: Vec<Target>) -> Vec<Group> fails { std.Malformed } {
+    let out: Vec<Group> = []
+    let batch: Vec<Target> = []
+    // Keep the large UI dependency closure separate from smaller checks.
+    // ui.terminal also pulls in HTTP, TLS, image and regex.
+    let ui: Vec<Target> = []
+    let terminal: Vec<Target> = []
+    for t in misses {
+        if t.id == "csv" {
+            out.push(Group { targets: [t.clone()] })
+            continue
+        }
+        if t.id == "ui.terminal" { terminal.push(t.clone()); continue }
+        if t.id == "ui" || t.id.starts_with("ui.") { ui.push(t.clone()); continue }
+        batch.push(t.clone())
+        if batch.len() == 20 {
+            let paths = closure(graph,batch)?
+            out.push(Group { targets: move batch, paths: move paths })
+            batch = []
+        }
+    }
+    if !batch.is_empty() {
+        let paths = closure(graph,batch)?
+        out.push(Group { targets: move batch, paths: move paths })
+    }
+    for extra in [ui,terminal] {
+        if extra.is_empty() { continue }
+        let paths = closure(graph,extra)?
+        out.push(Group { targets: extra.clone(), paths: move paths })
+    }
+    require(out.len() <= 9)?
+    out
+}
+
+priv fn official_plan() -> Vec<Group> needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let graph: Vec<Member> = std.json.decode(std.sys.Fs.read_text("official.json")?)?
+    require(graph.len() == 128)?
+    let entries = load_results("daytona",target().compiler)?
+    let seen: Vec<str> = []
+    let misses: Vec<Target> = []
+    for member in graph {
+        require(!seen.contains(member.id))?
+        seen.push(member.id.clone())
+        let t = official_target(member.id)?
+        if !entries.contains(key(t)) { misses.push(move t) }
+    }
+    let plan = groups(graph,misses)?
+    std.sys.Stdio.eprintln("Official v0.0.28: ${graph.len()-misses.len()} cached, ${misses.len()} pending, ${plan.len()} groups")
+    plan
+}
+
+priv fn workspace_probe(paths: Vec<str>) -> str {
+    let t = target()
+    let entries = paths.clone()
+    entries.push("control")
+    let members = std.json.encode(entries)
+    std.text.join([
+        "set -euo pipefail", "umask 077", "[[ $(id -u) != 0 && $(uname -m) == x86_64 ]]",
+        "ulimit -c 0", "ulimit -n 128", "ulimit -f 262144", "ulimit -u 64",
+        "export HOME", "HOME=$(mktemp -d)", "mkdir \"$$HOME/work\"", "cd \"$$HOME/work\"",
+        "[[ $(blood --version) == 'blood ${t.compiler} '* ]]",
+        "tar -xz --no-same-owner --no-same-permissions --strip-components=1 -f /tmp/blood.tgz blood-${t.sha}/pkg",
+        "[[ -z $(find pkg ! -type f ! -type d -print -quit) ]]",
+        "mkdir control",
+        r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#,
+        "echo 'namespace bank_control' > control/main.blood",
+        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood",
+        "echo 'Workspace { members: $members }' > workspace.blood",
+        "blood pkg lock --offline",
+        r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
+        "status=0", "blood check --offline || status=$?", "[[ $$status == 1 ]]",
+        "sed -i 's/MissingType/u64/' control/main.blood",
+        "blood check --offline || exit $?"
+    ],"\n")
+}
+
+// Export only the existing public evidence fields. Neither VM metadata nor
+// source archives belong in the website image. Refuse partial releases.
+@derive(std.Json)
+priv struct PublicCheck {
+    id: str
+    sha: str
+    status: str
+    checked_at: str
+    platform: str
+    compiler: str
+    lock_sha256: str
+    harness: str
+}
+
+priv fn official_report() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let graph: Vec<Member> = std.json.decode(std.sys.Fs.read_text("official.json")?)?
+    require(graph.len() == 128)?
+    let entries = load_results("daytona",target().compiler)?
+    let rows: Vec<str> = []
+    let seen: Vec<str> = []
+    for member in graph {
+        require(!seen.contains(member.id))?
+        seen.push(member.id.clone())
+        let t = official_target(member.id)?
+        let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: rows.len() } }
+        let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
+        rows.push(std.json.encode(PublicCheck {
+            id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
+            checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
+            lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
+            harness: std.enc.hex_32(std.crypto.sha256(t.contract))
+        }))
+    }
+    let body = std.text.join(rows,",\n  ")
+    "[\n  $body\n]\n"
+}
