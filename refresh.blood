@@ -77,8 +77,8 @@ priv fn pins(entry: Pin, snapshot: Snapshot) -> Vec<Tag> fails { std.Malformed }
     }
     let result: Vec<Tag> = []
     for tag in snapshot.tags {
-        if !entry.tags.contains(tag.name) { continue }
-        if numeric_tag(tag.name).is_empty() || !commit_id(tag.sha) || (entry.tags.get(tag.name) ?? "") != tag.sha { fail std.Malformed { at: 0 } }
+        let expected = entry.tags.get(tag.name) catch { std.NotFound { .. } => { continue } }
+        if numeric_tag(tag.name).is_empty() || !commit_id(tag.sha) || expected != tag.sha { fail std.Malformed { at: 0 } }
         result.push(tag.clone())
     }
     if result.len() != entry.tags.len() { fail std.Malformed { at: 0 } }

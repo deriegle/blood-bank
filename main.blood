@@ -96,7 +96,7 @@ priv fn scan(repo: str) -> Snapshot needs { http.Client } fails { http.InvalidHe
 }
 
 pub fn main() -> u8 fails { http.RouteConflict, std.sys.IoError, std.json.Bad, std.Malformed, http.InvalidHeader, http.ClientError } {
-    provide { http.Client.Host } { run()? }
+    provide { http.Client.Host, tls.Unaudited } { run()? }
 }
 
 priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.RouteConflict, std.sys.IoError, std.json.Bad, std.Malformed, http.InvalidHeader, http.ClientError } {
