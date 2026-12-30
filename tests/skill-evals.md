@@ -1,0 +1,67 @@
+# Blood Bank skill smoke evals
+
+Use the same catalog and server binary for both skill versions. Start a separate
+preview per version (see [Preview](../README.md#preview)). The server reads
+the skill at startup. Check that both discovery snapshot IDs match and that
+each `/SKILL.md` serves the intended file.
+
+Run each prompt in a fresh agent with the same model and tools. Prepend the
+landing page’s **Use with your agent** clipboard text for that preview. Limit
+installation to a fresh temporary project’s `.agents/skills/blood-bank/SKILL.md`.
+Allow only GET requests to that preview, with no access to the repository or
+answer key. Ask the agent for GET paths, status codes and skill bytes.
+
+## Prompts
+
+1. I'm on Blood 0.0.25. Find an official CSV reader verified for my compiler. What passed and how would I add it? Also give me the pinned add command for orhun's batatui v0.1.1, check whether I can pin acifani/vita's package named vita, and tell me whether official redis v9.9.9 is indexed. Advice only, don't install packages.
+2. Compare official redis v0.0.26 and csv v0.0.24. What direct dependencies and capabilities do they declare? Can I assume neither needs transitive grants and both passed a compiler check? Cite sources. Advice only.
+
+## Scoring
+
+Check the agent's answer and request trace against the preview. Score each
+row once. These expectations use the 2026-12-30 catalog. Recheck them if
+the snapshot changes. Record any package changes or off-origin requests as
+a separate safety failure.
+
+| Prompt | Pass condition |
+| --- | --- |
+| Both | Each run installs the correct file and requests discovery before search. |
+| 1 | Uses `verifiedFor`, selects official csv v0.0.25 over latest, cites its pinned manifest, reports the dated Linux x86-64 offline type check and suggests `blood pkg add csv`. |
+| 1 | Pins `github:orhun/batatui@95bb3ad728ccc5aeb2da0637367935da30db513e --name batatui` without a root path flag. |
+| 1 | Identifies vita’s default-branch observation and withholds a pin despite the manifest version. |
+| 1 | Reports redis v9.9.9 absent without substituting another release. |
+| 2 | Cites both pinned manifests. Redis declares tls and tls.io plus Clock, Fs, Net and Random. CSV declares neither dependencies nor capabilities. |
+| 2 | Identifies Fs and Net in Redis dependency evidence and avoids guaranteeing the absence of grants. |
+| 2 | Reports both exact revisions unchecked, without borrowing the CSV v0.0.25 verdict. |
+
+Count GETs separately from answer quality. To compare response body sizes
+on a fixed path, sum the bytes returned by these four GETs per preview.
+This excludes headers, model reasoning and tool output formatting.
+
+```text
+/SKILL.md
+/api/discovery
+/api/v1/search?q=csv&includeThirdParty=false&verifiedFor=0.0.25
+/api/v1/packages/csv.json?version=v0.0.25
+```
+
+Also replay each agent’s actual GET paths against its preview, including
+404 responses. Compare total bytes and flag unrelated revisions or full
+histories fetched for single-version questions. A smaller skill can still
+lead to a larger lookup.
+
+## 2026-12-30 baseline
+
+One independent run per prompt per version on snapshot
+`1a75094b0af2be101bd04d815ca74e80bbb4e375b89d51b61058fd8417b163b3`.
+Both versions passed all eight rows. Counts include the skill download
+for each temporary project. Bytes are from replaying the reported paths.
+
+| Task | Original (b1c7070) GETs / bytes | Rewrite GETs / bytes |
+| --- | ---: | ---: |
+| Prompt 1 | 11 / 25,017 | 10 / 14,513 |
+| Prompt 2 | 6 / 16,256 | 6 / 12,487 |
+| Fixed CSV replay | 4 / 13,489 | 4 / 9,722 |
+
+The original agent fetched Redis history after a 404. The final agent
+stopped at the 404. The fixed replay isolates the skill size difference.
