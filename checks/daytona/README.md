@@ -20,6 +20,10 @@ The plan checks the local result files before accessing credentials. A fully cac
 - Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The UI family and ui.terminal run in separate groups to limit the size of each workspace. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
 - Results are keyed per target. A cached package can still be required as a dependency of a missing target. Only the missing targets receive new records. The package graph, compiler and SDK come from pinned inputs. A change to the probe semantics requires a new contract.
 
+### Large UI workspace
+
+Exit 137 means the compiler was killed. It does not establish a type error or identify the cause of the kill. The optional command `checks/daytona/run.sh live official --terminal-4g` requests a single 4 GiB VM only when the sole remaining target is `ui.terminal`. Use it only after reviewing the cost and confirming the prior VM was deleted. A full cache still exits without provisioning. All default invocations retain 2 GiB and never escalate automatically.
+
 ## Review without spending
 
 Use Blood 0.0.28, Bash, shasum, split and curl 8.3 or newer. Run from the repository root.
@@ -48,7 +52,7 @@ checks/daytona/run.sh live
 
 A hit needs no credential. A miss creates at most one billable VM. First use a dedicated Daytona v2 project with no attached secrets or volumes and a disposable project key with sandbox read, write and delete permissions. Store the bare key on one line in `~/.config/blood-bank/daytona.key`, owned by your user with mode 600. Keep automatic top-ups off. Revoke the key after testing.
 
-The request reserves one core and 2 GiB of memory with 10 GiB of ephemeral disk. It asks Daytona to delete after 300 seconds or 120 idle seconds. The client requests and verifies deletion on success or a handled failure with a known ID. A killed process relies on server-side expiry. These are runtime limits, not a billing guarantee. There is no scheduler, automatic retry, image registration or running pool. The pilot uploads a checksum-pinned SDK to the default Linux guest on each miss. Upload time counts toward the limit. A prebuilt compiler image could reduce this cost for a larger rollout.
+The default request reserves one core and 2 GiB of memory with 10 GiB of ephemeral disk. It asks Daytona to delete after 300 seconds or 120 idle seconds. The client requests and verifies deletion on success or a handled failure with a known ID. A killed process relies on server-side expiry. These are runtime limits, not a billing guarantee. There is no scheduler, automatic retry, image registration or running pool. The pilot uploads a checksum-pinned SDK to the default Linux guest on each miss. Upload time counts toward the limit. A prebuilt compiler image could reduce this cost for a larger rollout.
 
 Only one local checkout should run paid checks. The lock and pending marker protect that checkout, not multiple machines. After an error inspect Daytona for active VMs before moving `.wrangler/daytona/pending` aside to permit another attempt. The OS releases the file lock on exit. Leave its sentinel file in place. Treat interrupted work files as private as they can contain a temporary sandbox token. Never upload the working directory.
 

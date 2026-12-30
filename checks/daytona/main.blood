@@ -67,9 +67,9 @@ priv fn admit_group(elapsed_ns: u64) -> Step {
     if elapsed_ns < 175000000000 { .Check } else { .Delete }
 }
 
-priv fn live(work: str, initial: Step, plan: Vec<Group>) -> u8
+priv fn live(work: str, initial: Step, plan: Vec<Group>, memory: u64) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    let c = Client { work: work.clone() }
+    let c = Client { work: work.clone(), memory: memory }
     let started = std.sys.Clock.now()
     let step = initial
     let i: u64 = 0
@@ -103,7 +103,8 @@ priv fn pilot(args: Vec<str>)
     -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let action = if args.is_empty() { "plan" } else { args[0].clone() }
-    let official = args.len()==2 && args[1]=="official" && (action=="plan" || action=="live")
+    let large = args.len()==3 && args[0]=="live" && args[1]=="official" && args[2]=="--terminal-4g"
+    let official = large || args.len()==2 && args[1]=="official" && (action=="plan" || action=="live")
     let backend = if official || args.len()<2 { "daytona" } else { args[1].clone() }
     require(backend == "docker" || backend == "daytona")?
     std.sys.Fs.make_dir_all(results(backend))?
@@ -122,6 +123,9 @@ priv fn pilot(args: Vec<str>)
     let step = first(plan.is_empty(),action=="plan",backend=="daytona" && std.sys.Fs.exists(PENDING)?)
     if step == .Hit || step == .Plan { return 0 }
     if step == .Blocked { std.sys.Stdio.eprintln("Review the pending Daytona attempt."); return 1 }
+    if large {
+        require(plan.len()==1 && plan[0].targets.len()==1 && plan[0].targets[0].id=="ui.terminal")?
+    }
     let work = execute("mktemp",["-d","$STATE/work.XXXXXXXX"])?.trim().clone()
     let prefix = "$STATE/work."
     require(work.starts_with(prefix) && atom(work[prefix.len()..],false))?
@@ -132,7 +136,7 @@ priv fn pilot(args: Vec<str>)
         save(backend,target())?
         return 0
     }
-    live(work,step,plan)
+    live(work,step,plan,if large { 4096 } else { 2048 })
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {
