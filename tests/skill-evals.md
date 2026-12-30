@@ -80,3 +80,28 @@ The 2,809-byte skill with compact discovery passed all eight original rows
 and the filter check. Discovery dropped from 4,462 to 2,527 bytes.
 Replayed response bodies including the skill totaled 12,578 bytes (10 GETs),
 10,554 (6) and 9,273 (5) respectively. The fixed CSV replay used 7,787 bytes.
+
+## Shorter skills with compact discovery
+
+One fresh agent per prompt and candidate on the same snapshot. Both
+candidates answered all three prompts correctly. The count query used
+search summaries alone, saving two detail requests. The shorter answer
+to prompt 1 gave vita’s source, observation date and lack of a pin but
+omitted the optional manifest version and the words “default branch”.
+
+| Task | 151 words (1,174 bytes) GETs / bytes | 113 words (882 bytes) GETs / bytes |
+| --- | ---: | ---: |
+| Prompt 1 | 10 / 10,943 | 10 / 10,651 |
+| Prompt 2 | 6 / 8,919 | 6 / 8,627 |
+| Prompt 3 | 3 / 4,670 | 3 / 4,378 |
+| Fixed CSV replay | 4 / 6,152 | 4 / 5,860 |
+
+Additional prompt for the 113-word candidate, held out from tuning.
+
+> I use Blood 0.0.24. Is an official CSV package verified for that compiler? If the answer is no, is there at least a matching release, and what command would add that release? Don't change anything.
+
+The agent correctly distinguished an unchecked official v0.0.24 release
+from an absent release, cited its manifest and suggested `blood pkg add csv`
+without running it (5 GETs, 5,933 bytes). These runs measure response body
+bytes and correctness on a single snapshot. Repeated-run variance, billed
+tokens, latency and automatic skill selection remain unmeasured.
