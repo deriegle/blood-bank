@@ -7,6 +7,18 @@ const get = async path => {
 }
 const discovery = await (await get('/api/discovery')).json()
 assert.ok(discovery.endpoints.package.evidence)
+const { search } = discovery.endpoints
+const filters = new URLSearchParams({
+  kind: 'library', includeThirdParty: 'false', verifiedFor: '0.0.25',
+  capability: 'none', ffi: 'false', sort: 'az', per_page: '2'
+})
+for (const key of filters.keys()) assert.ok(search.parameters[key], key)
+const page = await (await get(search.path + '?' + filters)).json()
+assert.equal(page.snapshot_id, discovery.snapshot_id)
+assert.equal(page.items.length, 2)
+assert.ok(page.items.every(item =>
+  item.official && item.kind === 'library' && item.verified_tag && item.ffi === false
+))
 const detail = async (id, version) => {
   const query = '?version=' + encodeURIComponent(version)
   const url = discovery.endpoints.package.path.replace('{id}', id) + query
