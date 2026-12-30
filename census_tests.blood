@@ -189,3 +189,11 @@ test "lead audit resolves IDs and paths without trusting repository aliases" {
     assert report[3].outcome == "outside census"
     assert report[4].outcome == "excluded"
 }
+
+test "crawler honors the later of the minimum delay, Retry-After and reset" {
+    assert crawl_deadline(1000,.Some("2"),.Some("999")) == 1065
+    assert crawl_deadline(1000,.Some("90"),.Some("1070")) == 1090
+    assert crawl_deadline(1000,.Some("90"),.Some("1200")) == 1200
+    assert crawl_deadline(1000,.Some("invalid"),.None) == 4600
+    assert crawl_deadline(1000,.Some("90000"),.None) == 87400
+}

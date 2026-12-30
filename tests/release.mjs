@@ -13,6 +13,14 @@ for (const override of [
 const config = releaseConfig(env)
 assert.equal(config.name, 'blood-bank')
 assert.equal(config.env, undefined)
+assert.equal(config.observability.redact_query_string, true)
+assert.equal(config.observability.issues.enabled, false)
+assert.equal(config.observability.logs.invocation_logs, true)
+for (const signal of [config.observability.logs, config.observability.traces]) {
+  assert.equal(signal.enabled, true)
+  assert.equal(signal.head_sampling_rate, 1)
+  assert.equal(signal.persist, true)
+}
 assert.equal(config.vars.PROJECT_MODE, 'live')
 assert.equal(config.vars.TURNSTILE_SITE_KEY, env.TURNSTILE_SITE_KEY)
 assert.equal(config.d1_databases[0].binding, 'SUBMISSIONS')
