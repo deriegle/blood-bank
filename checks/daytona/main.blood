@@ -51,7 +51,7 @@ priv fn perform(mut c: Client, step: Step, group: Group)
             ],"\n")
             guest(c,script,100)?
         }
-        .Save => { for t in group.targets { save("daytona",t)? } },
+        .Save => save("daytona",group.targets)?,
         .Delete => {
             destroy(c)?
             std.sys.Fs.remove(PENDING)?
@@ -137,7 +137,7 @@ priv fn dispatch(args: Vec<str>)
     if backend == "docker" {
         stage_inputs(work)?
         docker()?
-        save(backend,target())?
+        save(backend,[target()])?
         return 0
     }
     live(work,step,plan,if large { 4096 } else { 2048 })

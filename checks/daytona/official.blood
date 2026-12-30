@@ -81,13 +81,14 @@ priv fn official_plan() -> Vec<Group> needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let graph: Vec<Member> = std.json.decode(std.sys.Fs.read_text("official.json")?)?
     require(graph.len() == 128)?
+    let entries = load_results("daytona",target().compiler)?
     let seen: Vec<str> = []
     let misses: Vec<Target> = []
     for member in graph {
         require(!seen.contains(member.id))?
         seen.push(member.id.clone())
         let t = official_target(member.id)?
-        if !lookup("daytona",t)? { misses.push(move t) }
+        if !entries.contains(key(t)) { misses.push(move t) }
     }
     let plan = groups(graph,misses)?
     std.sys.Stdio.eprintln("Official v0.0.28: ${graph.len()-misses.len()} cached, ${misses.len()} pending, ${plan.len()} groups")
@@ -136,13 +137,14 @@ priv struct PublicCheck {
 priv fn official_report() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let graph: Vec<Member> = std.json.decode(std.sys.Fs.read_text("official.json")?)?
     require(graph.len() == 128)?
+    let entries = load_results("daytona",target().compiler)?
     let rows: Vec<str> = []
     let seen: Vec<str> = []
     for member in graph {
         require(!seen.contains(member.id))?
         seen.push(member.id.clone())
         let t = official_target(member.id)?
-        let .Some(record) = cached("daytona",t)? else { fail std.Malformed { at: rows.len() } }
+        let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: rows.len() } }
         let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
         rows.push(std.json.encode(PublicCheck {
             id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),

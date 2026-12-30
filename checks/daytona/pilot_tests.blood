@@ -39,7 +39,7 @@ test "targeted eviction, backend separation and durable reuse" {
         std.sys.Fs.make_dir_all("results")?
         std.sys.Fs.make_dir_all(STATE)?
         assert !lookup("daytona",target())?
-        save("daytona",target())?
+        save("daytona",[target()])?
         assert lookup("daytona",target())?
         assert !lookup("docker",target())?
         invalidate("daytona",["invalidate","daytona","--compiler","0.0.27"])?
@@ -52,9 +52,9 @@ test "targeted eviction, backend separation and durable reuse" {
 test "real cache hit requires no credential and corrupt evidence cannot trigger work" {
     provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
         std.sys.Fs.make_dir_all("results")?
-        save("daytona",target())?
+        save("daytona",[target()])?
         assert pilot(["live"])? == 0
-        std.sys.Fs.write_atomic("results/${key(target())}.json","{}")?
+        std.sys.Fs.write_atomic("results/0.0.28.results.json","{bad")?
         let code = pilot(["live"]) ?? 2
         assert code == 2
     }
@@ -123,10 +123,10 @@ test "a saved group survives eviction of an unrelated package" {
         std.sys.Fs.write_atomic("official.json",std.json.encode(graph))?
         let plan = official_plan()?
         assert plan.len() == 7
-        for t in plan[0].targets { save("daytona",t)? }
+        save("daytona",plan[0].targets)?
         let rest = official_plan()?
         assert rest.len() == 6 && rest[0].targets[0].id == "lib20"
-        for group in rest { for t in group.targets { save("daytona",t)? } }
+        for group in rest { save("daytona",group.targets)? }
         assert official_plan()?.is_empty()
         std.sys.Fs.make_dir_all("../../data")?
         let file = "../../data/official-checks.json"
@@ -189,5 +189,36 @@ test "terminal memory override must match the exact reservation and cannot cover
         let code = pilot(["live","official","--terminal-4g"]) ?? 2
         assert code == 2
         assert !std.sys.Fs.exists(PENDING)?
+    }
+}
+
+test "compiler maps reject mismatched rows and preserve other versions on eviction" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all(STATE)?
+        let csv = target()
+        let http = official_target("http")?
+        let prior = csv.clone()
+        prior.compiler = "0.0.27"
+        save("daytona",[http.clone(),csv.clone()])?
+        save("daytona",[prior])?
+        let file = "results/0.0.28.results.json"
+        let other = "results/0.0.27.results.json"
+        let original = std.sys.Fs.read_text(file)?
+        let previous = std.sys.Fs.read_text(other)?
+        assert std.sys.Fs.list("results")?.len() == 2
+        assert load_results("daytona","0.0.28")?.len() == 2
+        for bad in [previous.clone(),original.replace(key(http),"wrong"),original.replace("daytona","docker"),
+            original.replace("passed","failed"),original.replace(key(http),key(csv))] {
+            std.sys.Fs.write_atomic(file,bad)?
+            let ok = lookup("daytona",csv) ?? false
+            assert !ok
+        }
+        std.sys.Fs.write_atomic(file,original)?
+        invalidate("daytona",["invalidate","daytona","--package","csv","--compiler","0.0.28"])?
+        assert !lookup("daytona",csv)? && lookup("daytona",http)?
+        assert std.sys.Fs.read_text(other)? == previous
+        save("daytona",[csv])?
+        assert std.sys.Fs.read_text(file)? == original
     }
 }

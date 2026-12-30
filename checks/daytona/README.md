@@ -66,7 +66,7 @@ Only one local checkout should run paid checks. The lock and pending marker prot
 
 ## Cache and invalidation
 
-Blood hashes the typed target including the repository and path in the probe contract, version, commit, archive checksum, compiler version and checksum, platform and test contract. Keep the contract stable across operational changes. Bump it when the test meaning or dependency closure changes. Successful Daytona checks write one atomic JSON file under `checks/daytona/results/`. Commit reviewed records so future checkouts reuse them. No TTL. Missing, damaged or ambiguous evidence never becomes a pass. Damaged records stop the run.
+Blood hashes the typed target including the repository and path in the probe contract, version, commit, archive checksum, compiler version and checksum, platform and test contract. Keep the contract stable across operational changes. Bump it when the test meaning or dependency closure changes. Each compiler version has one JSON map, for example [results/0.0.28.results.json](results/0.0.28.results.json). Keys are target hashes. Values retain the readable target object, backend, status and timestamp. Each completed group updates its map atomically under the runner lock. Sorted hashes and one record per line keep future diffs small. Commit the reviewed map and website export together. No TTL. Missing, damaged or ambiguous evidence never becomes a pass. Damaged records stop the run.
 
 These commands only invalidate entries. Filters combine with AND. The next explicit live run can incur a charge.
 
@@ -76,7 +76,7 @@ checks/daytona/run.sh invalidate daytona --package csv
 checks/daytona/run.sh invalidate daytona --compiler 0.0.28
 ```
 
-The runner moves matching JSON to ignored local storage. Review the deletion in Git. Restore the tracked file to undo it. The original 0.0.25 pilot and public evidence in `data/checks.json` stay separate. The runner leaves those older checks unchanged.
+The runner saves matching rows in ignored local storage and atomically rewrites only the affected compiler maps. Each backup holds the most recent eviction for that backend and compiler. Review the removed rows in Git before committing. Restoring the tracked map also reverts other local edits to that map. The original 0.0.25 pilot and public evidence in `data/checks.json` stay separate. The runner leaves those older checks unchanged.
 
 For the CSV fixture only, `checks/daytona/run.sh docker-check docker` builds the minimal local image and runs with networking disabled. Its ignored cache is independent. Use `invalidate docker` with the same filters to test eviction without spending.
 
