@@ -3,16 +3,24 @@
   gap: 12px;
 }
 .projects .list {
+  display: flex;
+  flex-wrap: wrap;
   gap: 1px;
   padding: 1px;
   background: var(--line);
   border-radius: 10px;
   overflow: hidden;
 }
+/* Let an incomplete final row fill the available width. */
+.projects .project-card {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+@media (min-width: 761px) {
+  .projects .project-card { flex-basis: calc((100% - 1px) / 2); }
+}
 @media (min-width: 925px) {
-  .projects .list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  .projects .project-card { flex-basis: calc((100% - 2px) / 3); }
 }
 .projects .project-jump {
   background: none;
