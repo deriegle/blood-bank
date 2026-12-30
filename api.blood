@@ -1,7 +1,7 @@
 namespace bank
 
 priv struct Index {
-    catalog: Catalog
+    catalog: records.Catalog
     consumers: Map<str,Consumers> = Map.new()
     docs: Vec<SearchDoc> = []
     verified_compilers: Vec<str> = []
@@ -25,11 +25,11 @@ priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fai
 priv struct IndexData { census: str, checks: str }
 
 priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { std.json.Bad, std.Malformed } {
-    let catalog = decode_catalog(raw)?
+    let catalog = records.decode_catalog(raw)?
     attach_checks(mut catalog,data.checks)?
     if !data.census.is_empty() {
-        let census: Census = std.json.decode(data.census)?
-        merge_manifests(mut catalog,census)
+        let census: records.Census = std.json.decode(data.census)?
+        records.merge_manifests(mut catalog,census)
     }
     classify_catalog(mut catalog)
     let docs: Vec<SearchDoc> = []
@@ -41,7 +41,7 @@ priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { 
         for v in item.versions {
             let .Some(check) = v.compatibility else { continue }
             if check.status != "passed" { continue }
-            let compiler = numeric_tag(check.compiler)
+            let compiler = records.numeric_tag(check.compiler)
             if !compilers.contains(compiler) { compilers.push(move compiler) }
         }
     }
@@ -71,19 +71,7 @@ priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malfor
     params
 }
 
-priv fn digits(s: str) -> bool {
-    if s.is_empty() { return false }
-    for c in s.chars() { if c < 48 || c > 57 { return false } }
-    true
-}
-
-priv fn number(s: str, max: u64) -> u64 fails { std.Malformed } {
-    let n = std.num.parse_u64(s) ?? (max + 1)
-    if !digits(s) || n > max { fail std.Malformed { at: 0 } }
-    n
-}
-
-priv fn score(p: Library, sort: str, relevance: u64, revision: u64) -> u64 {
+priv fn score(p: records.Library, sort: str, relevance: u64, revision: u64) -> u64 {
     if sort == "stars" { return 9007199254740991 - p.stars }
     if sort == "deps" {
         if p.manifest is .Some(m) { return std.u64.MAX - m.dependencies.len() }
@@ -117,7 +105,7 @@ priv struct Summary {
     verified_tag: Option<str> = .None
 }
 
-priv fn has_ffi(p: Library, revision: u64) -> bool {
+priv fn has_ffi(p: records.Library, revision: u64) -> bool {
     if p.manifest is .Some(m) { return m.ffi }
     p.versions[revision].ffi
 }
@@ -127,11 +115,11 @@ priv struct Hit { at: u64, rank: u64, revision: u64 }
 
 // Catalog revisions are newest first. Every revision-scoped constraint
 // must hold on the same commit, even if a newer release is unchecked.
-priv fn verified_revision(p: Library, compiler: str, capability: str, ffi: str) -> Option<u64> {
+priv fn verified_revision(p: records.Library, compiler: str, capability: str, ffi: str) -> Option<u64> {
     for i in 0..p.versions.len() {
         let v = p.versions[i]
         let .Some(check) = v.compatibility else { continue }
-        if check.status != "passed" || numeric_tag(check.compiler) != compiler { continue }
+        if check.status != "passed" || records.numeric_tag(check.compiler) != compiler { continue }
         if ffi != "any" && v.ffi != (ffi == "true") { continue }
         if capability != "any" && !has_capability(v.capabilities,v.capabilities_declared,capability) { continue }
         return .Some(i)
@@ -159,16 +147,16 @@ priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, 
     for c in q.chars() { length += if c > 65535 { 2 } else { 1 } }
     let repo = std.text.lower(params.get("repo") ?? "")
     let author = std.text.lower(params.get("author") ?? "")
-    if params.contains("author") && (!slug(author) || author.contains(".")) { fail std.Malformed { at: 0 } }
+    if params.contains("author") && (!records.slug(author) || author.contains(".")) { fail std.Malformed { at: 0 } }
     let category = params.get("category") ?? ""
     let page_text = params.get("page") ?? "1"
     let size = params.get("per_page") ?? "12"
-    if !sorts.contains(sort) || length > 160 || page_text.starts_with("0") || size.starts_with("0") || (params.contains("repo") && (!valid(repo) || repo.split("/")[0].contains("."))) {
+    if !sorts.contains(sort) || length > 160 || page_text.starts_with("0") || size.starts_with("0") || (params.contains("repo") && (!records.valid(repo) || repo.split("/")[0].contains("."))) {
         fail std.Malformed { at: 0 }
     }
-    let stars = number(params.get("min_stars") ?? "0", 9007199254740991)?
-    let page = number(page_text, 360287970189639)?
-    let limit = number(size, 25)?
+    let stars = records.number(params.get("min_stars") ?? "0", 9007199254740991)?
+    let page = records.number(page_text, 360287970189639)?
+    let limit = records.number(size, 25)?
     let term = std.text.lower(q.trim())
     let words: Vec<str> = []
     for word in std.text.split_whitespace(token_text(term)) { words.push(" $word") }
@@ -176,13 +164,13 @@ priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, 
     let kind = params.get("kind") ?? "default"
     let kinds: Vec<str> = ["default","all","library","unknown","application","example","benchmark","internal","test"]
     let capability = std.text.lower(params.get("capability") ?? "any")
-    if !kinds.contains(kind) || !slug(capability) || capability.len() > 48 { fail std.Malformed { at: 0 } }
+    if !kinds.contains(kind) || !records.slug(capability) || capability.len() > 48 { fail std.Malformed { at: 0 } }
     let mixed = (params.get("includeThirdParty") ?? "true") == "true"
     let early = params.get("early") ?? ""
     let ffi = params.get("ffi") ?? "any"
     let requested = params.get("verifiedFor") ?? ""
     if requested.len() > 48 { fail std.Malformed { at: 0 } }
-    let compiler = numeric_tag(requested)
+    let compiler = records.numeric_tag(requested)
     if !requested.is_empty() && compiler.is_empty() { fail std.Malformed { at: 0 } }
     let hits: Vec<Hit> = []
     let packages = index.catalog.packages
@@ -246,16 +234,16 @@ priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryE
 }
 
 test "bounded numeric parameters" {
-    assert (number("25",25) ?? 0) == 25
-    assert (number("26",25) ?? 0) == 0
-    assert (number("-1",25) ?? 0) == 0
+    assert (records.number("25",25) ?? 0) == 25
+    assert (records.number("26",25) ?? 0) == 0
+    assert (records.number("-1",25) ?? 0) == 0
     assert parameters("q=hello+world")?.get("q")? == "hello world"
 }
 
 test "compiler filter pins a passing revision before combining filters or paging" {
     let index = fixture()?
     let old = index.catalog.packages[0].versions[1].clone()
-    let check = CheckResult { id: "a", sha: old.sha.clone(), status: "passed", compiler: "0.0.25",
+    let check = records.CheckResult { id: "a", sha: old.sha.clone(), status: "passed", compiler: "0.0.25",
         checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64", lock_sha256: "", harness: "" }
     old.compatibility = .Some(check.clone())
     old.capabilities = ["Net"]

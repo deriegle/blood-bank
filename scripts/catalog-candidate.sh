@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from a clean root with a built server. Keep the last known-good data on failure.
+# Run from a clean root with both executables built. Keep the last known-good data on failure.
 set -euo pipefail
 mode=${1:-dry-run}
 [[ "$mode" == dry-run || "$mode" == refresh || "$mode" == fixture ]]
@@ -23,7 +23,7 @@ if [[ "$mode" == refresh ]]; then
   if ! shasum -a 256 -c data/census-cache/base.sha256 >/dev/null 2>&1; then
     rm -f data/census-cache/cursor.json
   fi
-  ./bank census-incremental 25 | tee "$stage/budget"
+  ./bank-index census-incremental 25 | tee "$stage/budget"
   if jq -e '.updated > 0' "$stage/budget" >/dev/null; then
     jq -c --arg at "$(date -u +%FT%TZ)" '.generated_at = $at' data/catalog.json > "$stage/stamped"
     mv "$stage/stamped" data/catalog.json

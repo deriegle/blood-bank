@@ -1,6 +1,6 @@
 namespace bank
 
-priv fn publisher(p: Library) -> html.Html {
+priv fn publisher(p: records.Library) -> html.Html {
     let count = "${p.stars}"
     let stars = ""
     for i in 0..count.len() {
@@ -58,7 +58,7 @@ priv fn relation_link(link: Link, tag: str) -> html.Html {
     html"<a href='$url'>${link.name}</a>"
 }
 
-priv fn dependencies(catalog: Catalog, p: Library, v: Revision) -> html.Html {
+priv fn dependencies(catalog: records.Catalog, p: records.Library, v: records.Revision) -> html.Html {
     let links = related(catalog,p,v)
     let deps: Vec<html.Html> = []
     let users: Vec<html.Html> = []
@@ -90,7 +90,7 @@ priv fn dependencies(catalog: Catalog, p: Library, v: Revision) -> html.Html {
     html"<dt>Dependencies</dt><dd>$direct$missing</dd>$inherited<dt>Used by at this tag</dt><dd>$used</dd>"
 }
 
-priv fn installation(p: Library, v: Revision) -> html.Html {
+priv fn installation(p: records.Library, v: records.Revision) -> html.Html {
     let path = if p.path.is_empty() { "" } else { " --path ${p.path}" }
     let spec = if p.official { p.name.clone() } else { "github:${p.repo}@${v.sha}$path --name ${p.name}" }
     let check = if p.official { "Confirm the compiler matches ${v.tag} first. This command selects the compiler’s bundled release. " } else { "" }
@@ -98,9 +98,9 @@ priv fn installation(p: Library, v: Revision) -> html.Html {
     install_tabs(prompt)
 }
 
-priv fn manifest_page(p: Library, m: Manifest) -> html.Html {
+priv fn manifest_page(p: records.Library, m: records.Manifest) -> html.Html {
     let file = manifest_file(p.path)
-    let rev = if commit_id(m.revision) { m.revision.clone() } else { "HEAD" }
+    let rev = if records.commit_id(m.revision) { m.revision.clone() } else { "HEAD" }
     let source = "https://github.com/${p.repo}/blob/$rev/$file"
     let deps = if m.dependencies.is_empty() { "None declared" } else { std.text.join(m.dependencies," · ") }
     let date = p.observed_at.split("T")[0].clone()
@@ -116,7 +116,7 @@ priv fn manifest_page(p: Library, m: Manifest) -> html.Html {
         """
 }
 
-priv fn release_page(index: Index, p: Library, v: Revision) -> html.Html {
+priv fn release_page(index: Index, p: records.Library, v: records.Revision) -> html.Html {
     let choices: Vec<(str,str)> = []
     for rev in p.versions { choices.push((rev.tag.clone(),rev.tag.clone())) }
     let select = select_field([("name","version"),("id","version"),("aria-label","Version"),
@@ -134,7 +134,7 @@ priv fn release_page(index: Index, p: Library, v: Revision) -> html.Html {
         """
 }
 
-priv fn package_page(index: Index, p: Library, version: str) -> Option<str> {
+priv fn package_page(index: Index, p: records.Library, version: str) -> Option<str> {
     let content = if p.manifest is .Some(m) {
         if !version.is_empty() { return .None }
         manifest_page(p,m)

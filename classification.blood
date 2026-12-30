@@ -1,11 +1,11 @@
 namespace bank
 
 // Keep ambiguous packages in search. Direct links remain valid for every kind.
-priv fn listed(p: Library) -> bool {
+priv fn listed(p: records.Library) -> bool {
     p.kind == "library" || p.kind == "unknown"
 }
 
-priv fn classify(p: Library, entry: str) -> (str,str) {
+priv fn classify(p: records.Library, entry: str) -> (str,str) {
     // Narrow exceptions use the immutable repository ID and exact path.
     if p.id.starts_with("gh-1509451114-") && p.path == "oath.testing" && p.name == "oath.testing" {
         return ("library","Reviewed workspace testing helpers")
@@ -40,7 +40,7 @@ priv fn classify(p: Library, entry: str) -> (str,str) {
     ("unknown","No clear package type")
 }
 
-priv fn classify_catalog(mut catalog: Catalog) {
+priv fn classify_catalog(mut catalog: records.Catalog) {
     for p in mut catalog.packages {
         let entry = if p.manifest is .Some(m) { m.entry.clone() } else { "" }
         let (kind,reason) = classify(p,entry)

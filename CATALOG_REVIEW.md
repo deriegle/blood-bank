@@ -4,7 +4,7 @@ The [roadmap](CATALOG_OPTIMIZATION.md) describes the goals. This guide describes
 
 ## Review locally
 
-Build with Blood 0.0.25 and run `./bank serve` from the repository root. The compiler stays pinned independently of the indexed upstream releases. The standalone server validates project suggestions without saving them.
+Build with Blood 0.0.28 and run `./bank serve` from the repository root. The compiler stays pinned independently of the indexed upstream releases. The standalone server validates project suggestions without saving them.
 
 | Try | Expected behavior |
 | --- | --- |
@@ -40,8 +40,9 @@ Run these checks from the checkout. Browser checks expect the server to be runni
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main
-blood build -o bank
+blood lint --dead --entry bank.main --entry indexer.main
+blood build bank.main -o bank
+blood build indexer.main -o bank-index
 ./bank verify
 ./bank report
 bash tests/compatibility.sh
@@ -55,7 +56,7 @@ node tests/performance.mjs 4173 5
 
 ## Refresh and publication
 
-1. Start with the [census guide](CENSUS.md). Use `./bank census-audit` to inspect unresolved workspace members. The current census has 703 unresolved entries. A partial scan cannot establish complete coverage. Legacy observations stay unpinned until refreshed.
+1. Start with the [census guide](CENSUS.md). Use `./bank-index census-audit` to inspect unresolved workspace members. The current census has 703 unresolved entries. A partial scan cannot establish complete coverage. Legacy observations stay unpinned until refreshed.
 2. Run `bash scripts/catalog-candidate.sh dry-run` offline. In a clean disposable checkout use `bash scripts/catalog-candidate.sh refresh` for network access. A successful refresh writes candidate data in that checkout. The 25-call budget covers the census only. Two Git tag lists and up to two tag lookups, two shallow Git fetches and one official release API lookup are separate. A cooldown skips tag work. The job checks the latest stable official tag and rotates one reviewed community repository per six-hour window. Use the [tag importer](README.md#incremental-tagged-releases) to backfill missed releases. Package sources stay outside the request path.
 3. A live trial used all 25 calls, read 1.66 MB and completed four repository surveys in 57 seconds. The trial was separate from the reviewed snapshot. At that rate four runs per day would need about 77 days to revisit 1,233 repositories. Workspaces vary substantially. Track completed repositories, cache hits, pending work and retries before raising the cap. Large repositories resume across runs. The original unbounded backfill is manual.
 4. On main, run **Refresh package observations** with the refresh box checked. Leave `BANK_SCHEDULE_REFRESH` unset for manual runs. Setting this repository variable to `true` opts into four attempts per day. The trusted job persists parsed checkpoints, checks the base digest before resuming, handles rate-limit cooldowns and verifies the candidate. With publishing off, changed data is discarded. The next run can reuse immutable observations.

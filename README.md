@@ -4,11 +4,12 @@ A searchable package index for the Blood programming language. The website and p
 
 ## Preview
 
-Use Blood 0.0.25 and its native build toolchain. From the repository root, fetch locked dependencies and build the single executable. The server reads the saved snapshot offline.
+The workspace pins Blood 0.0.28. Use this version and its native build toolchain. From the repository root, fetch locked dependencies and build the website executable. The server reads the saved snapshot offline.
 
 ```sh
+blood toolchain install 0.0.28
 blood pkg fetch
-blood build -o bank
+blood build bank.main -o bank
 ./bank verify
 ./bank serve
 ```
@@ -31,7 +32,9 @@ Spin the centrifuge to draw from default search results or clear **Include third
 
 See the [catalog review guide](CATALOG_REVIEW.md) for feature walkthroughs, coverage, performance and hosted publication. Use [incremental indexing](CENSUS.md) for routine updates.
 
-Run `./bank census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.
+Build the optional GitHub indexer from the project root with `blood build indexer.main -o bank-index`. Only [the indexer](indexer/main.blood) provides `http.Client.Host` and `tls.Unaudited`. The website serves plain HTTP behind Cloudflare and reads local snapshots. Both use [records](records/package.blood) for parsing, validation and merging with no host capabilities. The production image includes only the website executable and its data and assets.
+
+Run `./bank-index census` from the project root. At startup Blood Bank merges named manifests from this survey with the tagged catalog by repository and package path. An indexed release wins on overlap. Other entries receive stable IDs derived from repository ID and manifest path. They are marked third-party and may include applications or examples.
 
 The public index skips packages nested under dependency directories (`vendor`, `vendors`, `vendored`, `deps`, `third_party`, `third-party`, `thirdparty`, or `node_modules`, case insensitive). The directory must be a parent of the package, so a tool at `tools/vendor` remains searchable. New surveys skip those dependencies before fetching files. The same rule applies to GitHub code search candidates.
 
@@ -47,12 +50,12 @@ GitHub search is a moving sample. Topic membership, files and repository names c
 
 ## Refresh the data
 
-Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a separate output path such as `./bank refresh /tmp/candidate.json`. The command validates the result before replacing the output atomically. Restart the server to read new data or website assets. The running process keeps its last successful snapshot.
+Run `./bank-index refresh` to rebuild the catalog from GitHub. For a dry run, pass a separate output path such as `./bank-index refresh /tmp/candidate.json`. The command validates the result before replacing the output atomically. Restart the server to read new data or website assets. The running process keeps its last successful snapshot.
 
-- [Scanner](main.blood) uses Blood's HTTP client to scan public repositories. Run `./bank OWNER/REPO` for a raw report. Truncated trees stop the scan.
-- [Catalog generator](refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
+- [Scanner](indexer/main.blood) uses Blood's HTTP client to scan public repositories. Run `./bank-index OWNER/REPO` for a raw report. Truncated trees stop the scan.
+- [Catalog generator](indexer/refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
 - [Community selections](data/community.json) pin reviewed repository IDs, paths and tags. A changed identity, moved tag or mismatched package name aborts the refresh.
-- [Candidate discovery](discover.blood) is optional. `./bank discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
+- [Candidate discovery](indexer/discover.blood) is optional. `./bank-index discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
 - [Server](server.blood) serves an allowlist of website assets, the skill, read-only package endpoints and a validation-only project form. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
 
@@ -60,7 +63,7 @@ Run `./bank refresh` to rebuild the catalog from GitHub. For a dry run, pass a s
 
 See the [Cloudflare guide](cloudflare/README.md) for local Wrangler testing and the opt-in GitHub Actions workflow.
 
-Public deployment is opt-in. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
+Public deployment is opt-in. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
 
 For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
 
@@ -95,12 +98,12 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main
-blood build -o bank
+blood lint --dead --entry bank.main --entry indexer.main
+blood build bank.main -o bank
 ./bank verify
 ```
 
-Run `blood test --tag model` to isolate the four offline checks in [model_tests.blood](model_tests.blood) and [recovery_tests.blood](recovery_tests.blood). All four also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
+Run `blood test --tag model` to isolate the four offline checks in [model_tests.blood](model_tests.blood), [indexer/model_tests.blood](indexer/model_tests.blood) and [indexer/recovery_tests.blood](indexer/recovery_tests.blood). All four also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
 
 - **Crawler (202 states).** A three-request budget and a 65-second cooldown. Blood replays request attempts, throttles and clock ticks against the crawler’s reservation and deadline functions, including refused requests and the exact expiry second. HTTP, disk checkpoints and process restarts are outside this model.
 - **Search (144 states).** Three compiler settings, three FFI settings, two network capability settings, two third-party settings and four pages. Each state checks the real search function against expected IDs, revision tags, FFI, origin and counts on a three-package fixture. These checks cover the fixture and selected filters only.
@@ -134,7 +137,7 @@ See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter i
 ### Incremental tagged releases
 
 Run `scripts/index-release.sh anomalyco/blood v0.0.26` or
-`scripts/index-release.sh orhun/batatui v0.1.1` after building `./bank`.
+`scripts/index-release.sh orhun/batatui v0.1.1` after building `./bank-index`.
 Requires Git, curl, Bash and jq. The script compares an advertised tag (including
 peeled annotated tags) with the saved SHA before downloading a shallow bare
 tree. Moved tags fail. Set `REINDEX=1` to rebuild documentation for an existing
@@ -146,5 +149,5 @@ literal package name and matching stable version. A package-prefixed tag such
 as `core/v1.2.3` must match the package name. A repository-wide tag can match
 multiple members. Missing versions, renamed paths and prereleases require
 manual review. IDs stay stable across promotion. The compiler pin is separate
-from the indexed Blood release. The full `./bank refresh` is a backfill for the
+from the indexed Blood release. The full `./bank-index refresh` is a backfill for the
 official and explicitly pinned catalogs and preserves separately indexed releases.

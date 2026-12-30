@@ -24,7 +24,7 @@ Derive published facts from upstream repositories and our own checks. Link each 
 
 ## 1. Fill in community descriptions
 
-In [browse.blood](browse.blood), the manifest merge currently supplies an empty description for census-only entries. Trace that field through [census_files.blood](census_files.blood), the saved census and search. Reuse existing observations before making requests.
+In [records/merge.blood](records/merge.blood), the manifest merge currently supplies an empty description for census-only entries. Trace that field through [census_files.blood](indexer/census_files.blood), the saved census and search. Reuse existing observations before making requests.
 
 Prefer a package's literal description, then a short paragraph from its own README at the same commit. Use repository text only for an unambiguous single-package repository. Store the source, revision and extraction method. Strip badges, markup and control characters, cap length and render as escaped text. Treat all upstream text as untrusted, including in agent responses. Leave missing values unknown.
 
@@ -42,15 +42,15 @@ Suppress high-confidence non-libraries from default package search and random sp
 
 Audit unresolved workspace members in the saved census first. Then sample public GitHub repositories containing Blood manifests outside the current topic search. Check topic coverage, pagination, default branches, nested workspaces, truncation, renames and archived or deleted sources. Record accepted, alias, excluded, unreachable or unresolved with evidence.
 
-Use repository ID plus normalized manifest path for identity. Resolve the branch once per run and fetch by commit. Cache immutable trees and blobs by digest. Expire negative lookups, checkpoint each page, respect rate-limit reset and backoff signals, and resume interrupted runs. Keep crawler credentials away from package checks. A saved census currently makes `./bank census` read locally. Add an explicit incremental refresh mode before scheduling it.
+Use repository ID plus normalized manifest path for identity. Resolve the branch once per run and fetch by commit. Cache immutable trees and blobs by digest. Expire negative lookups, checkpoint each page, respect rate-limit reset and backoff signals, and resume interrupted runs. Keep crawler credentials away from package checks. A saved census currently makes `./bank-index census` read locally. Add an explicit incremental refresh mode before scheduling it.
 
 **Acceptance** — Every sampled repository has a recorded outcome. Simulate interruption, rate exhaustion and a partial tree. Each retry converges on the same IDs without deleting entries due to transient failures. Report calls, bytes, cache hits and elapsed time per changed repository.
 
 ## 4. Refresh official packages and index real community releases
 
-Check the latest upstream Blood release against our pinned 0.0.25 toolchain. Verify upstream release assets and checksums before changing pins. Track the catalog's upstream version, the server build toolchain and compatibility targets separately. A catalog refresh should never silently upgrade the compiler.
+Check the latest upstream Blood release against our pinned 0.0.28 toolchain. Verify upstream release assets and checksums before changing pins. Track the catalog's upstream version, the server build toolchain and compatibility targets separately. A catalog refresh should never silently upgrade the compiler.
 
-Extend [refresh.blood](refresh.blood) beyond the reviewed community selection. Resolve lightweight and annotated tags to commits, match package paths and declared versions at each revision, and record ambiguous tags for review. Handle monorepos with independent package tags. Keep a branch observation distinct from a release. Never fabricate a version or silently follow a moved tag.
+Extend [refresh.blood](indexer/refresh.blood) beyond the reviewed community selection. Resolve lightweight and annotated tags to commits, match package paths and declared versions at each revision, and record ambiguous tags for review. Handle monorepos with independent package tags. Keep a branch observation distinct from a release. Never fabricate a version or silently follow a moved tag.
 
 **Acceptance** — Test stable and prerelease ordering, missing paths, renamed packages, tag movement and a repository with no releases. Version selection changes the manifest, permission evidence, install prompt and API answer together. Verify that any command shown actually selects the claimed revision. Explain limitations when the CLI cannot pin it.
 
