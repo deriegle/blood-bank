@@ -1,0 +1,55 @@
+namespace records
+
+@derive(std.Json)
+pub struct CensusRepo {
+    id: u64
+    full_name: str
+    created_at: str
+    stargazers_count: u64
+    default_branch: str
+    fork: bool
+    private: bool
+    @std.Json(omit_empty)
+    description: Option<str> = .None
+    @std.Json(omit_empty)
+    pushed_at: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Finding {
+    path: str
+    status: u16
+    at: str
+    @std.Json(omit_empty)
+    manifest: Option<Manifest> = .None
+    @std.Json(omit_empty)
+    members: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct Survey {
+    repo: CensusRepo
+    files: Vec<Finding>
+    unresolved: Vec<str>
+    @std.Json(omit_empty)
+    head: str = ""
+}
+
+@derive(std.Json)
+pub struct Census {
+    observed_at: str
+    query: str
+    expected: u64
+    repositories: Vec<Survey>
+}
+
+// A dependency directory must contain the package, so tools/vendor itself survives.
+pub fn dependency_path(directory: str) -> bool {
+    let parts = std.text.lower(directory).split("/")
+    for i in 1..parts.len() {
+        let part = parts[i - 1]
+        if part == "vendor" || part == "vendors" || part == "vendored" || part == "deps" ||
+            part == "third_party" || part == "third-party" || part == "thirdparty" || part == "node_modules" { return true }
+    }
+    false
+}

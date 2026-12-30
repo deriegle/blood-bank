@@ -19,7 +19,7 @@ priv fn token_text(text: str) -> str {
     std.text.from_utf8(bytes) ?? text.clone()
 }
 
-priv fn aliases(p: Library) -> str {
+priv fn aliases(p: records.Library) -> str {
     if !p.official { return "" }
     match p.name {
         "pg" => "postgres postgresql",
@@ -34,7 +34,7 @@ priv fn aliases(p: Library) -> str {
     }
 }
 
-priv fn search_doc(p: Library) -> SearchDoc {
+priv fn search_doc(p: records.Library) -> SearchDoc {
     let name = std.text.lower(p.name)
     let repo = std.text.lower(p.repo)
     let tokens = " ${token_text(name)} ${aliases(p)}"
@@ -76,7 +76,7 @@ priv fn has_capability(names: Vec<str>, declared: bool, value: str) -> bool {
     false
 }
 
-priv fn matches_capability(p: Library, value: str) -> bool {
+priv fn matches_capability(p: records.Library, value: str) -> bool {
     if p.manifest is .Some(m) { return has_capability(m.capabilities,m.capabilities_declared,value) }
     let v = p.versions[0]
     has_capability(v.capabilities,v.capabilities_declared,value)

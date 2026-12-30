@@ -30,8 +30,8 @@ priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, st
         let history = api(index,"/api/v1/versions/${p.id}.json","")
         let body = "{${detail.fields}}"
         let versions = "{${history.fields}}"
-        let item: Library = std.json.Cursor.new(body).field("package")?.decode()?
-        let records: Vec<Revision> = std.json.Cursor.new(versions).field("versions")?.decode()?
+        let item: records.Library = std.json.Cursor.new(body).field("package")?.decode()?
+        let records: Vec<records.Revision> = std.json.Cursor.new(versions).field("versions")?.decode()?
         if std.json.encode(item) != std.json.encode(p) || std.json.encode(records) != std.json.encode(p.versions) { fail std.Malformed { at: revisions } }
         revisions += records.len()
     }
@@ -40,14 +40,14 @@ priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, st
 
 priv fn fixture() -> Index fails { std.json.Bad, std.Malformed } {
     let sha = "1111111111111111111111111111111111111111"
-    let a = Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: ["b"], capabilities: [], capabilities_declared: true, ffi: true }
-    let b = Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: [], capabilities: [], capabilities_declared: true, ffi: false }
+    let a = records.Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: ["b"], capabilities: [], capabilities_declared: true, ffi: true }
+    let b = records.Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: [], capabilities: [], capabilities_declared: true, ffi: false }
     let old = b.clone()
     old.tag = "v0.1.0"
-    let first = Library { id: "a", name: "a", path: "pkg/a", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test one", early: .Some(true), versions: [move a,move old] }
-    let second = Library { id: "b", name: "b", path: "pkg/b", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test two", early: .Some(false), versions: [b.clone()] }
-    let third = Library { id: "c", name: "c", path: "", repo: "org/app", stars: 8, official: false, category: "Events", description: "events", versions: [move b] }
-    let catalog = Catalog { generated_at: "2026-01-01T00:00:00Z", packages: [move first,move second,move third] }
+    let first = records.Library { id: "a", name: "a", path: "pkg/a", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test one", early: .Some(true), versions: [move a,move old] }
+    let second = records.Library { id: "b", name: "b", path: "pkg/b", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test two", early: .Some(false), versions: [b.clone()] }
+    let third = records.Library { id: "c", name: "c", path: "", repo: "org/app", stars: 8, official: false, category: "Events", description: "events", versions: [move b] }
+    let catalog = records.Catalog { generated_at: "2026-01-01T00:00:00Z", packages: [move first,move second,move third] }
     make_index(std.json.encode(catalog),"{}")?
 }
 
@@ -78,16 +78,8 @@ test "revision selection and tag-specific dependency edges" {
     assert api(index,path,"version=latest&version=latest").status == 400
 }
 
-test "moved community tags fail before download" {
-    let entry: Pin = std.json.decode(r#"{"repo":"org/app","repository_id":1,"name":"c","path":"","description":"","category":"Events","tags":{"v1.0.0":"1111111111111111111111111111111111111111"}}"#)?
-    let tag = Tag { name: "v1.0.0", sha: "2222222222222222222222222222222222222222" }
-    let snapshot = Snapshot { id: 1, repo: "org/app", stars: 0, manifests: [], tags: [move tag], releases: [] }
-    let result = pins(entry,snapshot) ?? []
-    assert result.is_empty()
-}
-
-priv fn accepted(catalog: Catalog) -> bool fails { std.Malformed } {
-    validate(catalog)?
+priv fn accepted(catalog: records.Catalog) -> bool fails { std.Malformed } {
+    records.validate(catalog)?
     true
 }
 
@@ -99,31 +91,6 @@ test "invalid snapshots are rejected before publication" {
     let broken = fixture()?.catalog
     broken.packages[0].versions = []
     assert !(accepted(broken) ?? false)
-}
-
-test "tag history skips examples and reuses unchanged manifests" {
-    provide { http.Client.Stub(.empty()), std.sys.Stdio.Null } {
-        let current = "1111111111111111111111111111111111111111"
-        let prior = "2222222222222222222222222222222222222222"
-        let other = "3333333333333333333333333333333333333333"
-        let tags: Vec<Tag> = [Tag { name: "v0.0.9", sha: prior.clone() }, Tag { name: "v0.0.10", sha: current.clone() }]
-        let snapshot = Snapshot { id: 1, repo: "anomalyco/blood", stars: 11, manifests: [], tags: move tags, releases: [] }
-        let a = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/a/package.blood\",\"sha\":\"$current\"}"
-        let b = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/b/package.blood\",\"sha\":\"$prior\"}"
-        let extra = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/example/package.blood\",\"sha\":\"$other\"}"
-        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/README.md",200,"## Data\n- `a`: One\n- `b`: Two")
-        http.ClientStubCtrl.on_get("/repos/anomalyco/blood/git/trees/$current",200,"{\"truncated\":false,\"tree\":[$a,$b,$extra]}")
-        http.ClientStubCtrl.on_get("/repos/anomalyco/blood/git/trees/$prior",200,"{\"truncated\":false,\"tree\":[$a]}")
-        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/a/package.blood",200,"Package { name: \"a\" }")
-        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/b/package.blood",200,"Package { name: \"b\" }")
-        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/example/package.blood",200,"Package { name: \"extra\" }")
-        let items = official(snapshot)?
-        assert items.len() == 2
-        assert items[0].versions.len() == 2
-        assert items[0].versions[0].tag == "v0.0.10"
-        assert items[1].versions.len() == 1
-        assert http.ClientStubCtrl.request_count() == 6
-    }
 }
 
 test "public search matches exact owners and respects source and repository filters" {
@@ -141,16 +108,16 @@ test "public search matches exact owners and respects source and repository filt
 
 test "one index preserves pins and separates identical names across repos" {
     let tagged = fixture()?.catalog
-    let file = Finding { path: "package.blood", status: 200, at: "2026-01-01T00:00:00Z", manifest: .Some(parse_manifest("Package { name: \"c\", ffi: Ffi {} }")) }
-    let repo = CensusRepo { id: 2, full_name: "org/app", created_at: "", stargazers_count: 3, default_branch: "main", fork: false, private: false }
-    let survey = Survey { repo: repo.clone(), files: [file.clone()], unresolved: [] }
+    let file = records.Finding { path: "package.blood", status: 200, at: "2026-01-01T00:00:00Z", manifest: .Some(records.parse_manifest("Package { name: \"c\", ffi: Ffi {} }")) }
+    let repo = records.CensusRepo { id: 2, full_name: "org/app", created_at: "", stargazers_count: 3, default_branch: "main", fork: false, private: false }
+    let survey = records.Survey { repo: repo.clone(), files: [file.clone()], unresolved: [] }
     repo.id = 3
     repo.full_name = "new/app"
     let vendored = file.clone()
     vendored.path = "app/vendor/c/package.blood"
-    let copy = Finding { path: "pkg/b/package.blood", status: 200, at: "", manifest: .Some(parse_manifest(r#"Package { name: "b", caps: [] }"#)) }
-    let other = Survey { repo: move repo, files: [move file,move vendored,move copy], unresolved: [] }
-    let census = Census { observed_at: "", query: "", expected: 2, repositories: [move survey,move other] }
+    let copy = records.Finding { path: "pkg/b/package.blood", status: 200, at: "", manifest: .Some(records.parse_manifest(r#"Package { name: "b", caps: [] }"#)) }
+    let other = records.Survey { repo: move repo, files: [move file,move vendored,move copy], unresolved: [] }
+    let census = records.Census { observed_at: "", query: "", expected: 2, repositories: [move survey,move other] }
     let index = combined_index(std.json.encode(tagged),"{}",std.json.encode(census))?
     assert index.catalog.packages.len() == 4
     assert index.catalog.packages[2].versions.len() == 1
@@ -167,12 +134,12 @@ test "one index preserves pins and separates identical names across repos" {
 test "upstream detection preserves independent packages with similar metadata" {
     let catalog = fixture()?.catalog
     let upstream = catalog.packages[1]
-    let item = parse_manifest(r#"Package { name: "b", caps: [] }"#)
-    assert copied_library(1,"pkg/b",item,upstream)
-    assert !copied_library(1,"tools/b",item,upstream)
+    let item = records.parse_manifest(r#"Package { name: "b", caps: [] }"#)
+    assert records.copied_library(1,"pkg/b",item,upstream)
+    assert !records.copied_library(1,"tools/b",item,upstream)
     item.ffi = true
-    assert !copied_library(1,"pkg/b",item,upstream)
+    assert !records.copied_library(1,"pkg/b",item,upstream)
     item.ffi = false
     item.name = "independent"
-    assert !copied_library(1,"pkg/b",item,upstream)
+    assert !records.copied_library(1,"pkg/b",item,upstream)
 }

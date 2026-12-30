@@ -1,4 +1,4 @@
-namespace bank
+namespace indexer
 
 // A run can stop at any GET, including halfway through an individual workspace.
 // Immutable file observations are saved before moving on. Only a finished repo
@@ -13,7 +13,7 @@ priv struct SweepRange {
 @derive(std.Json)
 priv struct Sweep {
     ranges: Vec<SweepRange> = []
-    pending: Vec<CensusRepo> = []
+    pending: Vec<records.CensusRepo> = []
     position: u64 = 0
 }
 
@@ -89,8 +89,8 @@ priv fn reduced_observation(raw: Observation, rev: str, path: str) -> Observatio
     if raw.status == 200 {
         if rev.is_empty() {
             text = raw.text.trim()
-            if !commit_id(text) { text = std.json.Cursor.new(raw.text).field("sha")?.as_str()? }
-            if !commit_id(text) { fail std.Malformed { at: 0 } }
+            if !records.commit_id(text) { text = std.json.Cursor.new(raw.text).field("sha")?.as_str()? }
+            if !records.commit_id(text) { fail std.Malformed { at: 0 } }
         } else if path.is_empty() {
             text = std.json.encode(manifests(raw.text)?)
         } else if path == "workspace.blood" {
@@ -98,13 +98,13 @@ priv fn reduced_observation(raw: Observation, rev: str, path: str) -> Observatio
         } else if path.ends_with("README.md") {
             text = readme_summary(raw.text)
         } else {
-            text = std.json.encode(parse_manifest(raw.text))
+            text = std.json.encode(records.parse_manifest(raw.text))
         }
     }
     Observation { status: raw.status, at: raw.at.clone(), text: move text }
 }
 
-priv fn checkpoint(repo: CensusRepo, rev: str, path: str, mut cost: CrawlBudget) -> Option<Observation>
+priv fn checkpoint(repo: records.CensusRepo, rev: str, path: str, mut cost: CrawlBudget) -> Option<Observation>
     needs { http.Client, std.sys.Clock, std.sys.Fs }
     fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let hash = std.enc.hex_32(std.crypto.sha256("summary-v1/${repo.id}/$rev/$path"))
@@ -125,7 +125,7 @@ priv fn checkpoint(repo: CensusRepo, rev: str, path: str, mut cost: CrawlBudget)
     } else if path == "" {
         crawl_get("https://api.github.com/repos/${repo.full_name}/git/trees/$rev?recursive=1",8388608,false,mut cost)?
     } else {
-        if !safe_path(path) { fail std.Malformed { at: 0 } }
+        if !records.safe_path(path) { fail std.Malformed { at: 0 } }
         crawl_get("https://raw.githubusercontent.com/${repo.full_name}/$rev/$path",262144,false,mut cost)?
     }
     let .Some(obs) = result else { return .None }
@@ -135,31 +135,31 @@ priv fn checkpoint(repo: CensusRepo, rev: str, path: str, mut cost: CrawlBudget)
 }
 
 priv fn append_paths(mut files: Vec<str>, mut unresolved: Vec<str>, member: str) {
-    if member == "." || dependency_path(member) { return }
+    if member == "." || records.dependency_path(member) { return }
     let path = "$member/package.blood"
     if files.contains(path) { return }
-    if !member.is_empty() && member.len() <= 512 && safe_path(member) && files.len() < 102 {
+    if !member.is_empty() && member.len() <= 512 && records.safe_path(member) && files.len() < 102 {
         files.push(move path)
     } else { unresolved.push(member.clone()) }
 }
 
-priv fn pinned_survey(repo: CensusRepo, mut cost: CrawlBudget) -> Option<Survey>
+priv fn pinned_survey(repo: records.CensusRepo, mut cost: CrawlBudget) -> Option<records.Survey>
     needs { http.Client, std.sys.Clock, std.sys.Fs }
     fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let pushed = repo.pushed_at.clone() ?? ""
     let .Some(head) = checkpoint(repo,"","${repo.default_branch}/$pushed",mut cost)? else { return .None }
     if head.status == 404 { cost.skipped += 1; return .None }
     let rev = head.text.clone()
-    if !commit_id(rev) { fail std.Malformed { at: 0 } }
+    if !records.commit_id(rev) { fail std.Malformed { at: 0 } }
     let paths: Vec<str> = ["package.blood","workspace.blood"]
-    let files: Vec<Finding> = []
+    let files: Vec<records.Finding> = []
     let unresolved: Vec<str> = []
     let i: u64 = 0
     while i < paths.len() {
         let path = paths[i].clone()
         i += 1
         let .Some(raw) = checkpoint(repo,rev,path,mut cost)? else { return .None }
-        let file = Finding { path: path.clone(), at: raw.at.clone(), status: raw.status }
+        let file = records.Finding { path: path.clone(), at: raw.at.clone(), status: raw.status }
         if raw.status == 200 && path == "workspace.blood" {
             file.members = std.json.decode(raw.text)?
             let tree: Vec<str> = []
@@ -183,7 +183,7 @@ priv fn pinned_survey(repo: CensusRepo, mut cost: CrawlBudget) -> Option<Survey>
                 if !found { unresolved.push(member.clone()) }
             }
         } else if raw.status == 200 {
-            let item: Manifest = std.json.decode(raw.text)?
+            let item: records.Manifest = std.json.decode(raw.text)?
             if !item.name.is_empty() {
                 item.revision = rev.clone()
                 if item.description.is_empty() {
@@ -200,7 +200,7 @@ priv fn pinned_survey(repo: CensusRepo, mut cost: CrawlBudget) -> Option<Survey>
         files.push(move file)
     }
     if repo.description is .Some(summary) { repository_summary(mut files,summary) }
-    .Some(Survey { repo: repo.clone(), head: rev.clone(), files: move files, unresolved: move unresolved })
+    .Some(records.Survey { repo: repo.clone(), head: rev.clone(), files: move files, unresolved: move unresolved })
 }
 
 priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget) -> bool
@@ -225,12 +225,12 @@ priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget) -> bool
     }
     sweep.pending = []
     for upstream in page.items {
-        if upstream.id == 0 || !valid(upstream.full_name) || upstream.private || upstream.fork {
+        if upstream.id == 0 || !records.valid(upstream.full_name) || upstream.private || upstream.fork {
             cost.skipped += 1
             continue
         }
         let repo = upstream.clone()
-        if upstream.description is .Some(text) { repo.description = .Some(clean_summary(text)) }
+        if upstream.description is .Some(text) { repo.description = .Some(records.clean_summary(text)) }
         sweep.pending.push(move repo)
     }
     sweep.position = 0
@@ -256,7 +256,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
     if sweep.position >= sweep.pending.len() && sweep.ranges.is_empty() {
         sweep.ranges.push(SweepRange { first: "2008-01-01", last: "2099-12-31" })
     }
-    let data: Census = std.json.decode(std.sys.Fs.read_text(path)?)?
+    let data: records.Census = std.json.decode(std.sys.Fs.read_text(path)?)?
     let positions: Map<u64,u64> = Map.new()
     for i in 0..data.repositories.len() { positions.insert(data.repositories[i].repo.id,i) }
     while cost.calls < limit && cost.retry_at == 0 {
@@ -269,7 +269,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
             continue
         }
         let repo = sweep.pending[sweep.position]
-        if repo.id == 0 || !valid(repo.full_name) || repo.private || repo.fork {
+        if repo.id == 0 || !records.valid(repo.full_name) || repo.private || repo.fork {
             cost.skipped += 1
             sweep.position += 1
             continue
@@ -277,7 +277,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
         let index = positions.get(repo.id) ?? data.repositories.len()
         if index < data.repositories.len() {
             let old = data.repositories[index].repo
-            if commit_id(data.repositories[index].head) && old.pushed_at.is_some() &&
+            if records.commit_id(data.repositories[index].head) && old.pushed_at.is_some() &&
                 old.pushed_at == repo.pushed_at && old.default_branch == repo.default_branch {
                 if old.full_name != repo.full_name || old.stargazers_count != repo.stargazers_count || old.description != repo.description {
                     let fallback = repo.description.clone() ?? ""

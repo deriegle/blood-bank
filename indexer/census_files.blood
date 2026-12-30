@@ -1,37 +1,9 @@
-namespace bank
-
-@derive(std.Json)
-priv struct Finding {
-    path: str
-    status: u16
-    at: str
-    @std.Json(omit_empty)
-    manifest: Option<Manifest> = .None
-    @std.Json(omit_empty)
-    members: Vec<str> = []
-}
-
-@derive(std.Json)
-priv struct Survey {
-    repo: CensusRepo
-    files: Vec<Finding>
-    unresolved: Vec<str>
-    @std.Json(omit_empty)
-    head: str = ""
-}
-
-@derive(std.Json)
-priv struct Census {
-    observed_at: str
-    query: str
-    expected: u64
-    repositories: Vec<Survey>
-}
+namespace indexer
 
 priv fn members(source: str) -> Vec<str> {
     let result: Vec<str> = []
     let reading = false
-    for word in tokens(source) {
+    for word in records.tokens(source) {
         if word == "members" { reading = true }
         if !reading { continue }
         if word == "]" { break }
@@ -42,8 +14,8 @@ priv fn members(source: str) -> Vec<str> {
     result
 }
 
-priv fn inspect_file(repo: CensusRepo, path: str) -> Finding needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
-    if !valid(repo.full_name) || !safe_path(path) { fail std.Malformed { at: 0 } }
+priv fn inspect_file(repo: records.CensusRepo, path: str) -> records.Finding needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+    if !records.valid(repo.full_name) || !records.safe_path(path) { fail std.Malformed { at: 0 } }
     let key = std.enc.hex_32(std.crypto.sha256(path))
     let cache = "data/census-cache/${repo.id}-$key.json"
     let result: Observation = if std.sys.Fs.exists(cache)? {
@@ -53,49 +25,38 @@ priv fn inspect_file(repo: CensusRepo, path: str) -> Finding needs { http.Client
         std.sys.Fs.write_atomic(cache,std.json.encode(response))?
         response
     }
-    let item = Finding { path: path.clone(), at: result.at.clone(), status: result.status }
+    let item = records.Finding { path: path.clone(), at: result.at.clone(), status: result.status }
     if result.status == 200 {
         if path == "workspace.blood" {
             item.members = members(result.text)
         } else {
-            let manifest = parse_manifest(result.text)
+            let manifest = records.parse_manifest(result.text)
             if !manifest.name.is_empty() { item.manifest = .Some(move manifest) }
         }
     }
     item
 }
 
-// A dependency directory must contain the package, so tools/vendor itself survives.
-priv fn dependency_path(directory: str) -> bool {
-    let parts = std.text.lower(directory).split("/")
-    for i in 1..parts.len() {
-        let part = parts[i - 1]
-        if part == "vendor" || part == "vendors" || part == "vendored" || part == "deps" ||
-            part == "third_party" || part == "third-party" || part == "thirdparty" || part == "node_modules" { return true }
-    }
-    false
-}
-
-priv fn survey(repo: CensusRepo) -> Survey needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
+priv fn survey(repo: records.CensusRepo) -> records.Survey needs { http.Client, std.sys.Clock, std.sys.Stdio, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let root = inspect_file(repo,"package.blood")?
     let workspace = inspect_file(repo,"workspace.blood")?
-    let files: Vec<Finding> = [move root,workspace.clone()]
+    let files: Vec<records.Finding> = [move root,workspace.clone()]
     let unresolved: Vec<str> = []
     let checked: Vec<str> = []
     for member in workspace.members {
-        if member == "." || checked.contains(member) || dependency_path(member) { continue }
+        if member == "." || checked.contains(member) || records.dependency_path(member) { continue }
         // A raw URL cannot enumerate a glob. Never expand arbitrary paths or unbounded lists.
-        if member.is_empty() || !safe_path(member) || member.len() > 512 || checked.len() >= 100 {
+        if member.is_empty() || !records.safe_path(member) || member.len() > 512 || checked.len() >= 100 {
             unresolved.push(member.clone())
             continue
         }
         checked.push(member.clone())
         files.push(inspect_file(repo,"$member/package.blood")?)
     }
-    Survey { repo: repo.clone(), files: move files, unresolved: move unresolved }
+    records.Survey { repo: repo.clone(), files: move files, unresolved: move unresolved }
 }
 
-priv fn summarize(data: Census) needs { std.sys.Stdio } {
+priv fn summarize(data: records.Census) needs { std.sys.Stdio } {
     let roots: u64 = 0
     let workspaces: u64 = 0
     let manifests: u64 = 0

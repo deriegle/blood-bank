@@ -75,7 +75,7 @@ priv fn active_filters(params: Map<str,str>) -> Vec<html.Html> {
         if key == "kind" && value == "default" { continue }
         if (key == "capability" || key == "ffi") && std.text.lower(value) == "any" { continue }
         let label = match key {
-            "verifiedFor" => "Blood ${numeric_tag(value)}"
+            "verifiedFor" => "Blood ${records.numeric_tag(value)}"
             "includeThirdParty" => "Official only"
             "kind" => if value == "all" { "All types" } else { "Type · $value" }
             "capability" => "Capability · $value"
@@ -110,7 +110,7 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
     let ffi = package_filter("ffi","Native code declaration",[
         ("any","Any FFI"),("true","Declares FFI"),("false","No FFI declared")
     ],params.get("ffi") ?? "any")
-    let compiler = numeric_tag(params.get("verifiedFor") ?? "")
+    let compiler = records.numeric_tag(params.get("verifiedFor") ?? "")
     let versions: Vec<(str,str)> = [("","No restriction")]
     for v in index.verified_compilers { versions.push((v.clone(),"Blood $v")) }
     if !compiler.is_empty() && !index.verified_compilers.contains(compiler) {

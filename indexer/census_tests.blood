@@ -1,4 +1,4 @@
-namespace bank
+namespace indexer
 
 priv fn census_fixture() -> str {
     r#"{"total_count":1,"incomplete_results":false,"items":[{"id":17,"full_name":"owner/name","private":false,"fork":false,"created_at":"2026-01-01T00:00:00Z","stargazers_count":1,"default_branch":"main"}]}"#
@@ -15,7 +15,7 @@ test "census resumes after a root miss and reopens the finished report offline" 
         http.ClientStubCtrl.on_get("/owner/name/HEAD/workspace.blood",200,r#"Workspace { members: ["lib", "lib", "vendor/http", "tools/Third_Party/ui", "deps/android", "pkg/*", "../outside"] }"#)
         http.ClientStubCtrl.on_get("/owner/name/HEAD/lib/package.blood",200,r#"Package { name: "example", caps: [.Fs] }"#)
         census()?
-        let saved: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let saved: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
         assert saved.repositories.len() == 1
         assert saved.repositories[0].files.len() == 3
         assert saved.repositories[0].unresolved == ["pkg/*","../outside"]
@@ -42,21 +42,21 @@ test "census chooses a split strictly before the upper bound" {
 }
 
 test "dependency paths use complete parent directory names" {
-    assert dependency_path("nested/Vendor/pkg/http")
-    assert dependency_path("third-party/http")
-    assert !dependency_path("tools/vendor")
-    assert !dependency_path("my_vendor/http")
-    assert !dependency_path("vendorize/lib")
+    assert records.dependency_path("nested/Vendor/pkg/http")
+    assert records.dependency_path("third-party/http")
+    assert !records.dependency_path("tools/vendor")
+    assert !records.dependency_path("my_vendor/http")
+    assert !records.dependency_path("vendorize/lib")
 }
 
 test "readme summaries skip headings badges and fenced examples" {
     let text = "# Library\n\n![badge](https://invalid)\n\n```\nnever include this\n```\n\nA small **fast** package\nfor Blood.\n\nLater."
     assert readme_summary(text) == "A small fast package for Blood."
     assert readme_summary("![badge](https://invalid)").is_empty()
-    let m = parse_manifest(r#"Package {name: "hello"}"#)
-    let files: Vec<Finding> = [
-        Finding {path:"package.blood",status:200,at:"",manifest:.Some(move m)},
-        Finding {path:"workspace.blood",status:200,at:""}
+    let m = records.parse_manifest(r#"Package {name: "hello"}"#)
+    let files: Vec<records.Finding> = [
+        records.Finding {path:"package.blood",status:200,at:"",manifest:.Some(move m)},
+        records.Finding {path:"workspace.blood",status:200,at:""}
     ]
     repository_summary(mut files,"Wrong project")
     assert !std.json.encode(files).contains("Wrong project")
@@ -67,7 +67,7 @@ test "readme summaries skip headings badges and fenced examples" {
 
 priv fn empty_census() needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all("data/census-cache")?
-    let data = Census { observed_at: "2026-01-01T00:00:00Z", query: "topic:blood-lang", expected: 0, repositories: [] }
+    let data = records.Census { observed_at: "2026-01-01T00:00:00Z", query: "topic:blood-lang", expected: 0, repositories: [] }
     std.sys.Fs.write_atomic("data/census.json",std.json.encode(data))?
 }
 
@@ -126,7 +126,7 @@ test "truncated workspace tree fails without publishing incomplete results" {
 }
 
 test "only direct explicitly bundled dependencies support reverse edges" {
-    let item = parse_manifest(r#"Package {name: "q" deps: [
+    let item = records.parse_manifest(r#"Package {name: "q" deps: [
         Dep { name: "tls", source: .Blood },
         Dep { name: "foo" },
         Dep { source: .Blood, name: "http" },
@@ -151,9 +151,9 @@ test "metadata-only updates reuse pinned observations but never skip unpinned re
         empty_census()?
         let page = census_fixture().replace("\"id\":17","\"pushed_at\":\"2026-12-26T00:00:00Z\",\"id\":17")
         let sha = "0123456789012345678901234567890123456789"
-        let data: Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let data: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
         let items: CensusPage = std.json.decode(page)?
-        data.repositories.push(Survey {repo:items.items[0].clone(), files:[], unresolved:[]})
+        data.repositories.push(records.Survey {repo:items.items[0].clone(), files:[], unresolved:[]})
         std.sys.Fs.write_atomic("data/census.json",std.json.encode(data))?
         http.ClientStubCtrl.on_get("/search/repositories",200,page)
         http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,sha)
@@ -171,9 +171,9 @@ test "metadata-only updates reuse pinned observations but never skip unpinned re
 
 test "lead audit resolves IDs and paths without trusting repository aliases" {
     let data: CensusPage = std.json.decode(census_fixture())?
-    let file = Finding {path:"workspace.blood",status:200,at:""}
-    let survey = Survey {repo:data.items[0].clone(), files:[move file], unresolved:["extra/*"]}
-    let census = Census {observed_at:"",query:"",expected:1,repositories:[move survey]}
+    let file = records.Finding {path:"workspace.blood",status:200,at:""}
+    let survey = records.Survey {repo:data.items[0].clone(), files:[move file], unresolved:["extra/*"]}
+    let census = records.Census {observed_at:"",query:"",expected:1,repositories:[move survey]}
     let hit = Candidate {repository_id:17,repo:"owner/renamed",path:"workspace.blood",fork:false,repository_url:""}
     let hits: Vec<Candidate> = [hit.clone()]
     hit.path = "lib/package.blood"

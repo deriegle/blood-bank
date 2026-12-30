@@ -1,0 +1,34 @@
+namespace indexer
+
+test "moved community tags fail before download" {
+    let entry: Pin = std.json.decode(r#"{"repo":"org/app","repository_id":1,"name":"c","path":"","description":"","category":"Events","tags":{"v1.0.0":"1111111111111111111111111111111111111111"}}"#)?
+    let tag = Tag { name: "v1.0.0", sha: "2222222222222222222222222222222222222222" }
+    let snapshot = Snapshot { id: 1, repo: "org/app", stars: 0, manifests: [], tags: [move tag], releases: [] }
+    let result = pins(entry,snapshot) ?? []
+    assert result.is_empty()
+}
+
+test "tag history skips examples and reuses unchanged manifests" {
+    provide { http.Client.Stub(.empty()), std.sys.Stdio.Null } {
+        let current = "1111111111111111111111111111111111111111"
+        let prior = "2222222222222222222222222222222222222222"
+        let other = "3333333333333333333333333333333333333333"
+        let tags: Vec<Tag> = [Tag { name: "v0.0.9", sha: prior.clone() }, Tag { name: "v0.0.10", sha: current.clone() }]
+        let snapshot = Snapshot { id: 1, repo: "anomalyco/blood", stars: 11, manifests: [], tags: move tags, releases: [] }
+        let a = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/a/package.blood\",\"sha\":\"$current\"}"
+        let b = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/b/package.blood\",\"sha\":\"$prior\"}"
+        let extra = "{\"type\":\"blob\",\"mode\":\"100644\",\"path\":\"pkg/example/package.blood\",\"sha\":\"$other\"}"
+        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/README.md",200,"## Data\n- `a`: One\n- `b`: Two")
+        http.ClientStubCtrl.on_get("/repos/anomalyco/blood/git/trees/$current",200,"{\"truncated\":false,\"tree\":[$a,$b,$extra]}")
+        http.ClientStubCtrl.on_get("/repos/anomalyco/blood/git/trees/$prior",200,"{\"truncated\":false,\"tree\":[$a]}")
+        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/a/package.blood",200,"Package { name: \"a\" }")
+        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/b/package.blood",200,"Package { name: \"b\" }")
+        http.ClientStubCtrl.on_get("/anomalyco/blood/$current/pkg/example/package.blood",200,"Package { name: \"extra\" }")
+        let items = official(snapshot)?
+        assert items.len() == 2
+        assert items[0].versions.len() == 2
+        assert items[0].versions[0].tag == "v0.0.10"
+        assert items[1].versions.len() == 1
+        assert http.ClientStubCtrl.request_count() == 6
+    }
+}

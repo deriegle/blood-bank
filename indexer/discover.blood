@@ -1,4 +1,4 @@
-namespace bank
+namespace indexer
 
 @derive(std.Json)
 priv struct Candidate {
@@ -32,10 +32,10 @@ priv fn candidate(item: std.json.Cursor, expected: str) -> Option<Candidate> fai
     }
     let name = repo.field("full_name")?.as_str()?
     let id = repo.field("id")?.as_u64()?
-    if id == 0 || !valid(name) || name.split("/")[0].contains(".") || std.text.lower(name) == "anomalyco/blood" { return .None }
+    if id == 0 || !records.valid(name) || name.split("/")[0].contains(".") || std.text.lower(name) == "anomalyco/blood" { return .None }
     let path = item.field("path")?.as_str()?
     if path != expected && !path.ends_with("/$expected") { return .None }
-    if path != expected && dependency_path(path[0..path.len() - expected.len() - 1]) { return .None }
+    if path != expected && records.dependency_path(path[0..path.len() - expected.len() - 1]) { return .None }
     for part in path.split("/") {
         if part == "." || part == ".." || part.is_empty() || part.contains("\\") { return .None }
         for c in part.chars() { if c < 32 || c == 127 { return .None } }
@@ -114,7 +114,7 @@ priv struct Disposition {
 
 // Compare discovery leads by durable ID and literal path. This output is for
 // review only and cannot insert a package or claim that it was checked.
-priv fn audit_leads(census: Census, hits: Vec<Candidate>) -> Vec<Disposition> {
+priv fn audit_leads(census: records.Census, hits: Vec<Candidate>) -> Vec<Disposition> {
     let positions: Map<u64,u64> = Map.new()
     let report: Vec<Disposition> = []
     for i in 0..census.repositories.len() {
@@ -127,7 +127,7 @@ priv fn audit_leads(census: Census, hits: Vec<Candidate>) -> Vec<Disposition> {
     for hit in hits {
         let id = hit.repository_id
         let outcome = "outside census"
-        if hit.fork || id == 0 || !valid(hit.repo) || !safe_path(hit.path) || dependency_path(hit.path) {
+        if hit.fork || id == 0 || !records.valid(hit.repo) || !records.safe_path(hit.path) || records.dependency_path(hit.path) {
             outcome = "excluded"
         } else if positions.lookup(id) is .Some(position) {
             let entry = census.repositories[position]

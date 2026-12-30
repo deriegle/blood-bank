@@ -48,7 +48,7 @@ jobs:
         run: |
           blood --version
           blood pkg fetch
-          git diff --exit-code -- package.blood package.lock
+          git diff --exit-code -- workspace.blood package.blood records/package.blood indexer/package.blood package.lock
       - name: Test in development and guarded release modes
         run: |
           blood test
@@ -56,9 +56,12 @@ jobs:
       - name: Check types, ownership, lint and dead code
         run: |
           blood check
-          blood lint --dead --entry bank.main
-      - name: Compile server
-        run: blood build -o bank
+          blood lint --dead --entry bank.main --entry indexer.main
+      - name: Compile independent server and catalog commands
+        run: |
+          blood build bank.main -o bank
+          blood build indexer.main -o bank-index
+          bash tests/package-boundary.sh
       - name: Test publication safeguards and compatibility planner offline
         run: |
           bash tests/catalog-publication.sh

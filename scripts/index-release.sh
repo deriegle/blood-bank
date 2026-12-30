@@ -37,4 +37,4 @@ while read -r oid path; do
 done < "$dir/blobs"
 tree grep --no-textconv -I -E '^pub (fn|struct|enum|trait) ' "$sha" -- '*.blood' > "$dir/signatures" || [[ $? == 1 ]]
 [[ $(wc -c < "$dir/signatures") -lt 16777216 ]]
-./bank import-release "$repo" "$tag" "$sha" "$dir"
+./bank-index import-release "$repo" "$tag" "$sha" "$dir"

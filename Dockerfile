@@ -6,11 +6,16 @@ RUN curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0
  && tar -xzf blood.tar.gz && ./blood --version
 ENV PATH="/sdk:${PATH}"
 WORKDIR /app
-COPY package.blood package.lock ./
+COPY workspace.blood package.blood package.lock ./
+COPY records/package.blood records/
+COPY indexer/package.blood indexer/
 RUN blood pkg fetch
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang lld
 COPY *.blood ./
-RUN blood build -o bank
+COPY records/*.blood records/
+# Blood loads every workspace member. Only bank.main ships in the runtime image.
+COPY indexer/*.blood indexer/
+RUN blood build bank.main -o bank
 
 FROM ubuntu:26.04
 WORKDIR /app

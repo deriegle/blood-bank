@@ -8,3 +8,5 @@
 !data/census.json
 !data/endpoints.json
 !data/checks.json
+!records/*.blood
+!indexer/*.blood
