@@ -160,7 +160,7 @@ priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.Q
                     <label for='verifiedFor'>Verified for</label>
                     <details class='check-info'>
                       <summary aria-label='About compatibility checks'>$info</summary>
-                      <p>Only revisions that passed an offline type check with the selected Blood compiler on Linux x86-64. Runtime behavior is untested.</p>
+                      <p>Only revisions that passed an offline type check with the selected Blood compiler in an isolated Linux x86-64 sandbox. Runtime behavior is untested.</p>
                     </details>
                     $verified
                   </div>

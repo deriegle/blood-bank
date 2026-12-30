@@ -38,24 +38,28 @@ assert.ok(redis.html.includes('Public declarations'))
 assert.ok(redis.html.includes(redis.record.documentation.license_heading))
 assert.ok(redis.data.relations[0].transitive.some(row => row.id === 'tls'))
 assert.ok(redis.data.context.examples.length <= 6)
-assert.ok(redis.html.includes('Unchecked for this revision'))
+assert.match(redis.html, /Type check passed/)
 assert.ok(discovery.verified_compilers.includes('0.0.28'))
 assert.ok(discovery.verified_compilers.includes('0.0.25'))
 const catalog = JSON.parse(await readFile(new URL('../data/catalog.json', import.meta.url), 'utf8'))
-const expected = new Set(catalog.packages
-  .filter(p => p.official && p.versions.some(v => v.tag === 'v0.0.28'))
-  .map(p => p.id))
-const verified = new Set()
-for (let n = 1; n <= Math.ceil(expected.size / 25); n++) {
-  const result = await (await get(search.path + '?verifiedFor=0.0.28&kind=all&per_page=25&page=' + n)).json()
-  assert.equal(result.total, expected.size)
-  for (const item of result.items) {
-    assert.ok(item.official)
-    assert.equal(item.verified_tag, 'v0.0.28')
-    verified.add(item.id)
+const pins = JSON.parse(await readFile(new URL('../checks/daytona/releases.json', import.meta.url), 'utf8'))
+for (const compiler of ['0.0.28', ...pins.map(pin => pin.compiler)]) {
+  assert.ok(discovery.verified_compilers.includes(compiler))
+  const expected = new Set(catalog.packages
+    .filter(p => p.official && p.versions.some(v => v.tag === 'v' + compiler))
+    .map(p => p.id))
+  const verified = new Set()
+  for (let n = 1; n <= Math.ceil(expected.size / 25); n++) {
+    const result = await (await get(search.path + '?verifiedFor=' + compiler + '&kind=all&per_page=25&page=' + n)).json()
+    assert.equal(result.total, expected.size)
+    for (const item of result.items) {
+      assert.ok(item.official)
+      assert.equal(item.verified_tag, 'v' + compiler)
+      verified.add(item.id)
+    }
   }
+  assert.deepEqual(verified, expected)
 }
-assert.deepEqual(verified, expected)
 const terminal = await detail('ui.terminal', 'v0.0.28')
 assert.equal(terminal.record.compatibility.compiler, '0.0.28')
 assert.equal(terminal.record.compatibility.sha, terminal.record.sha)
@@ -64,6 +68,10 @@ const checked = await detail('csv', 'v0.0.25')
 assert.equal(checked.record.compatibility.sha, checked.record.sha)
 assert.equal(checked.record.compatibility.status, 'passed')
 assert.match(checked.html, /Type check passed/)
+for (const { html } of [checked, redis, terminal]) {
+  assert.match(html, /Checked offline in an isolated Linux x86-64 sandbox\. Runtime behavior and safety are untested\./)
+  assert.doesNotMatch(html, /Offline fixture only|Daytona/i)
+}
 const older = await detail('csv', 'v0.0.24')
 assert.equal(older.record.compatibility, undefined)
 assert.doesNotMatch(older.html, /Type check passed/)
