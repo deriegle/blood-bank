@@ -77,6 +77,7 @@ jobs:
           blood build -o "$RUNNER_TEMP/pilot"
           "$RUNNER_TEMP/pilot" plan
           "$RUNNER_TEMP/pilot" plan official
+          "$RUNNER_TEMP/pilot" plan official 0.0.27
           "$RUNNER_TEMP/pilot" export official > "$RUNNER_TEMP/official-checks.json"
           cmp ../../data/official-checks.json "$RUNNER_TEMP/official-checks.json"
       - name: Restore trusted incremental crawl state

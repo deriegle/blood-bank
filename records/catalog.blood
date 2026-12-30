@@ -8,6 +8,8 @@ pub struct Revision {
     @std.Json(omit_empty)
     published_at: str = ""
     dependencies: Vec<str>
+    @std.Json(omit_empty)
+    test_dependencies: Vec<str> = []
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool

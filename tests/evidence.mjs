@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
 const get = async path => {
   const response = await fetch(base + path)
@@ -40,17 +41,21 @@ assert.ok(redis.data.context.examples.length <= 6)
 assert.ok(redis.html.includes('Unchecked for this revision'))
 assert.ok(discovery.verified_compilers.includes('0.0.28'))
 assert.ok(discovery.verified_compilers.includes('0.0.25'))
+const catalog = JSON.parse(await readFile(new URL('../data/catalog.json', import.meta.url), 'utf8'))
+const expected = new Set(catalog.packages
+  .filter(p => p.official && p.versions.some(v => v.tag === 'v0.0.28'))
+  .map(p => p.id))
 const verified = new Set()
-for (let n = 1; n <= 6; n++) {
-  const result = await (await get(search.path + '?verifiedFor=0.0.28&per_page=25&page=' + n)).json()
-  assert.equal(result.total, 128)
+for (let n = 1; n <= Math.ceil(expected.size / 25); n++) {
+  const result = await (await get(search.path + '?verifiedFor=0.0.28&kind=all&per_page=25&page=' + n)).json()
+  assert.equal(result.total, expected.size)
   for (const item of result.items) {
     assert.ok(item.official)
     assert.equal(item.verified_tag, 'v0.0.28')
     verified.add(item.id)
   }
 }
-assert.equal(verified.size, 128)
+assert.deepEqual(verified, expected)
 const terminal = await detail('ui.terminal', 'v0.0.28')
 assert.equal(terminal.record.compatibility.compiler, '0.0.28')
 assert.equal(terminal.record.compatibility.sha, terminal.record.sha)

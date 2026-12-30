@@ -1,22 +1,25 @@
 # Daytona compatibility pilot
 
-Two manual commands check reviewed first-party sources with the pinned Linux x86-64 Blood 0.0.28 compiler. Neither runs package tests, binaries, examples or installation scripts. A pass covers offline type checking only. Third-party inputs and other releases are out of scope.
+The runner pairs each official release with its matching Linux x86-64 compiler. A pass covers offline type checking only. The guest never runs package tests, binaries, examples or installation scripts.
 
-## Official release
+## Official releases
 
-From the repository root, preview the work before choosing the paid command.
+The default release is 0.0.28. Pass 0.0.27 to select the preceding release. Both plans are offline and require no credentials.
 
 ```sh
 checks/daytona/run.sh plan official
-checks/daytona/run.sh live official
-checks/daytona/run.sh plan official
+checks/daytona/run.sh plan official 0.0.27
 ```
+
+After reviewing a plan, use `checks/daytona/run.sh live official 0.0.27` for one potentially billable attempt. Recheck the plan before starting another VM. Append `--terminal-4g` only for the last terminal check as described below.
 
 The plan checks the local result files before accessing credentials. A fully cached run spends nothing. A live miss uses at most one VM and uploads the SDK and archive once. Use the key and resource limits described below. Each group starts with a fresh home directory and workspace in a new network namespace. A failed group stops the run without labeling individual packages incompatible. Completed groups keep their results. After 175 seconds the runner defers any unstarted group, deletes the VM and returns exit code 3. Review the remaining plan before starting another VM. Inspect the pending marker and confirm deletion before resuming.
 
-[official.json](official.json) lists 128 package names and their direct dependencies, including test dependencies, from the checksum-pinned v0.0.28 archive. The scope is the official catalog entries at this revision. It excludes examples and older tags. When updating the release, review the manifest names, paths and dependency graph against the new pinned source before enabling live runs.
+The website and planner use [the same catalog](../../data/catalog.json). The planner selects `official: true` entries with the requested release tag. It checks repository, package name, path and exact release commit before building the dependency graph from that revision’s `dependencies` and `test_dependencies`. Test dependencies participate in workspace resolution only. Project popularity, user submissions and untagged observations never grant eligibility. No community source goes to this runner.
 
-- CSV retains its original import check and cache identity. Its fixture must reject a missing type and accept `csv.Options`.
+The [release pins](official.blood) bind the trusted commit and source and compiler checksums independently of the catalog. Add new releases deliberately after validating those pins and their catalog metadata. Each compiler has its own results map. A stock ephemeral VM is sufficient with the verified SDK and source archives uploaded at runtime.
+
+- CSV on 0.0.28 retains its original import check and cache identity. Its fixture must reject a missing type and accept `csv.Options`.
 - Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The UI family and ui.terminal run in separate groups to limit the size of each workspace. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
 - Results are keyed per target. A cached package can still be required as a dependency of a missing target. Only the missing targets receive new records. The package graph, compiler and SDK come from pinned inputs. A change to the probe semantics requires a new contract.
 
@@ -26,7 +29,7 @@ Exit 137 means the compiler was killed. It does not establish a type error or id
 
 ## Website publication
 
-After every successful `live official` run, including a full cache hit or the larger terminal check, the runner validates all 128 records and atomically replaces `data/official-checks.json` under the same writer lock. Partial runs leave the previous snapshot in place. Commit the generated report alongside the reviewed cache records. CI runs `export official` offline and compares its output with the committed file. A missing, stale or damaged record blocks that check. No scheduled Daytona access or credential is needed.
+After every successful `live official` run, including a full cache hit or the larger terminal check, the runner validates every matching record and atomically replaces `data/official-checks.json` under the same writer lock. The report contains 0.0.28 and includes 0.0.27 when its results map exists. Every included release must be complete. Partial runs leave the previous snapshot in place. Keep incomplete maps local until the checks finish. Commit the generated report alongside the reviewed cache records. CI runs `export official` offline and compares its output with the committed file. A missing, stale or damaged record blocks that check. No scheduled Daytona access or credential is needed.
 
 The server reads the report at startup alongside the existing 0.0.25 evidence. It joins checks by official package ID and commit. A successful deployment from main updates search, API discovery and package pages. The production image contains the report without the runner or its cache.
 
