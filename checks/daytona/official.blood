@@ -46,11 +46,17 @@ priv fn closure(graph: Vec<Member>, batch: Vec<Target>) -> Vec<str> fails { std.
 priv fn groups(graph: Vec<Member>, misses: Vec<Target>) -> Vec<Group> fails { std.Malformed } {
     let out: Vec<Group> = []
     let batch: Vec<Target> = []
+    // Keep the large UI dependency closure separate from smaller checks.
+    // ui.terminal also pulls in HTTP, TLS, image and regex.
+    let ui: Vec<Target> = []
+    let terminal: Vec<Target> = []
     for t in misses {
         if t.id == "csv" {
             out.push(Group { targets: [t.clone()] })
             continue
         }
+        if t.id == "ui.terminal" { terminal.push(t.clone()); continue }
+        if t.id == "ui" || t.id.starts_with("ui.") { ui.push(t.clone()); continue }
         batch.push(t.clone())
         if batch.len() == 20 {
             let paths = closure(graph,batch)?
@@ -62,6 +68,12 @@ priv fn groups(graph: Vec<Member>, misses: Vec<Target>) -> Vec<Group> fails { st
         let paths = closure(graph,batch)?
         out.push(Group { targets: move batch, paths: move paths })
     }
+    for extra in [ui,terminal] {
+        if extra.is_empty() { continue }
+        let paths = closure(graph,extra)?
+        out.push(Group { targets: extra.clone(), paths: move paths })
+    }
+    require(out.len() <= 9)?
     out
 }
 
@@ -103,6 +115,6 @@ priv fn workspace_probe(paths: Vec<str>) -> str {
         r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
         "status=0", "blood check --offline || status=$?", "[[ $$status == 1 ]]",
         "sed -i 's/MissingType/u64/' control/main.blood",
-        "blood check --offline"
+        "blood check --offline || exit $?"
     ],"\n")
 }

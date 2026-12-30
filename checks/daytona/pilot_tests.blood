@@ -152,3 +152,16 @@ test "a new group must fit before the guest and cleanup deadlines" {
     assert admit_group(175000000000) == .Delete
     assert admit_group(300000000000) == .Delete
 }
+
+test "large terminal workspace remains separate from smaller package checks" {
+    let graph: Vec<Member> = [
+        Member { id: "ui.terminal", deps: ["ui"] },
+        Member { id: "ui", deps: [] },
+        Member { id: "walk", deps: [] }
+    ]
+    let plan = groups(graph,[official_target("ui")?,official_target("ui.terminal")?,official_target("walk")?])?
+    assert plan.len() == 3
+    assert plan[0].paths == ["pkg/walk"]
+    assert plan[1].paths == ["pkg/ui"]
+    assert plan[2].paths == ["pkg/ui/terminal","pkg/ui"]
+}

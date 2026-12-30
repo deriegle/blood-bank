@@ -17,7 +17,7 @@ The plan checks the local result files before accessing credentials. A fully cac
 [official.json](official.json) lists 128 package names and their direct dependencies, including test dependencies, from the checksum-pinned v0.0.28 archive. The scope is the official catalog entries at this revision. It excludes examples and older tags. When updating the release, review the manifest names, paths and dependency graph against the new pinned source before enabling live runs.
 
 - CSV retains its original import check and cache identity. Its fixture must reject a missing type and accept `csv.Options`.
-- Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
+- Other targets run in groups of up to 20 misses plus their transitive workspace dependencies. The UI family and ui.terminal run in separate groups to limit the size of each workspace. The runner restricts member paths to the pinned archive under `pkg/`. It requires an empty external lock, rejection of an invalid control type and a successful full workspace check after correcting the control. No consumer import, linking or runtime compatibility is implied.
 - Results are keyed per target. A cached package can still be required as a dependency of a missing target. Only the missing targets receive new records. The package graph, compiler and SDK come from pinned inputs. A change to the probe semantics requires a new contract.
 
 ## Review without spending
@@ -32,7 +32,7 @@ checks/daytona/run.sh plan
 
 CI fetches the locked verify dependency, then runs tests with in-memory records and checks the local plan. No Daytona credentials are needed. The application does not include the pilot or its test dependency.
 
-The first model covers all eight combinations of cache presence, plan mode and a pending attempt. The second explores 460 lifecycle states for plans of one through eight groups. It exercises the production transitions for partial creation, a deadline before each group, and failure to confirm deletion. It checks that uploads follow isolation, saving follows both controls, and known VMs reach a deletion attempt. These tests model the control flow. Provider behavior and process termination still require integration testing.
+The first model covers all eight combinations of cache presence, plan mode and a pending attempt. The second explores 558 lifecycle states for plans of one through nine groups. It exercises the production transitions for partial creation, a deadline before each group, and failure to confirm deletion. It checks that uploads follow isolation, saving follows both controls, and known VMs reach a deletion attempt. These tests model the control flow. Provider behavior and process termination still require integration testing.
 
 ## What runs where
 

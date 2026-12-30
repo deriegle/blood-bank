@@ -53,7 +53,7 @@ priv enum Outcome { Ok, Fail, PartialCreate, Deadline }
 priv struct LifecycleModel {}
 
 impl verify.Model<Trace,Outcome> for LifecycleModel {
-    fn init(_m: Self, mut out: Vec<Trace>) { for n in 1..=8 { out.push(Trace { limit: n }) } }
+    fn init(_m: Self, mut out: Vec<Trace>) { for n in 1..=9 { out.push(Trace { limit: n }) } }
     fn actions(_m: Self, s: Trace, mut out: Vec<Outcome>) {
         if s.next == .Done || s.next == .Failed { return }
         out.push(.Ok)
@@ -97,7 +97,7 @@ impl verify.Model<Trace,Outcome> for LifecycleModel {
 @tag("model")
 test "a paid run never uploads before isolation or caches a failure and always attempts cleanup with an ID" {
     let space = verify.spec<LifecycleModel,Trace,Outcome>(LifecycleModel {}).explore(.{ name: "daytona" })
-    assert space.states_len() == 460
+    assert space.states_len() == 558
     let completed: u64 = 0
     let deferred: u64 = 0
     for i in 0..space.states_len() {
@@ -112,5 +112,5 @@ test "a paid run never uploads before isolation or caches a failure and always a
         // A crash after a create leaves the durable marker or a cache hit.
         if s.created { assert first(s.saved,false,s.reserved) != .Prepare }
     }
-    assert completed == 8 && deferred == 36
+    assert completed == 9 && deferred == 45
 }
