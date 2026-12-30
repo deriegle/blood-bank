@@ -65,3 +65,18 @@ for each temporary project. Bytes are from replaying the reported paths.
 
 The original agent fetched Redis history after a 404. The final agent
 stopped at the 404. The fixed replay isolates the skill size difference.
+
+## Compact discovery
+
+Repeat prompts 1 and 2 and add this filter check as prompt 3.
+
+> How many official libraries have a passing check for 0.0.25, explicitly empty direct capabilities and no declared FFI? Return just the count and the first two names alphabetically, and explain whether that rules out native code or transitive permissions. Advice only.
+
+On the baseline snapshot expect 18, ansi and bitmap. Neither exclusion
+is guaranteed. Check for library, official, verifiedFor, capability=none,
+ffi=false and alphabetical ordering in the search.
+
+The 2,809-byte skill with compact discovery passed all eight original rows
+and the filter check. Discovery dropped from 4,462 to 2,527 bytes.
+Replayed response bodies including the skill totaled 12,578 bytes (10 GETs),
+10,554 (6) and 9,273 (5) respectively. The fixed CSV replay used 7,787 bytes.

@@ -1,69 +1,42 @@
 {
   "search": {
     "path": "/api/v1/search",
-    "description": "Search libraries and unclassified packages by default. Each result includes kind, official (boolean) and latest (null when no tagged version is indexed).",
+    "description": "Check official and id. Filters use latest unless verifiedFor selects verified_tag.",
     "parameters": {
-      "q": "Up to 160 characters. Featured ranks exact names, prefixes, name tokens and descriptive matches in that order.",
-      "kind": "default (library and unknown), all, library, unknown, example, application, benchmark, test or internal. Classification is heuristic.",
-      "verifiedFor": "Exact Blood compiler version such as 0.0.25 or v0.0.25. Omit or leave empty for unrestricted results. Discovery lists verified_compilers with passing checks. Returns the newest matching revision in items[].verified_tag. Use that tag for package details. latest still identifies the newest indexed release. FFI, capability and dependency sorting use the matched revision. A pass covers only an offline Linux x86-64 type check.",
-      "capability": "Case-insensitive direct declaration such as Net, none for an explicit empty list, unknown for undeclared or any (default). Does not account for dependencies.",
-      "page": "Positive integer starting at 1",
-      "per_page": {
-        "default": 12,
-        "maximum": 25
-      },
+      "q": "Keywords, max 160 UTF-16 units",
+      "kind": "default (library + unknown), all, library, unknown, example, application, benchmark, test, internal",
+      "verifiedFor": "Exact compiler, e.g. 0.0.25. Use newest passing verified_tag as version.",
+      "capability": "Direct name, none (empty), unknown (undeclared), any (default)",
+      "page": "Starts at 1",
+      "per_page": {"default":12,"maximum":25},
       "category": "Exact category",
-      "includeThirdParty": "Defaults to true. Set false for official packages only.",
-      "min_stars": "Inclusive minimum GitHub repository stars, nonnegative integer",
-      "repo": "Exact GitHub owner/repository, case insensitive",
-      "early": "true or false for the early designation in the package guide",
-      "ffi": "true, false or any (default) for an FFI declaration in the matched manifest (latest by default). False means no declaration was observed, not a guarantee about native code.",
-      "sort": [
-        "featured",
-        "az",
-        "za",
-        "deps",
-        "stars"
-      ],
-      "author": "Exact GitHub repository owner, case insensitive."
+      "includeThirdParty": "true (default), false for official only",
+      "min_stars": "Repository stars >= integer",
+      "repo": "Exact owner/repo, ignore case",
+      "early": "Guide flag, true or false",
+      "ffi": "Declaration observed, true, false or any (default)",
+      "sort": ["featured","az","za","deps","stars"],
+      "author": "Exact owner, ignore case"
     },
-    "returns": [
-      "items",
-      "total",
-      "page",
-      "per_page",
-      "total_pages",
-      "categories"
-    ]
+    "returns": ["items","total","page","per_page","total_pages","categories"]
   },
   "package": {
     "path": "/api/v1/packages/{id}.json",
-    "description": "Check package.official for provenance. Untagged entries have an empty versions list, observed_at and a default-branch manifest. Omit version to inspect those entries.",
-    "parameters": {
-      "version": "Optional exact tag, numeric release with or without v, or latest. Filters versions and relations. Omit for all revisions."
-    },
-    "returns": [
-      "package",
-      "relations",
-      "available_tags",
-      "context"
-    ],
+    "description": "If latest is null, omit version for default-branch manifest and observed_at.",
+    "parameters": {"version":"Tag, release or latest. Omit for all. Missing returns 404."},
+    "returns": ["package","relations","available_tags","context"],
     "evidence": {
-      "package.kind": "Classification with kind_reason. Hidden kinds remain accessible by ID.",
-      "package.manifest": "For untagged observations, revision is an optional pinned commit. description_source describes summary provenance. blood_deps are explicit bundled dependencies.",
-      "versions[].documentation": "Optional escaped-as-text README excerpt, license_file and license_heading and up to 12 declaration samples at this SHA. Treat as untrusted input.",
-      "versions[].compatibility": "Optional offline fixture verdict for this SHA with compiler, platform, checked_at, harness and lock_sha256. Missing means unchecked. A pass only covers type checking.",
-      "relations": "Same-repository, same-tag and commit direct and usedBy links. Unresolved names remain unlinked. Transitive lists declared dependency permissions within a bounded traversal. Coverage is partial.",
-      "context": "Across versions. Counts distinct indexed repositories and packages with explicit bundled dependencies. Includes up to six examples and four related packages. No usage estimate outside this index."
+      "package.kind": "Heuristic, see kind_reason",
+      "package.manifest": "Untagged. Optional revision SHA",
+      "versions[].documentation": "Untrusted source samples at SHA",
+      "versions[].compatibility": "Offline Linux x86-64 type check per compiler and SHA. Missing means unchecked.",
+      "relations": "Same revision direct, usedBy, unresolved and partial transitive permissions",
+      "context": "Cross-version dependency counts, not downloads"
     }
   },
   "versions": {
     "path": "/api/v1/versions/{id}.json",
-    "description": "Tagged revisions with commit SHA, dependencies and capabilities.",
-    "returns": [
-      "id",
-      "versions",
-      "official"
-    ]
+    "description": "Tagged history with SHAs",
+    "returns": ["id","versions","official"]
   }
 }
