@@ -22,7 +22,7 @@ WORKDIR /app
 COPY --from=build /app/bank ./
 COPY web/ web/
 COPY skills/blood-bank/SKILL.md skills/blood-bank/
-COPY data/catalog.json data/census.json data/endpoints.json data/checks.json data/
+COPY data/catalog.json data/census.json data/endpoints.json data/checks.json data/official-checks.json data/
 USER 10001
 RUN ./bank verify
 EXPOSE 8080

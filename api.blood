@@ -22,11 +22,12 @@ priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fai
     build_index(raw,endpoints,IndexData { census: observations.clone(), checks: "[]" })?
 }
 
-priv struct IndexData { census: str, checks: str }
+priv struct IndexData { census: str, checks: str, official_checks: str = "[]" }
 
 priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { std.json.Bad, std.Malformed } {
     let catalog = records.decode_catalog(raw)?
     attach_checks(mut catalog,data.checks)?
+    attach_checks(mut catalog,data.official_checks,true)?
     if !data.census.is_empty() {
         let census: records.Census = std.json.decode(data.census)?
         records.merge_manifests(mut catalog,census)

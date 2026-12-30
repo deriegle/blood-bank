@@ -60,15 +60,19 @@ priv fn results(backend: str) -> str {
     if backend == "docker" { "$STATE/docker" } else { "results" }
 }
 
-priv fn lookup(backend: str, t: Target) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+priv fn cached(backend: str, t: Target) -> Option<Record> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let file = "${results(backend)}/${key(t)}.json"
-    if !std.sys.Fs.exists(file)? { return false }
+    if !std.sys.Fs.exists(file)? { return .None }
     let record: Record = std.json.decode(std.sys.Fs.read_regular_bounded_nofollow(file,4096)?.to_str()?)?
     let _ = std.time.parse_rfc3339(record.checked_at)?
     if key(record.target) != key(t) || record.backend != backend || record.status != "passed" {
         fail std.Malformed { at: 0 }
     }
-    true
+    .Some(move record)
+}
+
+priv fn lookup(backend: str, t: Target) -> bool needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    cached(backend,t)? is .Some(_)
 }
 
 priv fn save(backend: str, t: Target) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {

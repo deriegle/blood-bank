@@ -24,6 +24,14 @@ The plan checks the local result files before accessing credentials. A fully cac
 
 Exit 137 means the compiler was killed. It does not establish a type error or identify the cause of the kill. The optional command `checks/daytona/run.sh live official --terminal-4g` requests a single 4 GiB VM only when the sole remaining target is `ui.terminal`. Use it only after reviewing the cost and confirming the prior VM was deleted. A full cache still exits without provisioning. All default invocations retain 2 GiB and never escalate automatically.
 
+## Website publication
+
+After every successful `live official` run, including a full cache hit or the larger terminal check, the runner validates all 128 records and atomically replaces `data/official-checks.json` under the same writer lock. Partial runs leave the previous snapshot in place. Commit the generated report alongside the reviewed cache records. CI runs `export official` offline and compares its output with the committed file. A missing, stale or damaged record blocks that check. No scheduled Daytona access or credential is needed.
+
+The server reads the report at startup alongside the existing 0.0.25 evidence. It joins checks by official package ID and commit. A successful deployment from main updates search, API discovery and package pages. The production image contains the report without the runner or its cache.
+
+The public lock digest covers the pinned source archive hash, commit, member ID and normalized empty external lock. The harness digest identifies the versioned check contract. The runner retains the SDK hash and full contract in the reviewed cache.
+
 ## Review without spending
 
 Use Blood 0.0.28, Bash, shasum, split and curl 8.3 or newer. Run from the repository root.
@@ -68,7 +76,7 @@ checks/daytona/run.sh invalidate daytona --package csv
 checks/daytona/run.sh invalidate daytona --compiler 0.0.28
 ```
 
-The runner moves matching JSON to ignored local storage. Review the deletion in Git. Restore the tracked file to undo it. The original 0.0.25 pilot and public evidence in `data/checks.json` stay separate. This pilot never schedules those older checks or publishes the new result to the site.
+The runner moves matching JSON to ignored local storage. Review the deletion in Git. Restore the tracked file to undo it. The original 0.0.25 pilot and public evidence in `data/checks.json` stay separate. The runner leaves those older checks unchanged.
 
 For the CSV fixture only, `checks/daytona/run.sh docker-check docker` builds the minimal local image and runs with networking disabled. Its ignored cache is independent. Use `invalidate docker` with the same filters to test eviction without spending.
 

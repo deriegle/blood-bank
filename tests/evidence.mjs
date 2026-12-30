@@ -38,6 +38,23 @@ assert.ok(redis.html.includes(redis.record.documentation.license_heading))
 assert.ok(redis.data.relations[0].transitive.some(row => row.id === 'tls'))
 assert.ok(redis.data.context.examples.length <= 6)
 assert.ok(redis.html.includes('Unchecked for this revision'))
+assert.ok(discovery.verified_compilers.includes('0.0.28'))
+assert.ok(discovery.verified_compilers.includes('0.0.25'))
+const verified = new Set()
+for (let n = 1; n <= 6; n++) {
+  const result = await (await get(search.path + '?verifiedFor=0.0.28&per_page=25&page=' + n)).json()
+  assert.equal(result.total, 128)
+  for (const item of result.items) {
+    assert.ok(item.official)
+    assert.equal(item.verified_tag, 'v0.0.28')
+    verified.add(item.id)
+  }
+}
+assert.equal(verified.size, 128)
+const terminal = await detail('ui.terminal', 'v0.0.28')
+assert.equal(terminal.record.compatibility.compiler, '0.0.28')
+assert.equal(terminal.record.compatibility.sha, terminal.record.sha)
+assert.match(terminal.html, /Type check passed/)
 const checked = await detail('csv', 'v0.0.25')
 assert.equal(checked.record.compatibility.sha, checked.record.sha)
 assert.equal(checked.record.compatibility.status, 'passed')
@@ -47,7 +64,7 @@ assert.equal(older.record.compatibility, undefined)
 assert.doesNotMatch(older.html, /Type check passed/)
 const batatui = await detail('gh-1508632847-8872893bfa0e2851', 'v0.1.1')
 assert.ok(batatui.html.includes('github:orhun/batatui@' + batatui.record.sha))
-for (const path of ['/data/checks.json', '/data/census-cache/cursor.json']) {
+for (const path of ['/data/checks.json', '/data/official-checks.json', '/data/census-cache/cursor.json']) {
   assert.equal((await fetch(base + path)).status, 404)
 }
 console.log('Verified pinned package evidence, isolation of verdicts, install target and private paths.')

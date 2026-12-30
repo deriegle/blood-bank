@@ -99,11 +99,15 @@ priv fn live(work: str, initial: Step, plan: Vec<Group>, memory: u64) -> u8
     1
 }
 
-priv fn pilot(args: Vec<str>)
+priv fn dispatch(args: Vec<str>)
     -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let action = if args.is_empty() { "plan" } else { args[0].clone() }
     let large = args.len()==3 && args[0]=="live" && args[1]=="official" && args[2]=="--terminal-4g"
+    if action == "export" && args.len()==2 && args[1]=="official" {
+        std.sys.Stdio.write_out(official_report()?)?
+        return 0
+    }
     let official = large || args.len()==2 && args[1]=="official" && (action=="plan" || action=="live")
     let backend = if official || args.len()<2 { "daytona" } else { args[1].clone() }
     require(backend == "docker" || backend == "daytona")?
@@ -137,6 +141,19 @@ priv fn pilot(args: Vec<str>)
         return 0
     }
     live(work,step,plan,if large { 4096 } else { 2048 })
+}
+
+// Hold the same writer lock through publication. Plans, partial runs and
+// failures leave the last complete release intact.
+priv fn pilot(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let status = dispatch(args)?
+    if status == 0 && args.len() >= 2 && args[0] == "live" && args[1] == "official" {
+        std.sys.Fs.write_atomic("../../data/official-checks.json",official_report()?)?
+        std.sys.Stdio.eprintln("Published the complete official report to data/official-checks.json")
+    }
+    status
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {

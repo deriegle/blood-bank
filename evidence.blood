@@ -1,6 +1,6 @@
 namespace bank
 
-priv fn attach_checks(mut catalog: records.Catalog, raw: str) fails { std.json.Bad, std.Malformed } {
+priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: bool = false) fails { std.json.Bad, std.Malformed } {
     let checks: Vec<records.CheckResult> = std.json.decode(raw)?
     for check in checks {
         let _ = std.time.parse_rfc3339(check.checked_at)?
@@ -9,6 +9,7 @@ priv fn attach_checks(mut catalog: records.Catalog, raw: str) fails { std.json.B
         let matched = false
         for p in mut catalog.packages {
             if p.id != check.id { continue }
+            if official_only && (!p.official || p.repo != "anomalyco/blood") { fail std.Malformed { at: 0 } }
             for v in mut p.versions {
                 if v.sha != check.sha { continue }
                 if v.compatibility is .Some(_) { fail std.Malformed { at: 0 } }

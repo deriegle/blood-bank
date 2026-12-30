@@ -118,3 +118,39 @@ priv fn workspace_probe(paths: Vec<str>) -> str {
         "blood check --offline || exit $?"
     ],"\n")
 }
+
+// Export only the existing public evidence fields. Neither VM metadata nor
+// source archives belong in the website image. Refuse partial releases.
+@derive(std.Json)
+priv struct PublicCheck {
+    id: str
+    sha: str
+    status: str
+    checked_at: str
+    platform: str
+    compiler: str
+    lock_sha256: str
+    harness: str
+}
+
+priv fn official_report() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let graph: Vec<Member> = std.json.decode(std.sys.Fs.read_text("official.json")?)?
+    require(graph.len() == 128)?
+    let rows: Vec<str> = []
+    let seen: Vec<str> = []
+    for member in graph {
+        require(!seen.contains(member.id))?
+        seen.push(member.id.clone())
+        let t = official_target(member.id)?
+        let .Some(record) = cached("daytona",t)? else { fail std.Malformed { at: rows.len() } }
+        let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
+        rows.push(std.json.encode(PublicCheck {
+            id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
+            checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
+            lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
+            harness: std.enc.hex_32(std.crypto.sha256(t.contract))
+        }))
+    }
+    let body = std.text.join(rows,",\n  ")
+    "[\n  $body\n]\n"
+}

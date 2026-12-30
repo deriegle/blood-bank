@@ -128,11 +128,21 @@ test "a saved group survives eviction of an unrelated package" {
         assert rest.len() == 6 && rest[0].targets[0].id == "lib20"
         for group in rest { for t in group.targets { save("daytona",t)? } }
         assert official_plan()?.is_empty()
+        std.sys.Fs.make_dir_all("../../data")?
+        let file = "../../data/official-checks.json"
+        assert pilot(["plan","official"])? == 0
+        assert !std.sys.Fs.exists(file)?
         assert pilot(["live","official"])? == 0
+        let published = std.sys.Fs.read_text(file)?
+        let checks: Vec<PublicCheck> = std.json.decode(published)?
+        assert checks.len() == 128 && checks[57].id == "lib57"
+        assert checks[57].compiler == "0.0.28" && checks[57].status == "passed"
         assert !std.sys.Fs.exists(PENDING)?
         std.sys.Fs.write_atomic(PENDING,"pending")?
         invalidate("daytona",["invalidate","daytona","--package","lib57"])?
         assert pilot(["live","official"])? == 1
+        assert (official_report() ?? "") == ""
+        assert std.sys.Fs.read_text(file)? == published
         let retry = official_plan()?
         assert retry.len() == 1 && retry[0].targets.len() == 1
         assert retry[0].targets[0].id == "lib57"
