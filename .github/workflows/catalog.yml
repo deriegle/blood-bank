@@ -80,6 +80,9 @@ jobs:
           for compiler in 0.0.25 0.0.26 0.0.27; do "$RUNNER_TEMP/pilot" plan official "$compiler"; done
           "$RUNNER_TEMP/pilot" export official > "$RUNNER_TEMP/official-checks.json"
           cmp ../../data/official-checks.json "$RUNNER_TEMP/official-checks.json"
+          "$RUNNER_TEMP/pilot" plan community
+          "$RUNNER_TEMP/pilot" export community > "$RUNNER_TEMP/community-checks.json"
+          cmp ../../data/community-checks.json "$RUNNER_TEMP/community-checks.json"
       - name: Test release proposals against an offline Git remote
         run: bash tests/release-update.sh "$RUNNER_TEMP/pilot"
       - name: Restore trusted incremental crawl state

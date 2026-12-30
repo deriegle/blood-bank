@@ -5,7 +5,7 @@ namespace pilot
 @derive(std.Json)
 priv struct Member { id: str, deps: Vec<str> }
 
-priv struct Group { targets: Vec<Target>, paths: Vec<str> = [] }
+priv struct Group { targets: Vec<Target>, paths: Vec<str> = [], community: Option<Source> = .None }
 
 priv fn member_path(id: str) -> str fails { std.Malformed } {
     for part in id.split(".") { require(atom(part,false))? }
@@ -233,6 +233,16 @@ priv fn prior_passes(pin: Target) -> Vec<str> needs { std.sys.Fs } fails { std.s
     ids
 }
 
+priv fn public_row(t: Target, record: Record) -> str {
+    let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
+    std.json.encode(PublicCheck {
+        id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
+        checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
+        lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
+        harness: std.enc.hex_32(std.crypto.sha256(t.contract))
+    })
+}
+
 priv fn release_rows(compiler: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let pin = release(compiler)?
     let graph = official_graph(pin)?
@@ -243,13 +253,7 @@ priv fn release_rows(compiler: str) -> Vec<str> needs { std.sys.Fs } fails { std
         if reused.contains(member.id) { continue }
         let t = official_target(member.id,pin)?
         let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: rows.len() } }
-        let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
-        rows.push(std.json.encode(PublicCheck {
-            id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
-            checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
-            lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
-            harness: std.enc.hex_32(std.crypto.sha256(t.contract))
-        }))
+        rows.push(public_row(t,record))
     }
     rows
 }

@@ -50,7 +50,7 @@ for (const compiler of ['0.0.28', ...pins.map(pin => pin.compiler)]) {
     .map(p => p.id))
   const verified = new Set()
   for (let n = 1; n <= Math.ceil(expected.size / 25); n++) {
-    const result = await (await get(search.path + '?verifiedFor=' + compiler + '&kind=all&per_page=25&page=' + n)).json()
+    const result = await (await get(search.path + '?verifiedFor=' + compiler + '&includeThirdParty=false&kind=all&per_page=25&page=' + n)).json()
     assert.equal(result.total, expected.size)
     for (const item of result.items) {
       assert.ok(item.official)
@@ -59,6 +59,19 @@ for (const compiler of ['0.0.28', ...pins.map(pin => pin.compiler)]) {
     }
   }
   assert.deepEqual(verified, expected)
+}
+const community = JSON.parse(await readFile(new URL('../data/community-checks.json', import.meta.url), 'utf8'))
+for (const check of community) {
+  const pkg = catalog.packages.find(p => p.id === check.id)
+  assert.equal(pkg.official, false)
+  const tag = pkg.versions.find(v => v.sha === check.sha).tag
+  const { record, html } = await detail(pkg.id, tag)
+  assert.deepEqual(record.compatibility, check)
+  if (pkg.id === 'eventemitter') assert.equal(record.previous_checks[0].status, 'resolution_failed')
+  const result = await (await get(search.path + '?kind=all&verifiedFor=' + check.compiler + '&repo=' + pkg.repo)).json()
+  const passed = check.status === 'passed'
+  assert.equal(result.items.some(item => item.id === pkg.id && item.verified_tag === tag), passed)
+  assert.ok(html.includes(passed ? 'Type check passed' : 'Type check failed'))
 }
 const terminal = await detail('ui.terminal', 'v0.0.28')
 assert.equal(terminal.record.compatibility.compiler, '0.0.28')
@@ -77,7 +90,7 @@ assert.equal(older.record.compatibility, undefined)
 assert.doesNotMatch(older.html, /Type check passed/)
 const batatui = await detail('gh-1508632847-8872893bfa0e2851', 'v0.1.1')
 assert.ok(batatui.html.includes('github:orhun/batatui@' + batatui.record.sha))
-for (const path of ['/data/checks.json', '/data/official-checks.json', '/data/census-cache/cursor.json']) {
+for (const path of ['/data/checks.json', '/data/official-checks.json', '/data/community-checks.json', '/data/census-cache/cursor.json']) {
   assert.equal((await fetch(base + path)).status, 404)
 }
 console.log('Verified pinned package evidence, isolation of verdicts, install target and private paths.')

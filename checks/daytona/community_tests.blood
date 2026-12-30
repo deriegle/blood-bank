@@ -1,0 +1,38 @@
+namespace pilot
+
+test "community reviews bind the exact path and revision and skip other workspace packages" {
+    let sha = target().sha
+    let review = Review { path: "demo", sha: sha.clone(), digest: target().archive_sha256, verify: true }
+    let item = r#"{"official":false,"repo":"sample/lib","id":"demo","path":"demo","versions":[{"sha":"SHA","tag":"v1.0.0","ffi":false,"capabilities_declared":true,"capabilities":[],"dependencies":[]}]}"#.replace("SHA",sha)
+    let other = item.replace("demo","other")
+    let raw = "{\"packages\":[$item,$other]}"
+    let groups = community_groups(raw,[review.clone()])?
+    assert groups.len()==1
+    let t = groups[0].targets[0]
+    let .Some(src) = groups[0].community else { assert false; return }
+    let script = community_probe(src,t)
+    assert script.contains("pkg/verify") && script.contains("blood check --offline")
+    assert !script.contains("blood test") && !script.contains("blood run")
+    assert !cacheable(t,"timeout") && !cacheable(t,"infrastructure_error")
+    assert cacheable(t,"compiler_failed") && !cacheable(target(),"compiler_failed")
+    for bad in [raw.replace("sample/lib","sample/../lib"),raw.replace("sample/lib","sample/$$(id)"),
+                raw.replace(sha,"head"),raw.replace("false","true"),raw.replace("demo","other")] {
+        let result: Option<Vec<Group>> = try community_groups(bad,[review.clone()])
+        assert result is .None
+    }
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all("../../data")?
+        std.sys.Fs.make_dir_all(STATE)?
+        std.sys.Fs.write_atomic("community.json","[${std.json.encode(review)}]")?
+        std.sys.Fs.write_atomic("../../data/catalog.json",raw)?
+        assert pilot(["plan","community"])?==0
+        assert pilot(["live","community","demo","--max-vms","0"])?==3
+        assert !std.sys.Fs.exists(PENDING)?
+        save("daytona",[t.clone()])?
+        assert pilot(["live","community","demo","--max-vms","0"])?==0
+        let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/community-checks.json")?)?
+        assert rows.len()==1 && rows[0].id=="demo" && rows[0].status=="passed"
+        assert (pilot(["live","community","demo","--max-vms","2"]) ?? 99) == 99
+    }
+}

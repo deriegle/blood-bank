@@ -17,6 +17,8 @@ pub struct Revision {
     documentation: Option<Documentation> = .None
     @std.Json(omit_empty)
     compatibility: Option<CheckResult> = .None
+    @std.Json(omit_empty)
+    previous_checks: Vec<CheckResult> = []
 }
 
 @derive(std.Json)

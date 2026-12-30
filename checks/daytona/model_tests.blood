@@ -114,3 +114,25 @@ test "a paid run never uploads before isolation or caches a failure and always a
     }
     assert completed == 9 && deferred == 45
 }
+
+@derive(Copy)
+priv struct CommunityAdmission {}
+
+impl verify.Model<u64,u64> for CommunityAdmission {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _flags: u64, mut out: Vec<u64>) {
+        let bits: Vec<u64> = [1,2,4,8]; for bit in bits { out.push(bit) }
+    }
+    fn step(_m: Self, flags: u64, bit: u64) -> Option<u64> { .Some(flags | bit) }
+}
+
+@tag("model")
+test "community provisioning requires a live cache miss with a budget and no pending attempt" {
+    let space = verify.spec<CommunityAdmission,u64,u64>(CommunityAdmission {}).explore(.{ name: "community" })
+    assert space.states_len()==16
+    for i in 0..space.states_len() {
+        let flags = space.get_cloned(i) ?? 16
+        let step = community_step(flags & 1 != 0,flags & 2 != 0,(flags & 4)/4,flags & 8 != 0)
+        assert (step==.Prepare)==(flags==6)
+    }
+}

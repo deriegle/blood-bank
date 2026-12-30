@@ -1,6 +1,6 @@
 namespace bank
 
-priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: bool = false) fails { std.json.Bad, std.Malformed } {
+priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: bool = false, community_only: bool = false) fails { std.json.Bad, std.Malformed } {
     let checks: Vec<records.CheckResult> = std.json.decode(raw)?
     for check in checks {
         let _ = std.time.parse_rfc3339(check.checked_at)?
@@ -10,9 +10,15 @@ priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: boo
         for p in mut catalog.packages {
             if p.id != check.id { continue }
             if official_only && (!p.official || p.repo != "anomalyco/blood") { fail std.Malformed { at: 0 } }
+            if community_only && (p.official || p.repo=="anomalyco/blood") { fail std.Malformed { at: 0 } }
             for v in mut p.versions {
                 if v.sha != check.sha { continue }
-                if v.compatibility is .Some(_) { fail std.Malformed { at: 0 } }
+                if v.compatibility is .Some(prior) {
+                    // Preserve the legacy offline failure on the same SHA.
+                    if !community_only || prior.status!="resolution_failed" || prior.compiler!="0.0.25" ||
+                        check.compiler=="0.0.25" || !v.previous_checks.is_empty() { fail std.Malformed { at: 0 } }
+                    v.previous_checks.push(prior.clone())
+                }
                 v.compatibility = .Some(check.clone())
                 matched = true
             }
@@ -109,6 +115,7 @@ priv fn evidence_rows(p: records.Library, v: records.Revision) -> html.Html {
     let check = if v.compatibility is .Some(c) {
         let status = if c.status == "passed" { "Type check passed" }
             else if c.status == "resolution_failed" { "Could not resolve dependencies offline" }
+            else if c.status == "compiler_failed" { "Type check failed" }
             else if c.status == "unchecked" { "Unsupported fixture" }
             else { std.text.replace(c.status,"_"," ") }
         let date = c.checked_at.split("T")[0].clone()
@@ -164,4 +171,24 @@ test "cycles and a different tree with a shared tag cannot manufacture grants" {
     assert related(index.catalog,p,p.versions[0]).transitive.len() == 1
     index.catalog.packages[1].versions[0].sha = "2222222222222222222222222222222222222222"
     assert related(index.catalog,p,p.versions[0]).unresolved == ["b"]
+}
+
+test "a community pass preserves older resolution evidence and stays out of official-only search" {
+    let index = fixture()?
+    let catalog = std.json.encode(index.catalog)
+    let check = records.CheckResult { id: "c", sha: index.catalog.packages[2].versions[0].sha.clone(),
+        status: "resolution_failed", checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64",
+        compiler: "0.0.25", lock_sha256: "", harness: "" }
+    let old = "[${std.json.encode(check)}]"
+    check.compiler = "0.0.28"
+    check.status = "passed"
+    let data = IndexData { census: "", checks: old.clone(), community_checks: "[${std.json.encode(check)}]" }
+    let result = build_index(catalog,"{}",data)?
+    assert result.catalog.packages[2].versions[0].previous_checks[0].status=="resolution_failed"
+    assert find_packages(result,"verifiedFor=0.0.28")?.total==1
+    assert find_packages(result,"verifiedFor=0.0.28&includeThirdParty=false")?.total==0
+    check.id = "a"
+    data.community_checks = "[${std.json.encode(check)}]"
+    let bad: Option<Index> = try build_index(catalog,"{}",data)
+    assert bad is .None
 }

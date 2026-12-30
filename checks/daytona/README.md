@@ -113,3 +113,19 @@ The Blood host uses curl for authenticated HTTPS. The project key stays on the h
 Require the [Daytona network policy](https://www.daytona.com/docs/network-limits) to report the expected revision applied, all egress blocked, no proxy and empty allow lists. Also require an ephemeral VM with no exposed ports. A raw TCP probe had an unexpected result with the provider policy alone during development. Treat that policy as one layer.
 
 For every guest command, a fixed privileged launcher creates a new Linux network namespace and drops to UID/GID 65534 with no supplementary groups, no capabilities and no new privileges before starting Bash. Before uploading files and again inside the final namespace, require only loopback, no Docker socket, failed DNS and direct TCP probes and a working timeout. The compiler has a 100-second timeout. Keep this restricted to reviewed, pinned sources. These controls do not prove arbitrary code safe.
+
+## Community pilot
+
+Run `checks/daytona/run.sh plan community` from the repository root to preview reviewed third-party checks offline. For a single package use
+
+```sh
+checks/daytona/run.sh live community eventemitter --max-vms 0
+```
+
+A zero budget returns exit 3 on a miss. Changing 0 to 1 authorizes a single billable attempt for that package. A hit requires no key and regenerates the public report. No CI job starts sandboxes. At [published hourly prices](https://www.daytona.com/pricing) of $0.0706 for Zen 3 and $0.0113 per GiB, five minutes costs about $0.0078 before any other charges. The estimate is static and billing may change.
+
+The planner joins reviewed SHA and package path pairs in `community.json` against non-official tagged entries in the main catalog. For a new review, inspect the manifest at its pinned commit, verify the SHA-256 of the GitHub codeload tarball and review the workspace layout. Only simple single-directory packages with no declared runtime dependencies, FFI or capabilities are eligible. The optional `verify` flag adds the pinned official test dependency to the offline workspace. This pilot targets Blood 0.0.28 only. It does not resolve arbitrary transitive dependencies.
+
+The host verifies the archive digest without unpacking it. Each package uses its own disposable guest with the same isolation checks as the official runner. The guest restricts extraction to the selected directory, rejects links, checks the offline lock and requires an intentionally invalid workspace to fail before checking the corrected workspace. No package tests or binaries run. A successful check or a compiler exit of 1 on the corrected workspace is cached. Other failures stop the run for inspection without a compatibility verdict.
+
+Review and commit the versioned results map and `data/community-checks.json` together. The site retains older resolution evidence in `previous_checks`. To remove a verdict, use `checks/daytona/run.sh invalidate daytona --package eventemitter --compiler 0.0.28` and regenerate the public report with `checks/daytona/run.sh export community` into a temporary file before replacing the published file. CI compares the export with the committed report.

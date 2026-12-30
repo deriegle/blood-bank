@@ -1,0 +1,145 @@
+namespace pilot
+
+// Archive pins authorize reviewed revisions only. Identity and provenance
+// come from the same catalog as search. No branch heads or census entries.
+@derive(std.Json)
+priv struct Review { path: str, sha: str, digest: str, verify: bool }
+
+priv struct Source { repo: str, path: str, verify: bool }
+
+priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target fails { std.Malformed } {
+    let names = src.repo.split("/")
+    require(names.len()==2 && atom(names[0],false) && atom(names[1],false) &&
+        src.repo!="anomalyco/blood" && atom(src.path,false) && !src.path.starts_with("-") &&
+        src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
+        stable(tag[1..]) && hex_value(pin.sha,40) && hex_value(pin.digest,64))?
+    let t = target()
+    let deps = if pin.verify { "verify-${t.archive_sha256}" } else { "none" }
+    t.id = id.clone()
+    t.version = tag.clone()
+    t.sha = pin.sha.clone()
+    t.archive_sha256 = pin.digest.clone()
+    t.contract = "community-v1:${src.repo}/${src.path}:$deps:offline-empty-lock"
+    t
+}
+
+priv fn community_groups(raw: str, reviews: Vec<Review>) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
+    let packages = std.json.Cursor.new(raw).field("packages")?
+    let out: Vec<Group> = []
+    let seen: Vec<str> = []
+    while true {
+        let .Some(item) = packages.next_elem()? else { break }
+        if item.field("official")?.as_bool()? { continue }
+        let versions = item.field("versions")?
+        while true {
+            let .Some(v) = versions.next_elem()? else { break }
+            let sha = v.field("sha")?.as_str()?
+            for review in reviews {
+                if review.sha != sha || review.path != item.field("path")?.as_str()? { continue }
+                let id = item.field("id")?.as_str()?
+                let src = Source { repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?, verify: review.verify }
+                let deps: Vec<str> = v.field("dependencies")?.decode()?
+                require(!seen.contains(sha) && !seen.contains(id) && deps.is_empty() &&
+                    !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
+                    empty_array(v.field("capabilities")?)?)?
+                seen.push(sha.clone())
+                seen.push(id.clone())
+                let t = community_target(id,v.field("tag")?.as_str()?,src,review)?
+                out.push(Group { targets: [move t], community: .Some(move src) })
+            }
+        }
+    }
+    require(out.len()==reviews.len())?
+    out
+}
+
+priv fn community_file(t: Target) -> str { "$STATE/community-${t.sha}.tgz" }
+
+priv fn community_step(hit: bool, live_mode: bool, budget: u64, pending: bool) -> Step {
+    first(hit,!live_mode || budget!=1,pending)
+}
+
+priv fn community(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let run = args[0]=="live"
+    require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
+        (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
+    let reviews: Vec<Review> = std.json.decode(std.sys.Fs.read_text("community.json")?)?
+    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,reviews)?
+    let entries = load_results("daytona",target().compiler)?
+    let missing: u64 = 0
+    let selected = false
+    let rows: Vec<str> = []
+    for group in groups {
+        let t = group.targets[0]
+        let hit = entries.contains(key(t))
+        if !hit { missing += 1 }
+        if args[0]=="plan" {
+            let label = if hit { "cached" } else { "1 VM, est. USD 0.0078 for 300s" }
+            std.sys.Stdio.eprintln("${t.id} ${t.version} / Blood ${t.compiler}: $label")
+        }
+        if run && args[2]==t.id {
+            require(!selected)?
+            selected = true
+            let budget: u64 = if args[4]=="1" { 1 } else { 0 }
+            let step = community_step(hit,true,budget,std.sys.Fs.exists(PENDING)?)
+            if step == .Blocked { return 1 }
+            if step == .Plan { return 3 }
+            if step == .Prepare {
+                let status = run_groups([group.clone()],2048)?
+                if status!=0 { return status }
+                entries = load_results("daytona",t.compiler)?
+            }
+        }
+        if args[0]!="plan" && (hit || (run && args[2]==t.id)) {
+            let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: 0 } }
+            rows.push(public_row(t,record))
+        }
+    }
+    if args[0]=="plan" {
+        std.sys.Stdio.eprintln("${groups.len()} reviewed, $missing pending, at most ${missing*300} VM-seconds at 1 core / 2 GiB. Plan spends nothing.")
+        return 0
+    }
+    let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
+    if run {
+        require(selected)?
+        std.sys.Fs.write_atomic("../../data/community-checks.json",report)?
+    } else { std.sys.Stdio.write_out(report)? }
+    0
+}
+
+// Only validated path atoms enter the guest script. Inspect the selected
+// subtree before extraction, reject links and bound the expanded tar stream.
+priv fn community_probe(src: Source, t: Target) -> str {
+    let root = "${src.repo.split("/")[1]}-${t.sha}/${src.path}"
+    let members: Vec<str> = [src.path.clone(),"control"]
+    let setup = ""
+    if src.verify {
+        let pin = target()
+        members.push("pkg/verify")
+        setup = "echo '${pin.archive_sha256}  /tmp/official.tgz' | sha256sum -c -\ntar -xzf /tmp/official.tgz --strip-components=1 blood-${pin.sha}/pkg/verify"
+    }
+    std.text.join([
+        "umask 077", "ulimit -c 0", "ulimit -n 128", "ulimit -f 65536", "ulimit -u 64",
+        "export HOME", "HOME=$(mktemp -d)", "mkdir \"$$HOME/work\"", "cd \"$$HOME/work\"",
+        "[[ $(blood --version) == 'blood ${t.compiler} '* ]]",
+        "gzip -dc /tmp/blood.tgz > ../community.tar",
+        "tar -tvf ../community.tar '$root' | awk 'substr($$0,1,1) !~ /^[-d]$$/ {exit 1} END {if (NR>4096 || !NR) exit 1}'",
+        "tar -tf ../community.tar '$root' | awk '/[^a-zA-Z0-9_.\\/-]|(^|\\/)\\.\\.?(\\/|$$)|^\\// {exit 1}'",
+        "tar -xf ../community.tar --strip-components=1 --no-same-owner --no-same-permissions --keep-old-files '$root'",
+        "[[ -f ${src.path}/package.blood && -z $(find ${src.path} ! -type f ! -type d -print -quit) ]]",
+        "find ${src.path} -type f -name '*.blood' ! -name package.blood -print -quit | grep -q .",
+        setup, "mkdir control",
+        r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#,
+        "echo 'namespace bank_control' > control/main.blood",
+        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood",
+        "echo 'Workspace { members: ${std.json.encode(members)} }' > workspace.blood",
+        "blood pkg lock --offline",
+        r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
+        "status=0", "blood check --offline || status=$?", "[[ $$status == 1 ]]",
+        "sed -i 's/MissingType/u64/' control/main.blood",
+        "status=0", "blood check --offline || status=$?",
+        "if [[ $$status == 1 ]]; then exit 21; fi", "[[ $$status == 0 ]]"
+    ],"\n")
+}
