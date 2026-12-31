@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { projects } from '../cloudflare/submissions.mjs'
 
 const host = 'example.org'
@@ -87,4 +89,62 @@ try {
 await projects(new Request(path, {method: 'POST', headers: {'X-Bank-Storage':'d1'}}), {}, req => {
   assert.equal(req.headers.has('X-Bank-Storage'), false)
 })
-console.log('Project verification, isolation, failure and storage tests passed.')
+// Compare the Worker and real unique index with a one-URL review queue.
+// Three steps cover submit → review → resubmit and changes in webhook availability.
+const schema = readFileSync(new URL('../migrations/0001_project_submissions.sql', import.meta.url), 'utf8')
+async function checkHistory(history) {
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(schema)
+    const SUBMISSIONS = { prepare: sql => ({
+      bind: (...args) => ({ run: () => ({ success: true, meta: db.prepare(sql).run(...args) }) }),
+    }) }
+    let pending
+    for (const [step, action] of history.entries()) {
+      const before = messages.length
+      const scheduled = tasks.length
+      let notify = false
+      if (action === 'review') {
+        db.exec("UPDATE project_submissions SET status = 'approved' WHERE status = 'pending'")
+        pending = undefined
+      } else {
+        const name = 'Suggestion ' + step
+        const enabled = action === 'submit'
+        notify = enabled && pending === undefined
+        pending ??= name
+        const result = await attempt({}, { SUBMISSIONS, DISCORD_WEBHOOK_URL: enabled ? webhook : undefined },
+          () => Response.json({ submission: { ...submission, name }, discord: { ...discord, content: name } }))
+        assert.equal(result.status, 202)
+        assert.deepEqual(await result.json(), { accepted: true, stored: true })
+        await Promise.all(tasks.slice(scheduled))
+        if (notify) assert.equal(JSON.parse(messages[before].body).content, name)
+      }
+      const rows = db.prepare("SELECT name FROM project_submissions WHERE status = 'pending'").all()
+      assert.deepEqual(rows.map(row => row.name), pending === undefined ? [] : [pending], history.join(', '))
+      assert.equal(tasks.length - scheduled, Number(notify))
+      assert.equal(messages.length - before, Number(notify))
+    }
+  } finally {
+    db.close()
+  }
+}
+
+discordResponse = () => Response.json({ id: '1234' })
+const actions = ['submit', 'submit without webhook', 'review']
+let histories = 0
+const confirmations = []
+const start = messages.length
+const info = console.info
+try {
+  console.info = (...args) => confirmations.push(args)
+  for (const first of actions) for (const second of actions) for (const third of actions) {
+    await checkHistory([first, second, third])
+    histories++
+  }
+} finally {
+  console.info = info
+}
+assert.equal(histories, 27)
+assert.equal(confirmations.length, messages.length - start)
+for (const args of confirmations) assert.deepEqual(args, ['Discord project notification confirmed'])
+console.log('Project verification, isolation, failure, storage and review histories passed.')

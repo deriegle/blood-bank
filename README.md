@@ -105,12 +105,15 @@ blood build bank.main -o bank
 ./bank verify
 ```
 
-Run `blood test --tag model` to isolate the four offline checks in [model_tests.blood](model_tests.blood), [indexer/model_tests.blood](indexer/model_tests.blood) and [indexer/recovery_tests.blood](indexer/recovery_tests.blood). All four also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
+Run `blood test --tag model` to isolate the five offline checks in [model_tests.blood](model_tests.blood), [indexer/model_tests.blood](indexer/model_tests.blood) and [indexer/recovery_tests.blood](indexer/recovery_tests.blood). All five also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
 
+- **Project submissions (288 states).** Cross six name cases, six description cases, four URLs and both preview and private storage modes. Check validation boundaries, normalized fields, preview privacy and the exact literal Discord message with mentions and embeds disabled.
 - **Crawler (202 states).** A three-request budget and a 65-second cooldown. Blood replays request attempts, throttles and clock ticks against the crawler’s reservation and deadline functions, including refused requests and the exact expiry second. HTTP, disk checkpoints and process restarts are outside this model.
 - **Search (144 states).** Three compiler settings, three FFI settings, two network capability settings, two third-party settings and four pages. Each state checks the real search function against expected IDs, revision tags, FFI, origin and counts on a three-package fixture. These checks cover the fixture and selected filters only.
 - **Interrupted refresh (32 states).** Try every combination of stops between six requests for a workspace. The old snapshot must remain byte-for-byte intact and the cursor must stay on the pending repository until the README and member manifest are ready.
 - **Checkpoint recovery (14 states).** Restore each prefix of five saved observations, plus the case where the catalog was saved before the cursor advanced. Repeat with a changed upstream push timestamp. Check request counts, revision isolation and idempotent replay.
+
+Run `node tests/submissions.mjs` with Node 22.13+ to check the Worker separately. It exercises all 27 three-step histories of submitting with or without a webhook and approving a pending URL. The test uses the project migration in memory with SQLite and mocks Turnstile, Blood and Discord.
 
 The refresh tests run the production incremental crawler with stubbed HTTP, a fixed clock and an in-memory filesystem. They simulate recovery from saved files and assume individual atomic writes succeed.
 
