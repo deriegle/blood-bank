@@ -120,7 +120,8 @@ priv struct Project {
 
 priv fn project_card(p: Project) -> html.Html {
     let href = html.Url.parse(p.url) ?? html.Url.invalid()
-    let label = std.text.replace(std.text.replace(p.url,"https://github.com/",""),"https://","")
+    let display_url = p.url.split("/?")[0].clone()
+    let label = std.text.replace(std.text.replace(display_url,"https://github.com/",""),"https://","")
     html"""
         <a class='package project-card' href='$href'>
           <span class='tile' aria-hidden='true'>

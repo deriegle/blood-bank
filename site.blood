@@ -154,5 +154,10 @@ priv fn projects() -> str {
         description: "Share a folder or test file syncing with a standalone WebDAV server written in Blood.",
         icon: "M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm5 5h8m-2-2 2 2-2 2m2 2H8l2-2m-2 2 2 2"
     }))
+    cards.push(project_card(Project {
+        name: "Deadswell", url: "https://deadswell.com/?from=blood-bath.org", category: "Real-time strategy",
+        description: "Build a town and defend it against waves of infected for twelve days on Windows or Mac.",
+        icon: "M3 21V5h4v4h3V5h4v4h3V5h4v16H3Zm6 0v-5a3 3 0 0 1 6 0v5M3 12h18"
+    }))
     html.Html.concat(cards).into_str()
 }

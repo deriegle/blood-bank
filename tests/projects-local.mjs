@@ -36,7 +36,7 @@ try {
   assert.deepEqual(await response.json(), { accepted: true, stored: true })
   await form.getByText('Suggestion received', { exact: false }).waitFor()
   assert.equal(await form.locator('[name=name]').inputValue(), '')
-  assert.equal(await page.locator('.project-card').count(), 14)
+  assert.equal(await page.locator('.project-card').count(), 15)
   const retry = await post('XXXX.DUMMY.TOKEN.XXXX', { ...project, name: 'Do not overwrite' })
   assert.equal(retry.status, 202)
   const result = execFileSync('node_modules/.bin/wrangler', [

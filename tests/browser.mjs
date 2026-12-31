@@ -236,13 +236,14 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 14)
+  assert.equal(await cards.count(), 15)
   for (const [name, url] of Object.entries({
     Transfuse: 'https://github.com/s-kris/transfuse',
     Bleed: 'https://bleed.build/',
     Bloodwright: 'https://github.com/raihankhan-rk/bloodwright',
     Switchblade: 'https://anoma.ly/switchblade/',
     'Blood Hex': 'https://anoma.ly/hex/blood/',
+    Deadswell: 'https://deadswell.com/?from=blood-bath.org',
     Bloodbath: 'https://bloodbath.saml.dev/',
     'blood-dav': 'https://blood-labs.github.io/blood-dav/',
     'Bloodshot Fusion': 'https://github.com/joshp123/bloodshot-fusion',
@@ -321,7 +322,7 @@ try {
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 14)
+  assert.equal(await plain.locator('.project-card').count(), 15)
   await plain.close()
 
   await page.goto(url + 'search')
