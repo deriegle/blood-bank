@@ -26,6 +26,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install pinned host compiler
+        run: bash scripts/install-ci-blood.sh
+      - name: Build compatibility planner
+        run: blood pkg fetch && blood build tools.main -o bank-tools
       - id: queue
         env:
           MODE: ${{ inputs.mode }}
@@ -48,6 +52,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Install pinned host compiler
+        run: bash scripts/install-ci-blood.sh
+      - name: Build compatibility planner
+        run: blood pkg fetch && blood build tools.main -o bank-tools
       - name: Prepare verified compiler and test isolation
         run: |
           checks/run.sh prepare
@@ -58,7 +66,7 @@ jobs:
           PACKAGE: ${{ matrix.package }}
         run: |
           checks/run.sh "$PACKAGE"
-          jq -esf checks/validate.jq ".wrangler/checks/results/$PACKAGE.json" > "$RUNNER_TEMP/result.json"
+          ./bank-tools validate ".wrangler/checks/results/$PACKAGE.json" single > "$RUNNER_TEMP/result.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: check-${{ matrix.package }}

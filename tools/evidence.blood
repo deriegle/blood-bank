@@ -1,0 +1,138 @@
+namespace tools
+
+@derive(std.Json)
+priv struct Pin { compiler: str }
+
+priv struct Detail { revision: records.Revision, html: str, data: std.json.Value }
+
+priv struct Site { base: str, snapshot: str }
+
+priv fn detail(site: Site, id: str, tag: str) -> Detail needs { std.sys.Process, std.sys.Stdio }
+    fails { std.Malformed, std.json.Bad, NotFound } {
+    let query = "version=${encoded(tag)}"
+    let data = std.json.Value.parse(get(site.base,"/api/v1/packages/$id.json?$query")?.body)?
+    require(data.get("snapshot_id")?.as_str() == .Some(site.snapshot.clone()))?
+    let versions = data.get("package")?.get("versions")?
+    require(versions.len() == 1)?
+    let revision: records.Revision = std.json.decode(versions.at(0)?.encode())?
+    let html = get(site.base,"/package/$id?$query")?.body
+    require(revision.tag == tag && records.commit_id(revision.sha) && html.contains(revision.sha))?
+    Detail { revision: move revision, html: move html, data: move data }
+}
+
+priv fn verified_ids(base: str, query: str, expected: Vec<str>, tag: str) needs { std.sys.Process, std.sys.Stdio }
+    fails { std.Malformed, std.json.Bad, NotFound } {
+    let found: Vec<str> = []
+    let pages = (expected.len()+24)/25
+    for i in 0..pages {
+        let result = page(base,"$query&kind=all&per_page=25&page=${i+1}")?
+        require(result.total == expected.len())?
+        for row in result.items {
+            if !tag.is_empty() { require(row.official && row.verified_tag == tag)? }
+            require(expected.contains(row.id) && !found.contains(row.id))?
+            found.push(row.id.clone())
+        }
+    }
+    require(found.len() == expected.len())?
+}
+
+priv fn verify_community(site: Site, data: records.Catalog)
+    needs { std.sys.Process, std.sys.Stdio, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let checks: Vec<records.CheckResult> = std.json.decode(std.sys.Fs.read_text("data/community-checks.json")?)?
+    let groups: Map<str,Vec<str>> = Map.new()
+    for check in checks {
+        let id = check.id
+        let repo = ""
+        let tag = ""
+        for p in data.packages {
+            if p.id != id { continue }
+            require(!p.official)?
+            repo = p.repo.clone()
+            for v in p.versions { if v.sha == check.sha { tag = v.tag.clone(); break } }
+            break
+        }
+        require(!tag.is_empty())?
+        let info = detail(site,id,tag)?
+        let .Some(actual) = info.revision.compatibility else { fail std.Malformed { at: 0 } }
+        require(std.json.encode(actual) == std.json.encode(check))?
+        if id == "eventemitter" {
+            require(!info.revision.previous_checks.is_empty() && info.revision.previous_checks[0].status == "resolution_failed")?
+            require(check.scope == "library" && check.with_tests_status == "compiler_failed")?
+            require(info.html.contains("Library only") && info.html.contains("including tests failed"))?
+        }
+        let result = page(site.base,"kind=all&verifiedFor=${check.compiler}&repo=${encoded(repo)}")?
+        let passed = check.status == "passed"
+        let found = false
+        for item in result.items { if item.id == id && item.verified_tag == tag { found = true } }
+        require(found == passed && info.html.contains(if passed { "Type check passed" } else { "Type check failed" }))?
+        if passed {
+            let query = "author=${encoded(repo.split("/")[0])}&verifiedFor=${check.compiler}"
+            let ids = groups.get_cloned(query) ?? []
+            ids.push(id.clone())
+            groups.insert(move query,move ids)
+        }
+    }
+    for key in groups.keys() { verified_ids(site.base,key,groups.get_cloned(key) ?? [],"")? }
+}
+
+priv fn check_badge(info: Detail, compiler: str) fails { std.Malformed } {
+    let .Some(check) = info.revision.compatibility else { fail std.Malformed { at: 0 } }
+    require(check.status == "passed" && check.sha == info.revision.sha && check.compiler == compiler)?
+    require(info.html.contains("Type check passed"))?
+    require(info.html.contains("Checked offline in an isolated Linux x86-64 sandbox. Runtime behavior and safety are untested."))?
+    let text = std.text.lower(info.html)
+    require(!text.contains("offline fixture only") && !text.contains("daytona"))?
+}
+
+priv fn evidence(base: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let raw = get(base,"/api/discovery")?.body
+    let meta: Discovery = std.json.decode(raw)?
+    let endpoints = std.json.Value.parse(raw)?.get("endpoints")?
+    let packages = endpoints.get("package")?
+    require(packages.get("evidence")?.is_object() && packages.get("path")?.as_str() == .Some("/api/v1/packages/{id}.json"))?
+    let search = endpoints.get("search")?
+    require(search.get("path")?.as_str() == .Some("/api/v1/search"))?
+    let params = search.get("parameters")?
+    for key in ["kind","includeThirdParty","verifiedFor","capability","ffi","sort","per_page"] {
+        require(!params.get(key)?.is_null())?
+    }
+    let hits = page(base,"kind=library&includeThirdParty=false&verifiedFor=0.0.25&capability=none&ffi=false&sort=az&per_page=2")?
+    let site = Site { base: base.clone(), snapshot: meta.snapshot_id.clone() }
+    require(hits.snapshot_id == site.snapshot && hits.items.len() == 2)?
+    for item in hits.items { require(item.official && item.kind == "library" && !item.verified_tag.is_empty() && !item.ffi)? }
+    let redis = detail(site,"redis","v0.0.26")?
+    let .Some(doc) = redis.revision.documentation else { fail std.Malformed { at: 0 } }
+    require(doc.signatures.len() <= 12 && redis.html.contains("Public declarations") && redis.html.contains(doc.license_heading))?
+    let deps = redis.data.get("relations")?.at(0)?.get("transitive")?
+    let tls = false
+    for i in 0..deps.len() { if deps.at(i)?.get("id")?.as_str() == .Some("tls") { tls = true } }
+    require(tls && redis.data.get("context")?.get("examples")?.len() <= 6)?
+    check_badge(redis,"0.0.26")?
+    let data = catalog()?
+    let pins: Vec<Pin> = std.json.decode(std.sys.Fs.read_text("checks/daytona/releases.json")?)?
+    pins.push(Pin { compiler: "0.0.28" })
+    require(meta.verified_compilers.contains("0.0.25"))?
+    for pin in pins {
+        require(meta.verified_compilers.contains(pin.compiler))?
+        let tag = "v${pin.compiler}"
+        let expected: Vec<str> = []
+        for p in data.packages {
+            if !p.official { continue }
+            for v in p.versions { if v.tag == tag { expected.push(p.id.clone()); break } }
+        }
+        verified_ids(base,"verifiedFor=${pin.compiler}&includeThirdParty=false",expected,tag)?
+    }
+    verify_community(site,data)?
+    check_badge(detail(site,"ui.terminal","v0.0.28")?,"0.0.28")?
+    check_badge(detail(site,"csv","v0.0.25")?,"0.0.25")?
+    let older = detail(site,"csv","v0.0.24")?
+    require(older.revision.compatibility.is_none() && !older.html.contains("Type check passed"))?
+    let batatui = detail(site,"gh-1508632847-8872893bfa0e2851","v0.1.1")?
+    require(batatui.html.contains("github:orhun/batatui@${batatui.revision.sha}"))?
+    for path in ["/data/checks.json","/data/official-checks.json","/data/community-checks.json","/data/census-cache/cursor.json"] {
+        let _ = get(base,path,404)?
+    }
+    std.sys.Stdio.eprintln("Verified package evidence, compiler and author filters, install targets and private paths.")
+}

@@ -175,3 +175,16 @@ pub fn numeric_tag(tag: str) -> str {
     for part in parts { if !digits(part) { return "" } }
     text
 }
+
+pub fn compare_tags(a: str, b: str) -> Ordering {
+    let x = numeric_tag(a).split(".")
+    let y = numeric_tag(b).split(".")
+    if x.len() != 3 || y.len() != 3 { return .Equal }
+    for i in 0..3 {
+        let left = std.num.parse_u64(x[i]) ?? 0
+        let right = std.num.parse_u64(y[i]) ?? 0
+        if left > right { return .Less }
+        if left < right { return .Greater }
+    }
+    .Equal
+}

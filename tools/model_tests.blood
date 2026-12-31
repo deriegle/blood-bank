@@ -1,0 +1,122 @@
+namespace tools
+
+// Vary each publication gate independently, including exactly 5% fewer
+// visible entries. Test the same pin comparison that guards the real files.
+@derive(Copy)
+priv struct Publication {}
+
+@derive(Eq, Hash, Copy)
+priv struct Candidate {
+    pin: u64 = 0
+    missing: u64 = 0
+    unresolved: bool = false
+    official_loss: bool = false
+}
+
+@derive(Copy)
+priv enum Change { Pin, Missing, Unresolved, Official }
+
+impl verify.Model<Candidate,Change> for Publication {
+    fn init(_m: Self, mut out: Vec<Candidate>) { out.push(Candidate {}) }
+    fn actions(_m: Self, _s: Candidate, mut out: Vec<Change>) {
+        out.push(.Pin)
+        out.push(.Missing)
+        out.push(.Unresolved)
+        out.push(.Official)
+    }
+    fn step(_m: Self, s: Candidate, action: Change) -> Option<Candidate> {
+        let next = s
+        match action {
+            .Pin => next.pin = (s.pin+1)%4
+            .Missing => next.missing = (s.missing+1)%3
+            .Unresolved => next.unresolved = !s.unresolved
+            .Official => next.official_loss = !s.official_loss
+        }
+        .Some(next)
+    }
+}
+
+@tag("model")
+test "publication preserves package identity and pins at the visibility boundary" {
+    let sp = verify.spec<Publication,Candidate,Change>(Publication {})
+    let space = sp.explore(.{ name: "publication" })
+    assert space.states_len() == 4 * 3 * 2 * 2
+    let revision = records.Revision { tag: "v1.0.0", sha: std.text.repeat("a",40), release_url: "",
+        dependencies: [], capabilities: [], capabilities_declared: true, ffi: false }
+    let p = records.Library { id: "a", name: "a", repo: "org/repo", path: "a", official: true,
+        stars: 0, versions: [move revision], category: "", description: "" }
+    let original = records.Catalog { generated_at: "", packages: [move p] }
+    let before = Counts { visible: 20, unresolved: 1, official: 1 }
+    for i in 0..space.states_len() {
+        let .Some(s) = space.get_cloned(i) else { fail std.Malformed { at: i } }
+        let next = original.clone()
+        match s.pin {
+            0 => next.packages[0].stars = 1
+            1 => next.packages[0].versions[0].sha = std.text.repeat("b",40)
+            2 => next.packages[0].path = "new"
+            _ => next.packages[0].versions[0].tag = "v2.0.0"
+        }
+        let after = Counts { visible: 20-s.missing, unresolved: if s.unresolved { 2 } else { 1 },
+            official: if s.official_loss { 0 } else { 1 } }
+        let expected = s.pin == 0 && s.missing <= 1 && !s.unresolved && !s.official_loss
+        assert permitted(before,after,retained(original,next)) == expected
+    }
+}
+
+@derive(Copy)
+priv struct WriteSteps {}
+
+impl verify.Model<u64,u64> for WriteSteps {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, s: u64, mut out: Vec<u64>) { if s < 4 { out.push(1) } }
+    fn step(_m: Self, s: u64, action: u64) -> Option<u64> { .Some(s+action) }
+}
+
+@tag("model")
+test "publication recovery restores interrupted pairs and preserves committed snapshots" {
+    let sp = verify.spec<WriteSteps,u64,u64>(WriteSteps {})
+    let space = sp.explore(.{ name: "publication recovery" })
+    assert space.states_len() == 5
+    for i in 0..space.states_len() {
+        let step = space.get_cloned(i) ?? 5
+        assert step < 5
+        provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+            std.sys.Fs.make_dir_all("data")?
+            let backup = Backup { catalog: "A", census: "B", new_catalog: digest("C"), new_census: digest("D") }
+            if step > 0 && step < 4 { std.sys.Fs.write_atomic(JOURNAL,std.json.encode(backup))? }
+            std.sys.Fs.write_atomic("data/catalog.json",if step >= 2 { "C" } else { "A" })?
+            std.sys.Fs.write_atomic("data/census.json",if step >= 3 { "D" } else { "B" })?
+            recover()?
+            recover()?
+            assert !std.sys.Fs.exists(JOURNAL)?
+            assert std.sys.Fs.read_text("data/catalog.json")? == (if step == 4 { "C" } else { "A" })
+            assert std.sys.Fs.read_text("data/census.json")? == (if step == 4 { "D" } else { "B" })
+        }
+    }
+}
+
+test "an unrelated local edit blocks recovery before either snapshot is replaced" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed } {
+        std.sys.Fs.make_dir_all("data")?
+        let backup = Backup { catalog: "A", census: "B", new_catalog: digest("C"), new_census: digest("D") }
+        std.sys.Fs.write_atomic(JOURNAL,std.json.encode(backup))?
+        std.sys.Fs.write_atomic("data/catalog.json","C")?
+        std.sys.Fs.write_atomic("data/census.json","manual edit")?
+        let result: Option<()> = try recover()
+        assert result.is_none()
+        assert std.sys.Fs.exists(JOURNAL)?
+        assert std.sys.Fs.read_text("data/catalog.json")? == "C"
+        assert std.sys.Fs.read_text("data/census.json")? == "manual edit"
+    }
+}
+
+test "scale fixtures preserve originals and assign unique identities above the highest input id" {
+    let raw = r#"{"observed_at":"","query":"","expected":1,"repositories":[{"repo":{"id":17,"full_name":"org/demo","created_at":"","stargazers_count":0,"default_branch":"main","fork":false,"private":false},"files":[],"unresolved":[]}]}"#
+    let census: records.Census = std.json.decode(raw)?
+    synthetic(mut census,3)?
+    assert census.expected == 3 && census.repositories.len() == 3
+    assert census.repositories[0].repo.full_name == "org/demo"
+    assert census.repositories[1].repo.full_name == "copy1-org/demo"
+    assert census.repositories[2].repo.full_name == "copy2-org/demo"
+    for i in 0..3 { assert census.repositories[i].repo.id == 17+i }
+}
