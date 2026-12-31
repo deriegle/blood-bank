@@ -153,3 +153,9 @@ multiple members. Missing versions, renamed paths and prereleases require
 manual review. IDs stay stable across promotion. The compiler pin is separate
 from the indexed Blood release. The full `./bank-index refresh` is a backfill for the
 official and explicitly pinned catalogs and preserves separately indexed releases.
+
+## Security and licensing
+
+See [SECURITY.md](SECURITY.md) for private reporting instructions and the scope of compatibility checks.
+
+Blood Bank's original code and documentation are available under the [MIT License](LICENSE). Third-party components retain their licenses, including [Inter](web/inter-license.txt), [htmx](web/vendor/htmx-license.txt), and [Three.js](web/vendor/three/LICENSE.txt). Listing a package or project does not change its upstream license.
