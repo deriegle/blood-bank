@@ -2,12 +2,12 @@ namespace pilot
 
 // Only package IDs are policy. Every target input comes from the same
 // immutable catalog revision that the website uses for this package.
-priv struct Source { repo: str, path: str, verify: bool, symbol: str = "" }
+priv struct Source { repo: str, path: str, verify: bool, symbol: str = "", name: str = "", deps: Vec<str> = [], library: bool = false }
 
 priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) -> Target fails { std.Malformed } {
     let names = src.repo.split("/")
     require(names.len()==2 && atom(names[0],false) && atom(names[1],false) &&
-        src.repo!="anomalyco/blood" && atom(src.path,false) && !src.path.starts_with("-") &&
+        src.repo!="anomalyco/blood" && (atom(src.path,false) || src.library && src.path.is_empty()) && !src.path.starts_with("-") &&
         src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
         stable(tag[1..]) && hex_value(sha,40) && hex_value(digest,64))?
     let t = target()
@@ -43,12 +43,20 @@ priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.
             let symbol = if probe.opt_field("symbol")? is .Some(field) { field.as_str()? } else { "" }
             let tests: Vec<str> = []
             if v.opt_field("test_dependencies")? is .Some(field) { tests = field.decode()? }
-            require((tests.is_empty() || tests==["verify"]) && empty_array(v.field("dependencies")?)? &&
-                !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
-                empty_array(v.field("capabilities")?)?)?
+            let library = probe.bool_or("library",false)?
+            let deps: Vec<str> = v.field("dependencies")?.decode()?
+            let name = if item.opt_field("name")? is .Some(n) { n.as_str()? } else { id.clone() }
+            for part in name.split(".") { require(atom(part,false))? }
+            require(v.field("capabilities_declared")?.as_bool()?)?
+            if library { require(symbol.is_empty())? }
+            else {
+                require((tests.is_empty() || tests==["verify"]) && deps.is_empty() &&
+                    !v.field("ffi")?.as_bool()? && empty_array(v.field("capabilities")?)?)?
+            }
             let src = Source {
                 repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?,
-                verify: symbol.is_empty() && tests.contains("verify"), symbol: move symbol
+                verify: !library && symbol.is_empty() && tests.contains("verify"), symbol: move symbol,
+                library: library, name: move name, deps: move deps
             }
             let t = community_target(id,v.field("tag")?.as_str()?,src,v.field("sha")?.as_str()?,
                 probe.field("archive_sha256")?.as_str()?)?
@@ -57,6 +65,7 @@ priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.
         }
     }
     require(out.len()==allowed.len())?
+    libraries(raw,mut out)?
     out
 }
 
@@ -75,36 +84,57 @@ priv fn community(args: Vec<str>) -> u8
     let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
     let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed)?
     let entries = load_results("daytona",target().compiler)?
+    if run {
+        let plan: Vec<Group> = []
+        let selected = false
+        let uploads: Vec<Unit> = []
+        let staged: Vec<str> = []
+        let sdk_sources = false
+        for group in groups {
+            let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+            let t = group.targets[0]
+            if args[2]!=t.id && !(src.library && args[2]==src.repo) { continue }
+            selected = true
+            if entries.contains(key(t)) { continue }
+            if !plan.is_empty() { require(plan[0].targets[0].sha==t.sha && plan[0].targets[0].archive_sha256==t.archive_sha256)? }
+            sdk_sources = sdk_sources || !group.paths.is_empty()
+            for u in group.units {
+                if u.sha==t.sha || staged.contains(u.sha) { continue }
+                staged.push(u.sha.clone())
+                uploads.push(u.clone())
+            }
+            plan.push(group.clone())
+        }
+        require(selected)?
+        let budget: u64 = if args[4]=="1" { 1 } else { 0 }
+        let step = community_step(plan.is_empty(),true,budget,std.sys.Fs.exists(PENDING)?)
+        if step==.Blocked { return 1 }
+        if step==.Plan { return 3 }
+        if step==.Prepare {
+            plan[0].uploads = move uploads
+            plan[0].sdk_sources = sdk_sources
+            let status = run_groups(plan,if sdk_sources { 4096 } else { 2048 })?
+            if status!=0 { return status }
+            entries = load_results("daytona",target().compiler)?
+        }
+    }
     let missing: u64 = 0
-    let selected = false
     let rows: Vec<str> = []
     for group in groups {
         let t = group.targets[0]
         let hit = entries.contains(key(t))
         if !hit { missing += 1 }
         if args[0]=="plan" {
-            let label = if hit { "cached" } else { "1 VM, est. USD 0.0078 for 300s" }
-            std.sys.Stdio.eprintln("${t.id} ${t.version} / Blood ${t.compiler}: $label")
+            let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+            let label = if hit { "cached" } else if group.paths.is_empty() { "pending, est. USD 0.0078 for 300s" } else { "pending, est. USD 0.0097 for 300s" }
+            std.sys.Stdio.eprintln("${src.repo} / ${src.name} (${t.id}) ${t.version} / Blood ${t.compiler}: $label")
         }
-        if run && args[2]==t.id {
-            require(!selected)?
-            selected = true
-            let budget: u64 = if args[4]=="1" { 1 } else { 0 }
-            let step = community_step(hit,true,budget,std.sys.Fs.exists(PENDING)?)
-            if step == .Blocked { return 1 }
-            if step == .Plan { return 3 }
-            if step == .Prepare {
-                let status = run_groups([group.clone()],2048)?
-                if status!=0 { return status }
-                entries = load_results("daytona",t.compiler)?
-            }
-        }
-        if args[0]!="plan" && (hit || (run && args[2]==t.id)) {
+        if args[0]!="plan" && hit {
             let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: 0 } }
             let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
-            let scope = if src.symbol.is_empty() { "workspace" } else { "library" }
+            let scope = if !src.library && src.symbol.is_empty() { "workspace" } else { "library" }
             let with_tests = ""
-            if scope=="library" {
+            if !src.symbol.is_empty() {
                 let full = src.clone()
                 full.symbol = ""
                 full.verify = true
@@ -115,12 +145,11 @@ priv fn community(args: Vec<str>) -> u8
         }
     }
     if args[0]=="plan" {
-        std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / 2 GiB. Plan spends nothing.")
+        std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / up to 4 GiB. Plan spends nothing.")
         return 0
     }
     let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
     if run {
-        require(selected)?
         std.sys.Fs.write_atomic("../../data/community-checks.json",report)?
     } else { std.sys.Stdio.write_out(report)? }
     0

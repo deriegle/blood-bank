@@ -5,6 +5,8 @@ pub struct Probe {
     archive_sha256: str
     @std.Json(omit_empty)
     symbol: str = ""
+    @std.Json(omit_empty)
+    library: Option<bool> = .None
 }
 
 @derive(std.Json)

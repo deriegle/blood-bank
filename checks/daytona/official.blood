@@ -5,7 +5,7 @@ namespace pilot
 @derive(std.Json)
 priv struct Member { id: str, deps: Vec<str> }
 
-priv struct Group { targets: Vec<Target>, paths: Vec<str> = [], community: Option<Source> = .None }
+priv struct Group { targets: Vec<Target>, paths: Vec<str> = [], community: Option<Source> = .None, units: Vec<Unit> = [], uploads: Vec<Unit> = [], sdk_sources: bool = false }
 
 priv fn member_path(id: str) -> str fails { std.Malformed } {
     for part in id.split(".") { require(atom(part,false))? }
