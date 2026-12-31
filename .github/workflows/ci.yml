@@ -61,11 +61,21 @@ jobs:
       - run: node tests/submissions.mjs
       - run: node tests/release.mjs
       - run: bash tests/migrations.sh
+      - name: Cache the pinned Chromium headless shell
+        id: chromium
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-shell-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
       - name: Prepare headless Chromium alongside the Cloudflare dry run
         shell: bash
+        env:
+          CHROMIUM_CACHED: ${{ steps.chromium.outputs.cache-hit }}
         run: |
           (
-            node_modules/.bin/playwright install --only-shell chromium
+            if [[ "$CHROMIUM_CACHED" != true ]]; then
+              node_modules/.bin/playwright install --only-shell chromium
+            fi
             # Avoid an apt update when the runner already has the shared libraries.
             if ! node -e 'require("playwright").chromium.launch().then(browser => browser.close())'; then
               node_modules/.bin/playwright install-deps chromium
