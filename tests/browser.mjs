@@ -236,13 +236,16 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 12)
+  assert.equal(await cards.count(), 15)
   for (const [name, url] of Object.entries({
     Transfuse: 'https://github.com/s-kris/transfuse',
     Bleed: 'https://bleed.build/',
     Bloodwright: 'https://github.com/raihankhan-rk/bloodwright',
     Switchblade: 'https://anoma.ly/switchblade/',
     'Blood Hex': 'https://anoma.ly/hex/blood/',
+    Deadswell: 'https://deadswell.com/?from=blood-bath.org',
+    Bloodbath: 'https://bloodbath.saml.dev/',
+    'blood-dav': 'https://blood-labs.github.io/blood-dav/',
     'Bloodshot Fusion': 'https://github.com/joshp123/bloodshot-fusion',
   })) {
     assert.equal(await cards.filter({ has: page.getByRole('heading', { name, exact: true }) }).getAttribute('href'), url)
@@ -259,6 +262,26 @@ try {
     }))
     assert.equal(layout.filter(item => item.top === layout[0].top).length, columns)
     assert.ok(layout.every(item => item.stacked && item.fullWidth), 'Project layout at ' + width)
+    const centered = await cards.evaluateAll(items => {
+      const list = items[0].parentElement
+      const bounds = list.getBoundingClientRect()
+      const width = items[0].getBoundingClientRect().width
+      const last = items.at(-1)
+      const extra = last.cloneNode(true)
+      last.remove()
+      const results = []
+      for (const next of [last, extra, null]) {
+        const rects = [...list.children].map(card => card.getBoundingClientRect())
+        const end = rects.at(-1)
+        const start = rects.find(rect => rect.top === end.top)
+        results.push(rects.every(rect => Math.abs(rect.width - width) < 1) &&
+          Math.abs(start.left - bounds.left - (bounds.right - end.right)) < 1)
+        if (next) list.append(next)
+      }
+      extra.remove()
+      return results
+    })
+    assert.ok(centered.every(Boolean), 'Consistent card widths and centered final row at ' + width)
   }
   const form = page.locator('#project-submission')
   await form.locator('[name=name]').fill('Local test')
@@ -299,7 +322,7 @@ try {
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 12)
+  assert.equal(await plain.locator('.project-card').count(), 15)
   await plain.close()
 
   await page.goto(url + 'search')
