@@ -156,7 +156,7 @@ priv fn projects() -> str {
     }))
     cards.push(project_card(Project {
         name: "Deadswell", url: "https://deadswell.com/?from=blood-bath.org", category: "Real-time strategy",
-        description: "Build a town and defend it against waves of infected for twelve days on Windows or Mac.",
+        description: "Deadswell is a zombie survival strategy game for Windows and Mac. Build a town in a dead valley, wall it in, and keep it standing until the last sunrise.",
         icon: "M3 21V5h4v4h3V5h4v4h3V5h4v16H3Zm6 0v-5a3 3 0 0 1 6 0v5M3 12h18"
     }))
     html.Html.concat(cards).into_str()
