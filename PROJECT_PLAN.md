@@ -44,7 +44,7 @@ Measure CPU time, memory, bandwidth and request counts during staging. At four r
 
 ### December 28, 2026 census
 
-The [saved report](data/census.json) covers 1,233 unique public non-fork repositories tagged `blood-lang`. Run `./bank-index census` to read the snapshot offline. See [the README](README.md#repository-census) for cache and refresh instructions.
+The [saved report](data/census.json) covers 1,233 unique public non-fork repositories tagged `blood-lang`. Run `./bank-index census` to read the snapshot offline. See [the development guide](DEVELOPMENT.md#repository-census) for cache and refresh instructions.
 
 | Observation | Count |
 | --- | ---: |
