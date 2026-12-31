@@ -121,7 +121,9 @@ priv fn evidence_rows(p: records.Library, v: records.Revision) -> html.Html {
         let date = c.checked_at.split("T")[0].clone()
         let context = if c.status == "passed" { "Checked offline in an isolated Linux x86-64 sandbox." }
             else { "Compatibility with Linux x86-64 is unconfirmed." }
-        html"<dd>$status · Blood ${c.compiler} · $date<br>$context Runtime behavior and safety are untested.</dd>"
+        let scope = if c.scope=="library" { "Library only. " } else { "" }
+        let extra = if c.with_tests_status=="compiler_failed" { "The separate type check including tests failed. " } else { "" }
+        html"<dd>$status · Blood ${c.compiler} · $date<br>$scope$extra$context Runtime behavior and safety are untested.</dd>"
     } else { html"<dd>Unchecked for this revision</dd>" }
     let license = html"<dd>Unknown</dd>"
     if v.documentation is .Some(doc) {

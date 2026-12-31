@@ -141,6 +141,10 @@ pub struct CheckResult {
     compiler: str
     lock_sha256: str
     harness: str
+    @std.Json(omit_empty)
+    scope: str = ""
+    @std.Json(omit_empty)
+    with_tests_status: str = ""
 }
 
 @derive(std.Json)

@@ -217,6 +217,10 @@ priv struct PublicCheck {
     compiler: str
     lock_sha256: str
     harness: str
+    @std.Json(omit_empty)
+    scope: str = ""
+    @std.Json(omit_empty)
+    with_tests_status: str = ""
 }
 
 // The original pilot remains independently published in data/checks.json.
@@ -233,13 +237,14 @@ priv fn prior_passes(pin: Target) -> Vec<str> needs { std.sys.Fs } fails { std.s
     ids
 }
 
-priv fn public_row(t: Target, record: Record) -> str {
+priv fn public_row(t: Target, record: Record, scope: str = "", with_tests: str = "") -> str {
     let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
     std.json.encode(PublicCheck {
         id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
         checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
         lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
-        harness: std.enc.hex_32(std.crypto.sha256(t.contract))
+        harness: std.enc.hex_32(std.crypto.sha256(t.contract)),
+        scope: scope.clone(), with_tests_status: with_tests.clone()
     })
 }
 

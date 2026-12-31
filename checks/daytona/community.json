@@ -1,4 +1,4 @@
 [
-  {"path":"eventemitter","sha":"c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170","digest":"7635ea3920dcfad1f67db9467dfd142edda29df691b598c80fe413a3f17fbf43","verify":true},
+  {"path":"eventemitter","sha":"c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170","digest":"7635ea3920dcfad1f67db9467dfd142edda29df691b598c80fe413a3f17fbf43","verify":false,"symbol":"Stats"},
   {"path":"core","sha":"7ac2ef112f3399ffc784ee78d17088de7a8c9349","digest":"fef1d190dde303413b592c153b446c8f7d0031fc2886f3fddd6c5c3b86c7acdc","verify":false}
 ]

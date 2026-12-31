@@ -3,9 +3,9 @@ namespace pilot
 // Archive pins authorize reviewed revisions only. Identity and provenance
 // come from the same catalog as search. No branch heads or census entries.
 @derive(std.Json)
-priv struct Review { path: str, sha: str, digest: str, verify: bool }
+priv struct Review { path: str, sha: str, digest: str, verify: bool, symbol: str = "" }
 
-priv struct Source { repo: str, path: str, verify: bool }
+priv struct Source { repo: str, path: str, verify: bool, symbol: str = "" }
 
 priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target fails { std.Malformed } {
     let names = src.repo.split("/")
@@ -15,6 +15,10 @@ priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target 
         stable(tag[1..]) && hex_value(pin.sha,40) && hex_value(pin.digest,64))?
     let t = target()
     let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
+    if !src.symbol.is_empty() {
+        require(!src.verify && atom(src.symbol,false) && src.path==id)?
+        deps = "library-batch-v1-${src.symbol}"
+    }
     t.id = id.clone()
     t.version = tag.clone()
     t.sha = pin.sha.clone()
@@ -37,7 +41,7 @@ priv fn community_groups(raw: str, reviews: Vec<Review>) -> Vec<Group> fails { s
             for review in reviews {
                 if review.sha != sha || review.path != item.field("path")?.as_str()? { continue }
                 let id = item.field("id")?.as_str()?
-                let src = Source { repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?, verify: review.verify }
+                let src = Source { repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?, verify: review.verify, symbol: review.symbol.clone() }
                 let deps: Vec<str> = v.field("dependencies")?.decode()?
                 require(!seen.contains(sha) && !seen.contains(id) && deps.is_empty() &&
                     !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
@@ -94,7 +98,20 @@ priv fn community(args: Vec<str>) -> u8
         }
         if args[0]!="plan" && (hit || (run && args[2]==t.id)) {
             let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: 0 } }
-            rows.push(public_row(t,record))
+            let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+            let scope = if src.symbol.is_empty() { "workspace" } else { "library" }
+            let with_tests = ""
+            if scope=="library" {
+                let full = src.clone()
+                full.symbol = ""
+                full.verify = true
+                for review in reviews {
+                    if review.sha!=t.sha { continue }
+                    let workspace = community_target(t.id,t.version,full,review)?
+                    if entries.lookup(key(workspace)) is .Some(previous) { with_tests = previous.status.clone() }
+                }
+            }
+            rows.push(public_row(t,record,scope,with_tests))
         }
     }
     if args[0]=="plan" {
@@ -115,6 +132,22 @@ priv fn community_probe(src: Source, t: Target) -> str {
     let root = "${src.repo.split("/")[1]}-${t.sha}/${src.path}"
     let members: Vec<str> = [src.path.clone(),"control"]
     let setup = ""
+    let control = r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#
+    let imported = ""
+    if !src.symbol.is_empty() {
+        // The reviewed production batch explicitly excludes these two globs.
+        // Keep the production batch, source and runtime declarations intact.
+        let path = src.path
+        let exclude = "exclude: [\"$path/*_tests.blood\", \"$path/*_bench.blood\"]"
+        setup = std.text.join([
+            "grep -Fq '$exclude' $path/package.blood",
+            "mkdir ../excluded",
+            "mv $path/*_tests.blood $path/*_bench.blood ../excluded/",
+            "sed -i '/^ *test_deps:/d; /^ *test_caps:/d; /^ *Batch { name: \"tests\"/d' $path/package.blood"
+        ],"\n")
+        control = "echo 'Package { name: \"bank_control\", deps: [Dep { name: \"$path\", source: .Path { path: \"../$path\" }, caps: [] }] }' > control/package.blood"
+        imported = "echo 'pub fn imported(value: $path.${src.symbol}) -> bool { true }' >> control/main.blood"
+    }
     if src.verify {
         let pin = target()
         members.push("pkg/verify")
@@ -139,9 +172,9 @@ priv fn community_probe(src: Source, t: Target) -> str {
         "[[ -f ${src.path}/package.blood && -z $(find ${src.path} ! -type f ! -type d -print -quit) ]]",
         "find ${src.path} -type f -name '*.blood' ! -name package.blood -print -quit | grep -q .",
         setup, "mkdir control",
-        r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#,
+        control,
         "echo 'namespace bank_control' > control/main.blood",
-        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood",
+        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood", imported,
         "echo 'Workspace { members: ${std.json.encode(members)} }' > workspace.blood",
         "blood pkg lock --offline",
         r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,

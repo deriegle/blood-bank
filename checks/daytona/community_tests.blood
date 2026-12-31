@@ -41,3 +41,19 @@ test "community reviews bind the exact path and revision and skip other workspac
         assert (pilot(["live","community","demo","--max-vms","2"]) ?? 99) == 99
     }
 }
+
+test "consumer probe checks the public type and keeps its cache separate from the test workspace" {
+    let review = Review { path: "demo", sha: target().sha, digest: target().archive_sha256, verify: false, symbol: "Stats" }
+    let src = Source { repo: "author/demo", path: "demo", verify: false, symbol: "Stats" }
+    let t = community_target("demo","v1.0.0",src,review)?
+    let script = community_probe(src,t)
+    assert script.contains("demo.Stats") && script.contains("demo/*_tests.blood") && script.contains("grep -Fq")
+    assert !script.contains("pkg/verify") && !script.contains("blood test")
+    src.symbol = ""
+    src.verify = true
+    assert key(t)!=key(community_target("demo","v1.0.0",src,review)?)
+    src.verify = false
+    src.symbol = "bad;exit"
+    let rejected: Option<Target> = try community_target("demo","v1.0.0",src,review)
+    assert rejected is .None
+}

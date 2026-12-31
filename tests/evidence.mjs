@@ -67,7 +67,12 @@ for (const check of community) {
   const tag = pkg.versions.find(v => v.sha === check.sha).tag
   const { record, html } = await detail(pkg.id, tag)
   assert.deepEqual(record.compatibility, check)
-  if (pkg.id === 'eventemitter') assert.equal(record.previous_checks[0].status, 'resolution_failed')
+  if (pkg.id === 'eventemitter') {
+    assert.equal(record.previous_checks[0].status, 'resolution_failed')
+    assert.equal(check.scope, 'library')
+    assert.equal(check.with_tests_status, 'compiler_failed')
+    assert.match(html, /Library only.+including tests failed/)
+  }
   const result = await (await get(search.path + '?kind=all&verifiedFor=' + check.compiler + '&repo=' + pkg.repo)).json()
   const passed = check.status === 'passed'
   assert.equal(result.items.some(item => item.id === pkg.id && item.verified_tag === tag), passed)
