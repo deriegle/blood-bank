@@ -298,6 +298,11 @@ try {
     assert.ok(await header.evaluate(el => el.isConnected), 'Shared header on ' + route)
     for (const width of [320, 390, 768, 1024, 1440]) {
       await resize(page, width)
+      for (const area of ['nav', 'footer']) {
+        const repo = page.locator(area).getByRole('link', { name: /GitHub/ })
+        assert.equal(await repo.getAttribute('href'), 'https://github.com/deriegle/blood-bank')
+        assert.ok(await repo.isVisible(), area + ' repository link at ' + width)
+      }
       const layout = await page.evaluate(() => {
         const rect = el => {
           const { x, y, width, height } = el.getBoundingClientRect()
