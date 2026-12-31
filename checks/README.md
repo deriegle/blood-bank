@@ -6,7 +6,7 @@ The pilot checks one exported type from each eligible package in a clean workspa
 
 ## Reproduce
 
-Use Blood 0.0.28 on the host, Bash, Docker with Linux amd64 support, jq 1.6 or newer, curl and shasum. Run from the repository root.
+Use Blood 0.0.29 on the host, Bash, Docker with Linux amd64 support, jq 1.6 or newer, curl and shasum. Run from the repository root.
 
 ```sh
 blood pkg fetch

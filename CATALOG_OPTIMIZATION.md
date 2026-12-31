@@ -48,7 +48,7 @@ Use repository ID plus normalized manifest path for identity. Resolve the branch
 
 ## 4. Refresh official packages and index real community releases
 
-Check the latest upstream Blood release against our pinned 0.0.28 toolchain. Verify upstream release assets and checksums before changing pins. Track the catalog's upstream version, the server build toolchain and compatibility targets separately. A catalog refresh should never silently upgrade the compiler.
+Check the latest upstream Blood release against our pinned 0.0.29 toolchain. Verify upstream release assets and checksums before changing pins. Track the catalog's upstream version, the server build toolchain and compatibility targets separately. A catalog refresh should never silently upgrade the compiler.
 
 Extend [refresh.blood](indexer/refresh.blood) beyond the reviewed community selection. Resolve lightweight and annotated tags to commits, match package paths and declared versions at each revision, and record ambiguous tags for review. Handle monorepos with independent package tags. Keep a branch observation distinct from a release. Never fabricate a version or silently follow a moved tag.
 

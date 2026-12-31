@@ -16,7 +16,7 @@ Looking for inspiration? [Spin the centrifuge](https://blood-bank.org/) to draw 
 
 ## Preview
 
-Use [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) and its native build tools. If you already have the Blood CLI, install the pinned version with `blood toolchain install 0.0.28`. The repository includes a catalog snapshot, so you can run the site without GitHub credentials, Cloudflare, Docker, or a sandbox account.
+Use [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) and its native build tools. If you already have the Blood CLI, install the pinned version with `blood toolchain install 0.0.29`. The repository includes a catalog snapshot, so you can run the site without GitHub credentials, Cloudflare, Docker, or a sandbox account.
 
 ```sh
 git clone https://github.com/deriegle/blood-bank.git
