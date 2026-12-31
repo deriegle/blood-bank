@@ -87,6 +87,12 @@ Complete these steps before merging a change that enables live submissions. The 
 5. CI checks that the public configuration reports live mode. Submit a sample from the website and verify a pending row in D1. Only this last step checks the real widget, secret, and database together. Review the data retention policy before announcing submissions.
 
 
+### Optional Discord notifications
+
+Create an [incoming webhook](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks) in Discord under **Server Settings → Integrations → Webhooks**. Choose a private review channel and copy the webhook URL. In Cloudflare, open **Workers & Pages → blood-bank → Settings → Variables and Secrets**. Add `DISCORD_WEBHOOK_URL` as a **Secret**, paste the entire URL and deploy the change. The URL contains a token. Keep it out of Git, logs and client code. Remove the secret to disable notifications.
+
+Submit a new URL and check for the name and description in Discord. These appear as literal text with mentions and link previews disabled. The project URL stays in D1. Retrying a pending URL should produce no second message. Production limits attempts to 10 per IP per minute and checks Turnstile before storage. The Worker sends one background request per new row. Delivery failures, including Discord rate limits, are logged without the payload and are not retried. D1 remains the review queue.
+
 ### Schema changes
 
 Add a new numbered SQL file in `migrations/` for each change. Never edit an applied migration. SQL-only pushes to main qualify for the same automatic deployment as application changes. CI applies migrations twice against fresh local D1 state without production credentials. Run `bash tests/migrations.sh` to reproduce this locally.

@@ -28,7 +28,31 @@ async function verify(env, token, send) {
     (result.hostname === env.PROJECT_HOSTNAME && result.action === 'suggest_project'))
 }
 
-export async function projects(request, env, origin, send = (url, init) => fetch(url, init)) {
+// Keep user text inside a single literal block, with one line per field.
+function literal(value) {
+  return value.replace(/`/g, "'").replace(/\p{Bidi_Control}/gu, '').replace(/\s+/gu, ' ')
+}
+
+async function notifyDiscord(webhook, { name, description }, send) {
+  try {
+    const response = await send(webhook, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        content: ['New project submission', '```', 'Name: ' + literal(name),
+          'Description: ' + literal(description), '```'].join('\n'),
+        flags: 4, // SUPPRESS_EMBEDS
+        allowed_mentions: { parse: [] },
+      }),
+    })
+    if (!response.ok) console.warn('Discord project notification failed', response.status)
+  } catch {
+    // Fetch errors may contain the webhook token.
+    console.warn('Discord project notification failed')
+  }
+}
+
+export async function projects(request, env, origin, ctx, send = fetch) {
   const { pathname, hostname } = new URL(request.url)
   const token = request.headers.get('X-Turnstile-Token')
   const forwarded = new Request(request)
@@ -55,6 +79,9 @@ export async function projects(request, env, origin, send = (url, init) => fetch
       "ON CONFLICT(url) WHERE status = 'pending' DO NOTHING"
     ).bind(submission.name, submission.url, submission.description).run()
     if (!result.success) return unavailable()
+    if (result.meta.changes > 0 && env.DISCORD_WEBHOOK_URL) {
+      ctx.waitUntil(notifyDiscord(env.DISCORD_WEBHOOK_URL, submission, send))
+    }
     return json(202, { accepted: true, stored: true })
   } catch {
     // Provider errors can contain user data. Never log request bodies or tokens.

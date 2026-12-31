@@ -5,13 +5,19 @@ const host = 'example.org'
 const path = 'https://' + host + '/api/v1/projects'
 const submission = { name: 'Demo', url: 'https://example.org/demo', description: 'Example' }
 const writes = []
+const webhook = 'https://discord.com/api/webhooks/123/test-token'
+const tasks = []
+const messages = []
+const ctx = { waitUntil: task => tasks.push(task) }
+let discordResponse = () => new Response(null, { status: 204 })
 const env = {
+  DISCORD_WEBHOOK_URL: webhook,
   PROJECT_MODE: 'live', PROJECT_HOSTNAME: host,
   TURNSTILE_SITE_KEY: 'site-test', TURNSTILE_SECRET: 'test-only',
   PROJECT_LIMIT: { limit: async () => ({ success: true }) },
   SUBMISSIONS: { prepare: () => ({ bind: (...args) => ({ run() {
     writes.push(args)
-    return { success: true }
+    return { success: true, meta: { changes: 1 } }
   } }) }) },
 }
 const origin = async req => {
@@ -21,7 +27,11 @@ const origin = async req => {
 }
 const attempt = (verdict = {}, overrides = {}, backend = origin) => projects(new Request(path, {
   method: 'POST', headers: { 'X-Turnstile-Token': 'token', 'X-Bank-Storage': 'spoof' },
-}), { ...env, ...overrides }, backend, async (url, init) => {
+}), { ...env, ...overrides }, backend, ctx, async (url, init) => {
+  if (url === webhook) {
+    messages.push(init)
+    return discordResponse()
+  }
   assert.equal(url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify')
   assert.equal(init.body.get('response'), 'token')
   return Response.json({ success: true, hostname: host, action: 'suggest_project', ...verdict })
@@ -39,8 +49,51 @@ const dbError = await attempt({}, {SUBMISSIONS: {prepare() { throw Error('privat
 assert.equal(dbError.status, 503)
 assert.ok(!(await dbError.text()).includes('private data'))
 assert.equal(writes.length, 0)
-assert.deepEqual(await (await attempt()).json(), { accepted: true, stored: true })
+assert.deepEqual(await (await attempt({}, { DISCORD_WEBHOOK_URL: undefined })).json(), { accepted: true, stored: true })
 assert.deepEqual(writes, [Object.values(submission)])
+const duplicate = { prepare: () => ({ bind: () => ({ run: () => ({ success: true, meta: { changes: 0 } }) }) }) }
+assert.equal((await attempt({}, { SUBMISSIONS: duplicate })).status, 202)
+assert.equal(tasks.length, 0)
+assert.equal(messages.length, 0)
+
+assert.deepEqual(await (await attempt()).json(), { accepted: true, stored: true })
+assert.equal(tasks.length, 1)
+await tasks[0]
+assert.equal(messages.length, 1)
+assert.equal(messages[0].method, 'POST')
+const payload = JSON.parse(messages[0].body)
+assert.deepEqual(payload.allowed_mentions, { parse: [] })
+assert.equal(payload.flags, 4)
+assert.equal(payload.embeds, undefined)
+assert.equal(payload.content, 'New project submission\n```\nName: Demo\nDescription: Example\n```')
+assert.ok(!messages[0].body.includes('token'))
+
+const hostile = {
+  ...submission, name: '**Demo**\n``` @everyone',
+  description: '\\```\r\n[click](https://example.org)\u202e <@123>',
+}
+assert.equal((await attempt({}, {}, () => Response.json({ submission: hostile }))).status, 202)
+await tasks[1]
+assert.equal(JSON.parse(messages[1].body).content, [
+  'New project submission', '```', "Name: **Demo** ''' @everyone",
+  "Description: \\''' [click](https://example.org) <@123>", '```',
+].join('\n'))
+
+const warnings = []
+const warn = console.warn
+try {
+  console.warn = (...args) => warnings.push(args)
+  discordResponse = () => new Response(null, { status: 429 })
+  assert.equal((await attempt()).status, 202)
+  discordResponse = () => { throw Error(webhook) }
+  assert.equal((await attempt()).status, 202)
+  await Promise.all(tasks)
+  assert.equal(warnings.length, 2)
+  assert.ok(!JSON.stringify(warnings).includes(webhook))
+} finally {
+  console.warn = warn
+}
+
 await projects(new Request(path, {method: 'POST', headers: {'X-Bank-Storage':'d1'}}), {}, req => {
   assert.equal(req.headers.has('X-Bank-Storage'), false)
 })
