@@ -35,8 +35,11 @@ function literal(value) {
 
 async function notifyDiscord(webhook, { name, description }, send) {
   try {
-    const response = await send(webhook, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+    // Discord can silently discard a message unless we request confirmation.
+    const endpoint = new URL(webhook.trim())
+    endpoint.searchParams.set('wait', 'true')
+    const response = await send(endpoint.href, {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         content: ['New project submission', '```', 'Name: ' + literal(name),
@@ -45,10 +48,16 @@ async function notifyDiscord(webhook, { name, description }, send) {
         allowed_mentions: { parse: [] },
       }),
     })
-    if (!response.ok) console.warn('Discord project notification failed', response.status)
-  } catch {
+    const result = await response.json().catch(() => null)
+    if (response.ok && result?.id) {
+      console.info('Discord project notification confirmed')
+    } else {
+      const code = Number.isInteger(result?.code) ? result.code : 'unknown'
+      console.warn('Discord project notification failed', response.status, code)
+    }
+  } catch (error) {
     // Fetch errors may contain the webhook token.
-    console.warn('Discord project notification failed')
+    console.warn('Discord project notification failed', error.name === 'TimeoutError' ? 'timeout' : 'request error')
   }
 }
 

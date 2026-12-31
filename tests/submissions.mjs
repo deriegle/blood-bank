@@ -9,7 +9,7 @@ const webhook = 'https://discord.com/api/webhooks/123/test-token'
 const tasks = []
 const messages = []
 const ctx = { waitUntil: task => tasks.push(task) }
-let discordResponse = () => new Response(null, { status: 204 })
+let discordResponse = () => Response.json({ id: '1234' })
 const env = {
   DISCORD_WEBHOOK_URL: webhook,
   PROJECT_MODE: 'live', PROJECT_HOSTNAME: host,
@@ -28,7 +28,7 @@ const origin = async req => {
 const attempt = (verdict = {}, overrides = {}, backend = origin) => projects(new Request(path, {
   method: 'POST', headers: { 'X-Turnstile-Token': 'token', 'X-Bank-Storage': 'spoof' },
 }), { ...env, ...overrides }, backend, ctx, async (url, init) => {
-  if (url === webhook) {
+  if (url === webhook + '?wait=true') {
     messages.push(init)
     return discordResponse()
   }
@@ -61,6 +61,7 @@ assert.equal(tasks.length, 1)
 await tasks[0]
 assert.equal(messages.length, 1)
 assert.equal(messages[0].method, 'POST')
+assert.equal(messages[0].redirect, 'manual')
 const payload = JSON.parse(messages[0].body)
 assert.deepEqual(payload.allowed_mentions, { parse: [] })
 assert.equal(payload.flags, 4)
@@ -83,12 +84,16 @@ const warnings = []
 const warn = console.warn
 try {
   console.warn = (...args) => warnings.push(args)
-  discordResponse = () => new Response(null, { status: 429 })
+  discordResponse = () => Response.json({ code: 123, message: webhook }, { status: 429 })
+  assert.equal((await attempt()).status, 202)
+  discordResponse = () => new Response(null, { status: 204 })
   assert.equal((await attempt()).status, 202)
   discordResponse = () => { throw Error(webhook) }
   assert.equal((await attempt()).status, 202)
   await Promise.all(tasks)
-  assert.equal(warnings.length, 2)
+  assert.equal(warnings.length, 3)
+  assert.ok(warnings.some(([, status, code]) => status === 429 && code === 123))
+  assert.ok(warnings.some(([, status]) => status === 204))
   assert.ok(!JSON.stringify(warnings).includes(webhook))
 } finally {
   console.warn = warn
