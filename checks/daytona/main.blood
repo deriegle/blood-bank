@@ -34,6 +34,9 @@ priv fn perform(mut c: Client, step: Step, group: Group)
             if group.community is .Some(src) {
                 let sdk = target()
                 stage_inputs(c.work,sdk)?
+                for u in group.uploads {
+                    stage(Archive { path: "$STATE/community-${u.sha}.tgz", url: "https://codeload.github.com/${u.repo}/tar.gz/${u.sha}", digest: u.digest.clone() },c.work)?
+                }
                 stage(Archive { path: community_file(t), url: "https://codeload.github.com/${src.repo}/tar.gz/${t.sha}", digest: t.archive_sha256.clone() },c.work)?
             } else { stage_inputs(c.work,t)? }
         }
@@ -45,7 +48,8 @@ priv fn perform(mut c: Client, step: Step, group: Group)
             upload(c,"sdk.tgz",sdk_file(t))?
             guest(c,"echo '${t.sdk_sha256}  sdk.tgz' | sha256sum -c - && mkdir sdk && tar -xzf sdk.tgz -C sdk",40)?
             if group.community is .Some(src) {
-                if src.verify { upload(c,"official.tgz",source_file(target()))? }
+                for u in group.uploads { upload(c,"${u.sha}.tgz","$STATE/community-${u.sha}.tgz")? }
+                if src.verify || group.sdk_sources { upload(c,"official.tgz",source_file(target()))? }
                 upload(c,"blood.tgz",community_file(t))?
             } else { upload(c,"blood.tgz",source_file(t))? }
         }
@@ -54,9 +58,10 @@ priv fn perform(mut c: Client, step: Step, group: Group)
                 std.sys.Fs.read_text("isolation.sh")?,
                 "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
                 "export PATH=/tmp/sdk:/usr/bin:/bin",
-                if group.community is .Some(src) { community_probe(src,t) } else if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths,t) }
+                if !group.units.is_empty() { library_probe(group,std.sys.Fs.read_text("library.sh")?) } else if group.community is .Some(src) { community_probe(src,t) } else if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths,t) }
             ],"\n")
             if group.community is .Some(_) {
+                c.verdict = "passed"
                 let reply = guest_reply(c,script,100)?
                 let result = std.json.Cursor.new(reply)
                 if result.field("reason")?.as_str()?=="exited" && result.field("exitCode")?.as_u64()?==21 {
@@ -64,7 +69,10 @@ priv fn perform(mut c: Client, step: Step, group: Group)
                 } else { check_exit(reply)? }
             } else { guest(c,script,100)? }
         }
-        .Save => save("daytona",group.targets,c.verdict)?,
+        .Save => {
+            save("daytona",group.targets,c.verdict)?
+            if group.community is .Some(src) { std.sys.Stdio.eprintln("${src.name}: ${c.verdict}") }
+        },
         .Delete => {
             destroy(c)?
             std.sys.Fs.remove(PENDING)?
@@ -108,7 +116,7 @@ priv fn live(work: str, initial: Step, plan: Vec<Group>, memory: u64) -> u8
         std.sys.Stdio.eprintln("Deleted sandbox before timeout. Review the plan for remaining work.")
         return 3
     }
-    if step == .Done { std.sys.Stdio.eprintln("Saved ${c.verdict} and deleted sandbox."); return 0 }
+    if step == .Done { std.sys.Stdio.eprintln("Saved results and deleted sandbox."); return 0 }
     1
 }
 

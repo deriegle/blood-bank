@@ -67,3 +67,24 @@ test "consumer probe checks the public type and keeps its cache separate from th
     let rejected: Option<Target> = try community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)
     assert rejected is .None
 }
+
+test "library probes bind the allowlisted dependency graph and reject missing or foreign sources" {
+    let sdk = target()
+    let official = r#"{"official":true,"repo":"anomalyco/blood","id":"math","name":"math","path":"pkg/math","versions":[{"tag":"v0.0.28","sha":"SDK","dependencies":[]}]}"#.replace("SDK",sdk.sha)
+    let dep = r#"{"official":false,"repo":"author/dep","name":"dep","id":"d","path":"src","versions":[{"tag":"v1.0.0","sha":"SHA","probe":{"archive_sha256":"DIGEST","library":true},"dependencies":["math"],"capabilities_declared":true}]}"#.replace("SHA",sdk.sha).replace("DIGEST",sdk.archive_sha256)
+    let app = dep.replace("author/dep","author/app").replace("\"dep\"","\"app\"").replace("\"d\"","\"a\"").replace("\"math\"","\"dep\"").replace("\"src\"","\"\"").replace(sdk.sha,"1111111111111111111111111111111111111111")
+    let raw = "{\"packages\":[$official,$dep,$app]}"
+    let groups = community_groups(raw,["a","d"])?
+    let group = groups[1]
+    assert group.units.len()==2 && group.paths==["pkg/math"]
+    let script = library_probe(group,"")
+    assert script.contains("link_git lib0 'dep' 'author/dep' 'v1.0.0' 'src'") && script.contains("check_library")
+    let changed = community_groups(raw.replace(sdk.archive_sha256,key(sdk)),["a","d"])?
+    assert key(changed[1].targets[0])!=key(group.targets[0])
+    let missing: Option<Vec<Group>> = try community_groups(raw,["a"])
+    assert missing is .None
+    for bad in [raw.replace("author/dep","foreign/dep"),raw.replace("src","../src"),raw.replace("author/app","author/dep")] {
+        let invalid: Option<Vec<Group>> = try community_groups(bad,["a","d"])
+        assert invalid is .None
+    }
+}

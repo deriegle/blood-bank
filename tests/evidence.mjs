@@ -78,6 +78,24 @@ for (const check of community) {
   assert.equal(result.items.some(item => item.id === pkg.id && item.verified_tag === tag), passed)
   assert.ok(html.includes(passed ? 'Type check passed' : 'Type check failed'))
 }
+// Cross-check verified author search against exact catalog identities, including
+// multiple workspace siblings with the same commit and release tag.
+const byAuthor = new Map()
+for (const check of community.filter(row => row.status === 'passed')) {
+  const owner = catalog.packages.find(pkg => pkg.id === check.id).repo.split('/')[0]
+  const key = new URLSearchParams({ author: owner, verifiedFor: check.compiler, kind: 'all', per_page: '25' }).toString()
+  if (!byAuthor.has(key)) byAuthor.set(key, new Set())
+  byAuthor.get(key).add(check.id)
+}
+for (const [query, expected] of byAuthor) {
+  const found = new Set()
+  for (let n = 1; n <= Math.ceil(expected.size / 25); n++) {
+    const result = await (await get(search.path + '?' + query + '&page=' + n)).json()
+    assert.equal(result.total, expected.size)
+    for (const item of result.items) found.add(item.id)
+  }
+  assert.deepEqual(found, expected)
+}
 const terminal = await detail('ui.terminal', 'v0.0.28')
 assert.equal(terminal.record.compatibility.compiler, '0.0.28')
 assert.equal(terminal.record.compatibility.sha, terminal.record.sha)
