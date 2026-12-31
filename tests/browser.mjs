@@ -236,8 +236,9 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 15)
+  assert.equal(await cards.count(), 16)
   for (const [name, url] of Object.entries({
+    Dracua: 'https://github.com/georgesamuelson/dracua',
     Transfuse: 'https://github.com/s-kris/transfuse',
     Bleed: 'https://bleed.build/',
     Bloodwright: 'https://github.com/raihankhan-rk/bloodwright',
@@ -250,39 +251,30 @@ try {
   })) {
     assert.equal(await cards.filter({ has: page.getByRole('heading', { name, exact: true }) }).getAttribute('href'), url)
   }
-  for (const [width, columns] of [[320, 1], [768, 2], [925, 3], [1200, 3], [1440, 3]]) {
+  const featured = page.locator('.spotlight')
+  assert.deepEqual(await featured.locator('h3').allTextContents(), ['Bloodshot', 'Hex', 'Bleed'])
+  for (const width of [320, 390, 768, 925, 1200, 1440]) {
     await resize(page, width)
-    const layout = await cards.evaluateAll(items => items.map(card => {
-      const rect = selector => card.querySelector(selector).getBoundingClientRect()
-      return {
-        top: card.getBoundingClientRect().top,
-        stacked: rect('small').bottom <= rect('p').top && rect('p').bottom <= rect('.project-repo').top,
-        fullWidth: rect('p').left === rect('.tile').left,
-      }
-    }))
-    assert.equal(layout.filter(item => item.top === layout[0].top).length, columns)
-    assert.ok(layout.every(item => item.stacked && item.fullWidth), 'Project layout at ' + width)
-    const centered = await cards.evaluateAll(items => {
-      const list = items[0].parentElement
-      const bounds = list.getBoundingClientRect()
-      const width = items[0].getBoundingClientRect().width
-      const last = items.at(-1)
-      const extra = last.cloneNode(true)
-      last.remove()
-      const results = []
-      for (const next of [last, extra, null]) {
-        const rects = [...list.children].map(card => card.getBoundingClientRect())
-        const end = rects.at(-1)
-        const start = rects.find(rect => rect.top === end.top)
-        results.push(rects.every(rect => Math.abs(rect.width - width) < 1) &&
-          Math.abs(start.left - bounds.left - (bounds.right - end.right)) < 1)
-        if (next) list.append(next)
-      }
-      extra.remove()
-      return results
-    })
-    assert.ok(centered.every(Boolean), 'Consistent card widths and centered final row at ' + width)
+    const tops = await featured.evaluateAll(items => items.map(item => item.getBoundingClientRect().top))
+    assert.equal(new Set(tops).size, width <= 700 ? 3 : 1)
   }
+  const source = page.getByLabel('Project origin')
+  const query = page.getByLabel('Search all projects')
+  await source.selectOption('official')
+  assert.deepEqual(await page.locator('.project-card:visible h3').allTextContents(),
+    ['Bleed', 'Blood Hex', 'Bloodshot', 'Switchblade'])
+  await query.fill('Dracua')
+  assert.equal(await page.locator('.project-card:visible').count(), 0)
+  await page.getByText('Clear filters').click()
+  await query.fill('desktop georgesamuelson')
+  assert.deepEqual(await page.locator('.project-card:visible h3').allTextContents(), ['Dracua'])
+  await page.locator('.project-row:visible .project-info').click()
+  await page.waitForURL(url + 'projects/dracua')
+  assert.equal(await page.locator('.visit').getAttribute('href'), 'https://github.com/georgesamuelson/dracua')
+  const titleTop = await page.locator('.project-detail h1').evaluate(el => el.getBoundingClientRect().top)
+  await page.locator('nav a[href="/projects"]').click()
+  await page.waitForSelector('.project-card')
+  assert.equal(await page.locator('.projects h1').evaluate(el => el.getBoundingClientRect().top), titleTop)
   const form = page.locator('#project-submission')
   await form.locator('[name=name]').fill('Local test')
   await form.locator('[name=url]').fill('https://example.org/demo')
@@ -327,8 +319,64 @@ try {
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 15)
+  assert.equal(await plain.locator('.project-card').count(), 16)
+  const links = await plain.locator('.project-row .project-info').evaluateAll(items => items.map(a => a.href))
+  assert.equal(new Set(links).size, 16)
+  const announcements = new Map([
+    ['bleed', 'ryanvogel/status/2137905928234029294'],
+    ['switchblade', 'kitlangton/status/2137776063476601055'],
+    ['blood-hex', 'kitlangton/status/2136945302687113225'],
+    ['bloodbath', 'saml_dev/status/2137607451109421226'],
+    ['deadswell', 'webdevcody/status/2138693628931256326'],
+  ])
+  for (const link of links) {
+    assert.equal((await plain.goto(link)).status(), 200)
+    const post = plain.locator('.launch-source a')
+    const announcement = announcements.get(link.split('/').at(-1))
+    if (announcement) {
+      assert.equal(await post.getAttribute('href'), 'https://x.com/' + announcement)
+    } else {
+      assert.equal(await post.count(), 0)
+    }
+    assert.ok((await plain.title()).includes(await plain.locator('h1').innerText()))
+    const official = ['bleed', 'blood-hex', 'bloodshot', 'switchblade'].includes(link.split('/').at(-1))
+    assert.equal(await plain.locator('.project-title h1 + .official').count(), official ? 1 : 0)
+    assert.equal(await plain.locator('meta[name=description]').getAttribute('content'),
+      await plain.locator('.project-detail p').innerText())
+  }
+  assert.equal((await plain.goto(url + 'projects/missing')).status(), 404)
   await plain.close()
+
+  const launch = await browser.newPage()
+  const post = launch.locator('.project-post')
+  for (const [slug, author, message, poster] of [
+    ['bleed', 'vogel', /i made a design app/, '/bleed.jpg'],
+    ['switchblade', 'Kit Langton', /cross-platform launcher.*dogfooded blood.*very open-source/s, '/switchblade.jpg'],
+    ['blood-hex', 'Kit Langton', /Blood Hex beta/, '/blood-hex.jpg'],
+    ['deadswell', 'WebDevCody', /I built a zombie game/, '/deadswell.jpg'],
+    ['bloodbath', 'Sam Lewis', /I made BLOODBATH/, '/bloodbath-preview.jpg'],
+  ]) {
+    await launch.goto(url + 'projects/' + slug)
+    assert.doesNotMatch(await post.innerText(), /Launch post/i)
+    if (['bleed', 'switchblade', 'blood-hex'].includes(slug)) {
+      assert.equal(await post.locator('blockquote a').getAttribute('href'), await launch.locator('.visit').getAttribute('href'))
+    }
+    if (slug === 'bloodbath') {
+      assert.equal(await post.getByRole('link', { name: '@blood_lang' }).getAttribute('href'), 'https://x.com/blood_lang')
+    }
+    assert.equal(await post.locator('strong').innerText(), author)
+    assert.equal(await post.locator('iframe').count(), 0)
+    assert.ok(await post.locator('img').evaluate(image => image.naturalWidth > 0))
+    assert.match(await post.locator('blockquote').innerText(), message)
+    assert.equal(await post.locator('video').getAttribute('poster'), poster)
+    assert.equal(await post.locator('video').getAttribute('src'), '/' + slug + '.webm')
+    for (const width of [320, 375, 1024, 1440]) {
+      await resize(launch, width)
+      assert.ok(await launch.locator('.visit').isVisible())
+      assert.ok(await post.locator('video[controls]').isVisible())
+    }
+  }
+  await launch.close()
 
   await page.goto(url + 'search')
   const original = await page.locator('header').elementHandle()

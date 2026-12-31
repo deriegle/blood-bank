@@ -116,6 +116,35 @@ async function submit(event, token) {
 }
 
 export async function projects(main, signal) {
+  const controls = main.querySelector('.project-controls')
+  const query = controls.querySelector('input')
+  const origin = controls.querySelector('select')
+  const rows = [...main.querySelectorAll('.project-row')].map(row => ({
+    row,
+    source: row.querySelector('.official') ? 'official' : 'community',
+    text: [row.dataset.repo, ...[...row.querySelectorAll('h3, small, p')].map(el => el.textContent)].join(' ').toLowerCase(),
+  }))
+  const empty = main.querySelector('.no-projects')
+  function filter() {
+    const terms = query.value.trim().toLowerCase().split(/\s+/)
+    let count = 0
+    for (const { row, source, text } of rows) {
+      row.hidden = (origin.value !== 'all' && origin.value !== source) || !terms.every(term => text.includes(term))
+      if (!row.hidden) count++
+    }
+    main.querySelector('#project-count').textContent = count
+    empty.hidden = count > 0
+  }
+  controls.hidden = false
+  controls.addEventListener('input', filter)
+  empty.querySelector('button').onclick = () => {
+    query.value = ''
+    origin.value = 'all'
+    filter()
+    query.focus()
+  }
+  filter()
+
   const form = main.querySelector('#project-submission')
   main.querySelector('.project-jump').addEventListener('click', () => {
     form.elements.namedItem('name').focus({ preventScroll: true })

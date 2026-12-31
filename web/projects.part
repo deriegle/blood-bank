@@ -5,9 +5,26 @@
         <h2 id="project-picks">Featured projects</h2>
         <button class="project-jump" type="button">Suggest a project</button>
       </div>
-      <div class="list">
-        <!--cards-->
+      <div class="spotlights"><!--featured--></div>
+    </section>
+    <section class="project-directory" aria-labelledby="all-projects">
+      <div class="rail">
+        <h2 id="all-projects">All projects <small id="project-count" aria-live="polite"></small></h2>
+        <div class="project-controls" hidden>
+          <label>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input type="search" id="search" aria-label="Search all projects" placeholder="Search all projects" />
+            <kbd>/</kbd>
+          </label>
+          <select aria-label="Project origin">
+            <option value="all">All sources</option>
+            <option value="official">Official</option>
+            <option value="community">Community</option>
+          </select>
+        </div>
       </div>
+      <div class="project-rows"><!--rows--></div>
+      <p class="no-projects" hidden>No matching projects. <button type="button">Clear filters</button></p>
     </section>
     <section class="project-submit" aria-labelledby="project-heading">
       <div>
