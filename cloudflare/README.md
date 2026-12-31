@@ -25,6 +25,17 @@ The Docker build copies an allowlist of inputs. The runtime runs as an unprivile
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
+## Blood deployment tools
+
+The standalone [Blood package](package.blood) in this directory builds a CLI for CI. It stays out of the website image. Run its tests from the repository root with `(cd cloudflare && blood test --offline)`. The tests use simulated Cloudflare API responses and read the checked-in Wrangler configuration.
+
+Build with `(cd cloudflare && blood build edge.main --offline -o ../bank-cloudflare)`. Run either command from the repository root.
+
+- `./bank-cloudflare release` reads `PROJECTS_DATABASE_ID` and `TURNSTILE_SITE_KEY`, removes local configuration and writes `wrangler.release.json`. This command does not deploy.
+- `./bank-cloudflare check-access` uses `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for read-only API requests. Blood invokes curl 8.3+ for HTTPS with the token imported from the environment. Only fixed diagnostics and bounded numeric codes reach the log.
+
+The Worker still uses JavaScript for Cloudflare bindings, container startup, Turnstile and outbound webhook requests. The Blood origin validates submissions and prepares the notification. Neither the website nor its container needs deployment credentials.
+
 ## Routine deployment token
 
 The [Wrangler config](../wrangler.jsonc) targets the existing `blood-bank` Worker. Cloudflare keeps its existing `blood-bank.org` custom domain and TLS certificate. Keep routes out of this config so routine releases do not write domain settings. Public workers.dev and version URLs stay disabled.

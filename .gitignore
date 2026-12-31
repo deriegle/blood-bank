@@ -16,3 +16,4 @@ node_modules/
 
 /wrangler.release.json
 /bank-index
+/bank-cloudflare

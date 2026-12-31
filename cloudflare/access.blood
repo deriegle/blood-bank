@@ -1,0 +1,124 @@
+namespace edge
+
+priv service Api {
+    fn get(path: str) -> str
+}
+
+// curl imports the token from the environment. Never put it in argv, follow
+// redirects, load user curl configuration, or propagate raw provider output.
+priv layer Cloudflare: Api needs { std.sys.Process } {
+    fn get(path: str) -> str {
+        let cmd = std.sys.command("curl")
+        cmd.args = ["-q","--silent","--max-time","15","--max-filesize","1048576",
+            "--variable","%CLOUDFLARE_API_TOKEN","--expand-header","Authorization: Bearer {{CLOUDFLARE_API_TOKEN}}",
+            "--write-out","\n%{http_code}","https://api.cloudflare.com/client/v4$path"]
+        cmd.timeout_ns = 20000000000
+        let output = std.sys.Process.run_status(cmd) ?? { return "" }
+        if output.status != .Code(0) { return "" }
+        output.stdout.clone()
+    }
+}
+
+priv struct Reply {
+    status: u64 = 0
+    success: bool = false
+    code: u64 = 0
+    token_status: str = ""
+}
+
+priv fn api_reply(raw: str) -> Reply {
+    let parts = std.text.rsplit_once(raw,"\n") ?? { return Reply {} }
+    let status = std.num.parse_u64(parts.after) ?? 0
+    if status < 100 || status > 599 { return Reply {} }
+    let reply = Reply { status: status }
+    let doc = std.json.Doc.parse(parts.before) ?? { return reply }
+    let root = doc.root()
+    if root.get("errors") is .Some(errors) && errors.at(0) is .Some(first) && first.get("code") is .Some(code) {
+        reply.code = code.as_u64() ?? 0
+    }
+    if status >= 200 && status < 300 && root.get("success") is .Some(ok) && ok.as_bool() == .Some(true) &&
+        root.get("result") is .Some(result) && result.is_object() {
+        reply.success = true
+        if result.get("status") is .Some(state) { reply.token_status = state.as_str() ?? "" }
+    }
+    reply
+}
+
+priv fn check_access(account: str, token: str) -> str needs { Api } {
+    let bad_id = "Check the Cloudflare account ID format."
+    if account.len() != 32 { return bad_id }
+    for i in 0..account.len() {
+        if !std.text.is_ascii_hexdigit(account.byte(i)) { return bad_id }
+    }
+    let bad_token = "Check the API token for missing data or whitespace."
+    if token.is_empty() { return bad_token }
+    for c in token.chars() {
+        if c <= 32 || c >= 127 { return bad_token }
+    }
+    let reply = api_reply(Api.get("/accounts/$account/containers/me"))
+    if reply.success { return "" }
+    if reply.status == 0 { return "Cloudflare Containers access check could not reach the API." }
+    let code = if reply.code > 0 && reply.code < 10000000 { ", code ${reply.code}" } else { "" }
+    let failure = "Cloudflare Containers access failed (HTTP ${reply.status}$code)."
+    if reply.status != 401 && reply.status != 403 { return failure }
+    for path in ["/accounts/$account/tokens/verify","/user/tokens/verify"] {
+        let verification = api_reply(Api.get(path))
+        if verification.token_status == "active" {
+            if path.starts_with("/user/") { return "$failure User token active. Check account selection and Containers access." }
+            return "$failure Account token active. Check Containers access on this account."
+        }
+        if verification.token_status == "disabled" || verification.token_status == "expired" {
+            return "$failure Token disabled or expired."
+        }
+    }
+    "$failure Token verification inconclusive. Check the token and account ID."
+}
+
+priv layer Fixture(move containers: str, move account: str, move user: str): Api {
+    fn get(path: str) -> str {
+        if path == "/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/containers/me" { return containers.clone() }
+        if path == "/accounts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/tokens/verify" { return account.clone() }
+        if path == "/user/tokens/verify" { return user.clone() }
+        ""
+    }
+}
+
+test "account checks preserve the original error without leaking provider data" {
+    let id = std.text.repeat("a",32)
+    let denied = "{\"errors\":[{\"code\":10000,\"message\":\"private\"}]}\n403"
+    let active = "{\"success\":true,\"result\":{\"status\":\"active\",\"id\":\"private\"}}\n200"
+    provide { Fixture("{\"success\":true,\"result\":{}}\n200","","") } {
+        assert check_access(id,"ok").is_empty()
+        assert !check_access(id,"bad\ntoken").is_empty()
+        assert !check_access("bad","ok").is_empty()
+    }
+    provide { Fixture(denied.clone(),active.clone(),"") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 403, code 10000). Account token active. Check Containers access on this account."
+    }
+    provide { Fixture(denied.clone(),"",active.clone()) } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 403, code 10000). User token active. Check account selection and Containers access."
+    }
+    provide { Fixture(denied.clone(),"","") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 403, code 10000). Token verification inconclusive. Check the token and account ID."
+    }
+    provide { Fixture("private\n502","","") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 502)."
+    }
+    provide { Fixture("","","") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access check could not reach the API."
+    }
+}
+
+test "untrusted verification errors cannot supply diagnostic text or imply success" {
+    let id = std.text.repeat("a",32)
+    let denied = "{\"errors\":[{\"code\":\"private\"}]}\n401"
+    let inactive = "{\"success\":true,\"result\":{\"status\":\"expired\"}}\n200"
+    provide { Fixture(move denied,move inactive,"") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 401). Token disabled or expired."
+    }
+    provide { Fixture("{\"errors\":[{\"code\":10000000}]}\n403","private","") } {
+        assert check_access(id,"ok") == "Cloudflare Containers access failed (HTTP 403). Token verification inconclusive. Check the token and account ID."
+    }
+    assert !api_reply("{\"success\":true,\"result\":{}}\n302").success
+    assert !api_reply("{\"success\":true}\n200").success
+}

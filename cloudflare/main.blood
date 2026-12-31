@@ -1,0 +1,21 @@
+namespace edge
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    let command = if args.len() == 1 { args[0].clone() } else { "" }
+    let failure = if command == "release" { release() }
+    else if command == "check-access" {
+        provide { Cloudflare } {
+            check_access(std.sys.Env.var("CLOUDFLARE_ACCOUNT_ID") ?? "",std.sys.Env.var("CLOUDFLARE_API_TOKEN") ?? "")
+        }
+    } else {
+        std.sys.Stdio.eprintln("Usage: bank-cloudflare release | check-access")
+        return 2
+    }
+    if !failure.is_empty() {
+        std.sys.Stdio.eprintln(failure)
+        return 1
+    }
+    if command == "check-access" { std.sys.Stdio.eprintln("Cloudflare Containers account check passed.") }
+    0
+}
