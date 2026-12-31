@@ -4,6 +4,7 @@ import { projects } from '../cloudflare/submissions.mjs'
 const host = 'example.org'
 const path = 'https://' + host + '/api/v1/projects'
 const submission = { name: 'Demo', url: 'https://example.org/demo', description: 'Example' }
+const discord = { content: 'Prepared by Blood', flags: 4, allowed_mentions: { parse: [] } }
 const writes = []
 const webhook = 'https://discord.com/api/webhooks/123/test-token'
 const tasks = []
@@ -23,7 +24,7 @@ const env = {
 const origin = async req => {
   assert.equal(req.headers.get('X-Bank-Storage'), 'd1')
   assert.equal(req.headers.has('X-Turnstile-Token'), false)
-  return Response.json({ submission })
+  return Response.json({ submission, discord })
 }
 const attempt = (verdict = {}, overrides = {}, backend = origin) => projects(new Request(path, {
   method: 'POST', headers: { 'X-Turnstile-Token': 'token', 'X-Bank-Storage': 'spoof' },
@@ -62,23 +63,7 @@ await tasks[0]
 assert.equal(messages.length, 1)
 assert.equal(messages[0].method, 'POST')
 assert.equal(messages[0].redirect, 'manual')
-const payload = JSON.parse(messages[0].body)
-assert.deepEqual(payload.allowed_mentions, { parse: [] })
-assert.equal(payload.flags, 4)
-assert.equal(payload.embeds, undefined)
-assert.equal(payload.content, 'New project submission\n```\nName: Demo\nDescription: Example\n```')
-assert.ok(!messages[0].body.includes('token'))
-
-const hostile = {
-  ...submission, name: '**Demo**\n``` @everyone',
-  description: '\\```\r\n[click](https://example.org)\u202e <@123>',
-}
-assert.equal((await attempt({}, {}, () => Response.json({ submission: hostile }))).status, 202)
-await tasks[1]
-assert.equal(JSON.parse(messages[1].body).content, [
-  'New project submission', '```', "Name: **Demo** ''' @everyone",
-  "Description: \\''' [click](https://example.org) <@123>", '```',
-].join('\n'))
+assert.deepEqual(JSON.parse(messages[0].body), discord)
 
 const warnings = []
 const warn = console.warn

@@ -28,12 +28,7 @@ async function verify(env, token, send) {
     (result.hostname === env.PROJECT_HOSTNAME && result.action === 'suggest_project'))
 }
 
-// Keep user text inside a single literal block, with one line per field.
-function literal(value) {
-  return value.replace(/`/g, "'").replace(/\p{Bidi_Control}/gu, '').replace(/\s+/gu, ' ')
-}
-
-async function notifyDiscord(webhook, { name, description }, send) {
+async function notifyDiscord(webhook, message, send) {
   try {
     // Discord can silently discard a message unless we request confirmation.
     const endpoint = new URL(webhook.trim())
@@ -41,12 +36,7 @@ async function notifyDiscord(webhook, { name, description }, send) {
     const response = await send(endpoint.href, {
       method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        content: ['New project submission', '```', 'Name: ' + literal(name),
-          'Description: ' + literal(description), '```'].join('\n'),
-        flags: 4, // SUPPRESS_EMBEDS
-        allowed_mentions: { parse: [] },
-      }),
+      body: JSON.stringify(message),
     })
     const result = await response.json().catch(() => null)
     if (response.ok && result?.id) {
@@ -82,14 +72,14 @@ export async function projects(request, env, origin, ctx, send = fetch) {
     const validation = await origin(forwarded)
     if (validation.status >= 400 && validation.status < 500) return validation
     if (validation.status !== 200) return unavailable()
-    const { submission } = await validation.json()
+    const { submission, discord } = await validation.json()
     const result = await env.SUBMISSIONS.prepare(
       "INSERT INTO project_submissions (name, url, description) VALUES (?, ?, ?) " +
       "ON CONFLICT(url) WHERE status = 'pending' DO NOTHING"
     ).bind(submission.name, submission.url, submission.description).run()
     if (!result.success) return unavailable()
     if (result.meta.changes > 0 && env.DISCORD_WEBHOOK_URL) {
-      ctx.waitUntil(notifyDiscord(env.DISCORD_WEBHOOK_URL, submission, send))
+      ctx.waitUntil(notifyDiscord(env.DISCORD_WEBHOOK_URL, discord, send))
     }
     return json(202, { accepted: true, stored: true })
   } catch {

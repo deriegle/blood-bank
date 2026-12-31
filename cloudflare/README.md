@@ -73,7 +73,7 @@ The list prints up to 50 local suggestions to your terminal. Keep this out of CI
 
 - The form reads `GET /api/v1/projects/config` for the mode and public site key. It posts the three JSON fields to `/api/v1/projects` with the token in `X-Turnstile-Token`.
 - The Worker applies a per-IP rate limit (10 attempts per minute locally), calls [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), strips control headers supplied by the caller, and requests normalized fields from the private Blood origin.
-- Blood validates the media type, size, name, HTTPS URL and description. The Worker binds only the three validated fields into a fixed D1 insert. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
+- Blood validates the media type, size, name, HTTPS URL and description. Blood returns the normalized submission and a ready-to-send Discord message to the Worker. Only the three submission fields go into the fixed D1 insert. The Worker sends the message only when D1 inserts a row and a webhook is configured. The container has no internet access and never sees the webhook URL. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
 - Review rows locally in D1. Marking a row approved or rejected should also set `reviewed_at = CURRENT_TIMESTAMP`. Featured projects are still curated separately in `web/projects.js`. There is no public read or moderation endpoint.
 
 ### Production submissions
