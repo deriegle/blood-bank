@@ -2,10 +2,10 @@ namespace tools
 
 priv fn search_checks(base: str) needs { std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
-    let tasks = ["Redis|redis","queue|eventemitter","WebSocket|http","JWT|jwt","SQLite|bsqlite|sql.sqlite",
+    let tasks = ["Redis|redis","queue|${emitter_id()}","WebSocket|http","JWT|jwt","SQLite|bsqlite|sql.sqlite",
         "postgres|pg","regular expression|regex","HTTP/2|http","json web token|jwt","protocol buffers|proto",
         "OpenTelemetry|otel|log.otlp","markdown|md","zip|zip","csv|csv","svg|svg","grpc|grpc","time zones|time",
-        "yaml|yaml","semver|semver","prometheus|metrics","Redis client|redis","graph|graph","pub/sub|eventemitter","SQLite 3|bsqlite"]
+        "yaml|yaml","semver|semver","prometheus|metrics","Redis client|redis","graph|graph","pub/sub|${emitter_id()}","SQLite 3|bsqlite"]
     let misses: Vec<str> = []
     for task in tasks {
         let fields = task.split("|")

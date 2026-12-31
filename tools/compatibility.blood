@@ -3,6 +3,7 @@ namespace tools
 // This is the original single-type pilot, independent of the Daytona matrix.
 priv struct Fixture {
     id: str
+    name: str
     symbol: str
     repo: str
     sha: str
@@ -18,22 +19,28 @@ priv fn letters(text: str, lower: bool) -> bool {
     !text.is_empty()
 }
 
+priv fn emitter_id() -> str { "gh-1511881673-23fe1c9bc122fc43" }
+
+priv fn fixture_id(id: str) -> bool {
+    id == emitter_id() || (letters(id,true) && id.len() <= 32 && id != "prepare" && id != "isolation")
+}
+
 priv fn fixture(id: str, symbol: str) -> Fixture fails { std.Malformed } {
-    require(letters(id,true) && id.len() <= 32 && id != "prepare" && id != "isolation")?
+    require(fixture_id(id))?
     require(symbol == "-" || letters(symbol,false))?
-    if id == "eventemitter" {
-        return Fixture { id: id.clone(), symbol: symbol.clone(), repo: "R3DIANCE/blood-eventemitter",
+    if id == emitter_id() {
+        return Fixture { name: "eventemitter", id: id.clone(), symbol: symbol.clone(), repo: "R3DIANCE/blood-eventemitter",
             path: "eventemitter", archive: "emitter", sha: "c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170",
             checksum: "7635ea3920dcfad1f67db9467dfd142edda29df691b598c80fe413a3f17fbf43" }
     }
-    Fixture { id: id.clone(), symbol: symbol.clone(), repo: "anomalyco/blood", path: "pkg/$id",
+    Fixture { name: id.clone(), id: id.clone(), symbol: symbol.clone(), repo: "anomalyco/blood", path: "pkg/$id",
         archive: "blood", sha: "427981f4d5a53da52eaa1f70b75170bd23c2de46",
         checksum: "dfb8e56d2ba0c6db691c971b5eaff9f90c2eaffb21c30b80cf037b14817ba0a6" }
 }
 
 priv fn pinned(f: Fixture, data: records.Catalog) -> bool {
     for p in data.packages {
-        if p.id != f.id || p.name != f.id || p.repo != f.repo || p.path != f.path { continue }
+        if p.id != f.id || p.name != f.name || p.repo != f.repo || p.path != f.path { continue }
         for v in p.versions { if v.sha == f.sha { return true } }
     }
     false
@@ -68,7 +75,7 @@ priv fn harness_hash() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.
 }
 
 priv fn fixture_lock(f: Fixture) -> str {
-    digest("${f.repo}\n${f.sha}\n${f.path}\n${f.checksum}\n${f.id}\n${f.symbol}\nLock{deps:[]}\n")
+    digest("${f.repo}\n${f.sha}\n${f.path}\n${f.checksum}\n${f.name}\n${f.symbol}\nLock{deps:[]}\n")
 }
 
 priv fn matches(f: Fixture, r: records.CheckResult, harness: str) -> bool {
@@ -107,7 +114,7 @@ priv fn validate_rows(rows: Vec<records.CheckResult>, now: std.time.Timestamp) f
     require(rows.len() <= 25)?
     let ids: Vec<str> = []
     for r in rows {
-        require(letters(r.id,true) && r.id.len() <= 32 && !ids.contains(r.id))?
+        require(fixture_id(r.id) && !ids.contains(r.id))?
         ids.push(r.id.clone())
         require(records.commit_id(r.sha) && valid_digest(r.lock_sha256) && valid_digest(r.harness))?
         require(r.compiler == "0.0.25" && r.platform == "linux-x86_64")?
@@ -184,7 +191,7 @@ priv fn compatibility(args: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys
     let f = lookup(items,args[1])?
     if args[0] == "probe" {
         let repo = f.repo.split("/")[1].clone()
-        print_line("${f.symbol} ${f.archive} ${f.checksum} ${f.repo} ${f.sha} $repo-${f.sha}/${f.path}")?
+        print_line("${f.name} ${f.symbol} ${f.archive} ${f.checksum} ${f.repo} ${f.sha} $repo-${f.sha}/${f.path}")?
         return
     }
     require(args.len() == 3)?

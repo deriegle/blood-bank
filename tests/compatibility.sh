@@ -3,6 +3,9 @@ set -euo pipefail
 ./bank-tools validate data/checks.json >/dev/null
 checks/plan.sh full | jq -e 'length == 25 and (unique|length)==25' >/dev/null
 if checks/run.sh '../unknown' plan >/dev/null 2>&1; then exit 1; fi
+emitter=gh-1511881673-23fe1c9bc122fc43
+[[ "$(checks/run.sh "$emitter" plan)" == "$emitter" ]]
+[[ "$(./bank-tools probe "$emitter")" == "eventemitter Stats "* ]]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/data" "$work/tools" "$work/.wrangler/checks/results"

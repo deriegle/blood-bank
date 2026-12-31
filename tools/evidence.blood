@@ -39,6 +39,20 @@ priv fn verified_ids(base: str, query: str, expected: Vec<str>, tag: str) needs 
 priv fn verify_community(site: Site, data: records.Catalog)
     needs { std.sys.Process, std.sys.Stdio, std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("checks/daytona/allowlist.json")?)?
+    let census: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+    let repos: Map<str,u64> = Map.new()
+    for survey in census.repositories { repos.insert(survey.repo.full_name.clone(),survey.repo.id) }
+    let remaining = allowed.len()
+    for p in data.packages {
+        if !allowed.contains(p.id) { continue }
+        let .Some(repo_id) = repos.get_cloned(p.repo) else { fail std.Malformed { at: 0 } }
+        let manifest = if p.path.is_empty() { "package.blood" } else { "${p.path}/package.blood" }
+        let hash = digest(manifest)
+        require(p.id == "gh-${repo_id}-${hash[0..16]}")?
+        remaining -= 1
+    }
+    require(remaining == 0)?
     let checks: Vec<records.CheckResult> = std.json.decode(std.sys.Fs.read_text("data/community-checks.json")?)?
     let groups: Map<str,Vec<str>> = Map.new()
     for check in checks {
@@ -56,7 +70,11 @@ priv fn verify_community(site: Site, data: records.Catalog)
         let info = detail(site,id,tag)?
         let .Some(actual) = info.revision.compatibility else { fail std.Malformed { at: 0 } }
         require(std.json.encode(actual) == std.json.encode(check))?
-        if id == "eventemitter" {
+        if id == emitter_id() {
+            let legacy = detail(site,"eventemitter",tag)?
+            require(legacy.data.get("package")?.get("id")?.as_str() == .Some(id.clone()))?
+            let history = std.json.Value.parse(get(site.base,"/api/v1/versions/eventemitter.json")?.body)?
+            require(history.get("id")?.as_str() == .Some(id.clone()))?
             require(!info.revision.previous_checks.is_empty() && info.revision.previous_checks[0].status == "resolution_failed")?
             require(check.scope == "library" && check.with_tests_status == "compiler_failed")?
             require(info.html.contains("Library only") && info.html.contains("including tests failed"))?

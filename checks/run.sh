@@ -44,13 +44,13 @@ fi
 id=${1:?package}
 if [[ ${2:-} == plan ]]; then exec ./bank-tools plan "$id"; fi
 fixture=$(./bank-tools probe "$id")
-read -r symbol archive sum repo sha directory <<< "$fixture"
+read -r name symbol archive sum repo sha directory <<< "$fixture"
 code=22
 if [[ $symbol != - ]]; then
   stage "$cache/$archive.tgz" "$sum" "https://codeload.github.com/$repo/tar.gz/$sha"
   if [[ ${2:-} == negative ]]; then symbol=IntentionallyMissingType; fi
   code=0
-  isolate 100 bash -c "$(cat checks/probe.sh)" probe "$id" "$symbol" "$directory" < "$cache/$archive.tgz" || code=$?
+  isolate 100 bash -c "$(cat checks/probe.sh)" probe "$name" "$symbol" "$directory" < "$cache/$archive.tgz" || code=$?
   if [[ ${2:-} == negative ]]; then [[ $code == 21 ]]; exit; fi
 fi
 exec ./bank-tools result "$id" "$code"
