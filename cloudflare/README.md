@@ -25,7 +25,13 @@ The dry run builds the container and bundles the Worker. The browser tests exerc
 
 The Docker build copies an allowlist of inputs. The runtime runs as an unprivileged user and reads the committed catalog, census and endpoint metadata. A new snapshot requires another image build. The separate catalog workflow does not publish changes. The standalone server and default local Wrangler configuration validate and discard suggestions. The production workflow requires the submission bindings below. The application does not log their contents.
 
-The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
+The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. Each release requests a fresh container for its snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
+
+### Release verification
+
+CI writes the checked-out commit SHA to `web/release.txt` before Wrangler builds the image. The Worker receives the expected SHA separately as `RELEASE_SHA`. A GET to [the release check](https://blood-bank.org/__release) reads the file through the same Durable Object as the site. The uncached response reports the Worker version, expected commit and observed image commit. HTTP 200 means they match. HTTP 409 means they differ or the image predates the file. An unavailable origin or malformed file returns 503.
+
+After three consecutive mismatches from a Worker expecting the current commit, CI runs Wrangler deploy once more. It leaves D1 migrations alone. A persistent mismatch fails the job. Old Worker versions, network errors and failed uploads cannot trigger redeployment. The existing public smoke checks still verify the actual catalog and pages after the release check passes. A failed check does not roll back traffic.
 
 ## Blood deployment tools
 

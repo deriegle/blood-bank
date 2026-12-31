@@ -20,3 +20,4 @@ node_modules/
 /bank-tools
 /data/.publication-pending.json
 /data/.publication.lock
+/web/release.txt
