@@ -116,20 +116,129 @@ priv struct Project {
     category: str
     description: str
     icon: str
+    repo: str = ""
+    launch: Option<Launch> = .None
 }
 
-priv fn project_card(p: Project) -> html.Html {
-    let href = html.Url.parse(p.url) ?? html.Url.invalid()
-    let display_url = p.url.split("/?")[0].clone()
-    let label = std.text.replace(std.text.replace(display_url,"https://github.com/",""),"https://","")
+priv struct Launch {
+    url: str
+    author: str
+    handle: str
+    avatar: str
+    date: str
+    message: html.Html
+    image: str
+    alt: str
+    video: str = ""
+}
+
+priv fn project_path(p: Project) -> str {
+    let slug = std.text.replace(std.text.lower(p.name)," ","-")
+    "/projects/$slug"
+}
+
+priv fn project_repo(p: Project) -> str {
+    if p.url.starts_with("https://github.com/") { return std.text.replace(p.url,"https://github.com/","") }
+    p.repo.clone()
+}
+
+priv fn project_origin(p: Project) -> html.Html {
+    if std.text.lower(project_repo(p)).starts_with("anomalyco/") { return badge(true) }
+    html""
+}
+
+priv fn project_icon(p: Project) -> html.Html {
     html"""
-        <a class='package project-card' href='$href'>
-          <span class='tile' aria-hidden='true'>
-            <svg width='23' height='23' viewBox='0 0 24 24' fill='none' stroke='currentColor'
-              stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'><path d='${p.icon}'/></svg>
-          </span>
-          <h3>${p.name}</h3><span class='project-arrow' aria-hidden='true'></span>
-          <small>${p.category}</small><p>${p.description}</p><small class='project-repo'>$label</small>
-        </a>
+        <span class='tile' aria-hidden='true'>
+          <svg width='23' height='23' viewBox='0 0 24 24' fill='none' stroke='currentColor'
+            stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'><path d='${p.icon}'/></svg>
+        </span>
+        """
+}
+
+priv fn project_entry(p: Project, featured: bool) -> html.Html {
+    let href = html.Url.parse(p.url) ?? html.Url.invalid()
+    let detail = html.Url.parse_local(project_path(p)) ?? html.Url.invalid()
+    let origin = project_origin(p)
+    let icon = project_icon(p)
+    let style = if featured { "spotlight" } else { "project-row" }
+    let name = if featured && p.name == "Blood Hex" { "Hex" } else { p.name.clone() }
+    let link = if featured { "spot-link" } else { "project-card" }
+    html"""
+        <div class='$style' data-repo='${project_repo(p)}'>
+          <a class='$link' href='$href'>
+            $icon
+            <div><h3>$name</h3> $origin<small>${p.category}</small></div>
+            <p>${p.description}</p>
+            <span class='project-arrow' aria-hidden='true'></span>
+          </a>
+          <a class='project-info' href='$detail' aria-label='Details for $name'>Details</a>
+        </div>
+        """
+}
+
+priv fn project_directory(template: str) -> str {
+    let items = projects()
+    let featured: Vec<html.Html> = []
+    let rows: Vec<html.Html> = []
+    for name in ["Bloodshot","Blood Hex","Bleed"] {
+        for p in items {
+            if p.name == name { featured.push(project_entry(p,true)) }
+        }
+    }
+    for p in items { rows.push(project_entry(p,false)) }
+    let body = std.text.replace(template,"<!--featured-->",html.Html.concat(featured).as_str())
+    std.text.replace(body,"<!--rows-->",html.Html.concat(rows).as_str())
+}
+
+priv fn project_page(p: Project) -> Page {
+    let href = html.Url.parse(p.url) ?? html.Url.invalid()
+    let repo = project_repo(p)
+    let source = if !repo.is_empty() && !p.url.starts_with("https://github.com/") {
+        let github = html.Url.parse("https://github.com/$repo") ?? html.Url.invalid()
+        html"<a class='external' href='$github'>$repo</a>"
+    } else { html"" }
+    let post = if p.launch is .Some(launch) { launch_card(launch) } else { html"" }
+    let label = std.text.replace(p.url.split("/?")[0],"https://","")
+    let body = html"""
+        <article class='project-detail'>
+          <div>
+            <div class='project-title'><h1>${p.name}</h1> ${project_origin(p)}</div>
+            <div class='project-meta'>${project_icon(p)} <small>${p.category}</small></div>
+            <p>${p.description}</p>
+            <div class='project-actions'><a class='external visit' href='$href'>$label</a> $source</div>
+          </div>
+          $post
+        </article>
+        """
+    Page { title: html.escape_text("${p.name} · ${p.category}"), body: body.into_str(), description: p.description.clone() }
+}
+
+priv fn launch_card(post: Launch) -> html.Html {
+    let url = html.Url.parse(post.url) ?? html.Url.invalid()
+    let avatar = html.Url.parse_local(post.avatar) ?? html.Url.invalid()
+    let image = html.Url.parse_local(post.image) ?? html.Url.invalid()
+    let media = if post.video.is_empty() {
+        html"<img class='launch-media' src='$image' alt='${post.alt}' />"
+    } else {
+        let video = html.Url.parse_local(post.video) ?? html.Url.invalid()
+        html"""
+            <video class='launch-media' aria-label='${post.alt}' controls playsinline preload='none'
+              src='$video' poster='$image'></video>
+            """
+    }
+    html"""
+        <aside class='project-post' aria-label='Post by ${post.author}'>
+          <div class='launch-byline'>
+            <img src='$avatar' alt='' width='44' height='44' />
+            <div><strong>${post.author}</strong><small>${post.handle}</small></div>
+          </div>
+          <blockquote>${post.message}</blockquote>
+          $media
+          <div class='launch-source'>
+            <small>${post.date}</small>
+            <a class='external' href='$url'>Original post on X</a>
+          </div>
+        </aside>
         """
 }
