@@ -1,18 +1,15 @@
 namespace pilot
 
-// Archive pins authorize reviewed revisions only. Identity and provenance
-// come from the same catalog as search. No branch heads or census entries.
-@derive(std.Json)
-priv struct Review { path: str, sha: str, digest: str, verify: bool, symbol: str = "" }
-
+// Only package IDs are policy. Every target input comes from the same
+// immutable catalog revision that the website uses for this package.
 priv struct Source { repo: str, path: str, verify: bool, symbol: str = "" }
 
-priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target fails { std.Malformed } {
+priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) -> Target fails { std.Malformed } {
     let names = src.repo.split("/")
     require(names.len()==2 && atom(names[0],false) && atom(names[1],false) &&
         src.repo!="anomalyco/blood" && atom(src.path,false) && !src.path.starts_with("-") &&
         src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
-        stable(tag[1..]) && hex_value(pin.sha,40) && hex_value(pin.digest,64))?
+        stable(tag[1..]) && hex_value(sha,40) && hex_value(digest,64))?
     let t = target()
     let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
     if !src.symbol.is_empty() {
@@ -21,39 +18,45 @@ priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target 
     }
     t.id = id.clone()
     t.version = tag.clone()
-    t.sha = pin.sha.clone()
-    t.archive_sha256 = pin.digest.clone()
+    t.sha = sha.clone()
+    t.archive_sha256 = digest.clone()
     t.contract = "community-v1:${src.repo}/${src.path}:$deps:offline-empty-lock"
     t
 }
 
-priv fn community_groups(raw: str, reviews: Vec<Review>) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
+priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
     let packages = std.json.Cursor.new(raw).field("packages")?
     let out: Vec<Group> = []
     let seen: Vec<str> = []
     while true {
         let .Some(item) = packages.next_elem()? else { break }
-        if item.field("official")?.as_bool()? { continue }
+        let id = item.field("id")?.as_str()?
+        if !allowed.contains(id) { continue }
+        require(!item.field("official")?.as_bool()? && !seen.contains(id))?
+        seen.push(id.clone())
         let versions = item.field("versions")?
+        // Catalog order is newest first. Unreviewed releases never inherit
+        // the digest or consumer symbol of a previous release.
         while true {
-            let .Some(v) = versions.next_elem()? else { break }
-            let sha = v.field("sha")?.as_str()?
-            for review in reviews {
-                if review.sha != sha || review.path != item.field("path")?.as_str()? { continue }
-                let id = item.field("id")?.as_str()?
-                let src = Source { repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?, verify: review.verify, symbol: review.symbol.clone() }
-                let deps: Vec<str> = v.field("dependencies")?.decode()?
-                require(!seen.contains(sha) && !seen.contains(id) && deps.is_empty() &&
-                    !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
-                    empty_array(v.field("capabilities")?)?)?
-                seen.push(sha.clone())
-                seen.push(id.clone())
-                let t = community_target(id,v.field("tag")?.as_str()?,src,review)?
-                out.push(Group { targets: [move t], community: .Some(move src) })
+            let .Some(v) = versions.next_elem()? else { fail std.Malformed { at: 0 } }
+            let .Some(probe) = v.opt_field("probe")? else { continue }
+            let symbol = if probe.opt_field("symbol")? is .Some(field) { field.as_str()? } else { "" }
+            let tests: Vec<str> = []
+            if v.opt_field("test_dependencies")? is .Some(field) { tests = field.decode()? }
+            require((tests.is_empty() || tests==["verify"]) && empty_array(v.field("dependencies")?)? &&
+                !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
+                empty_array(v.field("capabilities")?)?)?
+            let src = Source {
+                repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?,
+                verify: symbol.is_empty() && tests.contains("verify"), symbol: move symbol
             }
+            let t = community_target(id,v.field("tag")?.as_str()?,src,v.field("sha")?.as_str()?,
+                probe.field("archive_sha256")?.as_str()?)?
+            out.push(Group { targets: [move t], community: .Some(move src) })
+            break
         }
     }
-    require(out.len()==reviews.len())?
+    require(out.len()==allowed.len())?
     out
 }
 
@@ -69,8 +72,8 @@ priv fn community(args: Vec<str>) -> u8
     let run = args[0]=="live"
     require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
         (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
-    let reviews: Vec<Review> = std.json.decode(std.sys.Fs.read_text("community.json")?)?
-    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,reviews)?
+    let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
+    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed)?
     let entries = load_results("daytona",target().compiler)?
     let missing: u64 = 0
     let selected = false
@@ -105,17 +108,14 @@ priv fn community(args: Vec<str>) -> u8
                 let full = src.clone()
                 full.symbol = ""
                 full.verify = true
-                for review in reviews {
-                    if review.sha!=t.sha { continue }
-                    let workspace = community_target(t.id,t.version,full,review)?
-                    if entries.lookup(key(workspace)) is .Some(previous) { with_tests = previous.status.clone() }
-                }
+                let workspace = community_target(t.id,t.version,full,t.sha,t.archive_sha256)?
+                if entries.lookup(key(workspace)) is .Some(previous) { with_tests = previous.status.clone() }
             }
             rows.push(public_row(t,record,scope,with_tests))
         }
     }
     if args[0]=="plan" {
-        std.sys.Stdio.eprintln("${groups.len()} reviewed, $missing pending, at most ${missing*300} VM-seconds at 1 core / 2 GiB. Plan spends nothing.")
+        std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / 2 GiB. Plan spends nothing.")
         return 0
     }
     let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }

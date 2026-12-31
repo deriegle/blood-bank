@@ -54,7 +54,7 @@ Run `./bank-index refresh` to rebuild the catalog from GitHub. For a dry run, pa
 
 - [Scanner](indexer/main.blood) uses Blood's HTTP client to scan public repositories. Run `./bank-index OWNER/REPO` for a raw report. Truncated trees stop the scan.
 - [Catalog generator](indexer/refresh.blood) reads stable tagged trees, reuses manifest blobs across tags and matches the newest official package guide. A rename can omit older history. It parses literal declarations without running indexed code.
-- [Community selections](data/community.json) pin reviewed repository IDs, paths and tags. A changed identity, moved tag or mismatched package name aborts the refresh.
+- The [catalog](data/catalog.json) pins reviewed community repository IDs, paths and tags. The [verification allowlist](checks/daytona/allowlist.json) contains only catalog package IDs. A changed identity, moved tag or mismatched package name aborts the refresh.
 - [Candidate discovery](indexer/discover.blood) is optional. `./bank-index discover 1` searches for public packages and workspaces with a page limit of 1–10 per search. It reads `GITHUB_TOKEN` from the environment and emits a JSON report for human review. No candidate is added automatically. Keep credentials out of the server process. See the TLS warning below before using authentication.
 - [Server](server.blood) serves an allowlist of website assets, the skill, read-only package endpoints and a validation-only project form. The server, indexer, discovery, validation and backend tests are Blood. Only the browser UI and its Playwright tests use JavaScript.
 - Keep the repository private if the complete snapshot should stay private. The server reads `data/catalog.json` from the checkout. Never publish the repository root or attach the catalog to public artifacts. Public summaries and individual package records can still be collected by paging.
@@ -65,7 +65,7 @@ See the [Cloudflare guide](cloudflare/README.md) for local Wrangler testing and 
 
 Public deployment is opt-in. The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.28/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests. Avoid production credentials. A TLS proxy for incoming traffic would leave outbound requests unchanged.
 
-For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Include `data/community.json` for refresh jobs. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
+For a private staging run, build on the target OS and architecture. Use a working directory containing the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Run `./bank verify`, then supervise `./bank serve 4173` on loopback. A future public host needs HTTPS termination, restricted access to the data directory, a tested refresh and restart procedure, and a production-ready outbound transport. No hosting resources are provisioned here.
 
 ## API
 

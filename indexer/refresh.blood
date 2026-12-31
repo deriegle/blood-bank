@@ -1,16 +1,5 @@
 namespace indexer
 
-@derive(std.Json)
-priv struct Pin {
-    repo: str
-    repository_id: u64
-    path: str
-    name: str
-    description: str
-    category: str
-    tags: Map<str,str>
-}
-
 priv struct Guide { category: str, description: str, early: bool }
 
 priv fn guide(source: str) -> Map<str,Guide> {
@@ -71,36 +60,36 @@ priv fn source_manifest(repo: str, sha: str, path: str) -> records.Manifest need
     record
 }
 
-priv fn pins(entry: Pin, snapshot: Snapshot) -> Vec<Tag> fails { std.Malformed } {
-    if entry.repo != snapshot.repo || entry.repository_id != snapshot.id || entry.tags.is_empty() || !records.slug(entry.name) || !records.safe_path(entry.path) {
-        fail std.Malformed { at: 0 }
-    }
+priv fn pins(entry: records.Library, snapshot: Snapshot) -> Vec<Tag> fails { std.Malformed } {
+    let .Some(id) = entry.repository_id else { fail std.Malformed { at: 0 } }
+    if entry.official || id==0 || entry.repo != snapshot.repo || id != snapshot.id || entry.versions.is_empty() ||
+        !records.slug(entry.name) || !records.safe_path(entry.path) { fail std.Malformed { at: 0 } }
+    let tags: Map<str,str> = Map.new()
+    for v in entry.versions { tags.insert(v.tag.clone(),v.sha.clone()) }
     let result: Vec<Tag> = []
     for tag in snapshot.tags {
-        let expected = entry.tags.get(tag.name) catch { std.NotFound { .. } => { continue } }
+        let .Some(expected) = tags.lookup(tag.name) else { continue }
         if records.numeric_tag(tag.name).is_empty() || !records.commit_id(tag.sha) || expected != tag.sha { fail std.Malformed { at: 0 } }
         result.push(tag.clone())
     }
-    if result.len() != entry.tags.len() { fail std.Malformed { at: 0 } }
+    if result.len() != entry.versions.len() { fail std.Malformed { at: 0 } }
     result.sort_by({ a,b => newest(a,b) })
     result
 }
 
-priv fn community(entry: Pin) -> records.Library needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.json.Bad, std.Malformed } {
+priv fn community(entry: records.Library) -> records.Library needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.json.Bad, std.Malformed } {
     if !records.valid(entry.repo) { fail std.Malformed { at: 0 } }
     let snapshot = scan(entry.repo)?
     let tags = pins(entry,snapshot)?
-    let versions: Vec<records.Revision> = []
+    let item = entry.clone()
+    item.stars = snapshot.stars
+    item.versions = []
     for tag in tags {
         let record = source_manifest(entry.repo,tag.sha,entry.path)?
         if record.name != entry.name { fail std.Malformed { at: 0 } }
-        versions.push(revision(snapshot,tag,record))
+        item.versions.push(revision(snapshot,tag,record))
     }
-    records.Library {
-        id: entry.name.clone(), name: entry.name.clone(), repo: entry.repo.clone(),
-        stars: snapshot.stars, path: entry.path.clone(), category: entry.category.clone(),
-        description: entry.description.clone(), versions: move versions, official: false
-    }
+    item
 }
 
 // A blob shared by multiple tags only needs one download and parse per refresh.
@@ -166,12 +155,11 @@ priv fn official(snapshot: Snapshot) -> Vec<records.Library> needs { http.Client
 }
 
 priv fn refresh(output: str) needs { http.Client, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.json.Bad, std.Malformed } {
-    let entries: Vec<Pin> = std.json.decode(std.sys.Fs.read_text("data/community.json")?)?
     let packages = official(scan("anomalyco/blood")?)?
-    for entry in entries { packages.push(community(entry)?) }
     // A full refresh must not erase separately indexed Git tags or their evidence.
     let prior = records.decode_catalog(std.sys.Fs.read_text("data/catalog.json")?)?
     for old in prior.packages {
+        if !old.official && old.repository_id.is_some() { packages.push(community(old)?) }
         let matched = false
         for i in 0..packages.len() {
             if packages[i].id != old.id { continue }
@@ -182,6 +170,7 @@ priv fn refresh(output: str) needs { http.Client, std.sys.Stdio, std.sys.Clock, 
                     if packages[i].versions[j].tag != previous.tag { continue }
                     if packages[i].versions[j].sha != previous.sha { fail std.Malformed { at: j } }
                     packages[i].versions[j].documentation = previous.documentation.clone()
+                    packages[i].versions[j].probe = previous.probe.clone()
                 }
             }
             break
