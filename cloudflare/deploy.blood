@@ -1,0 +1,159 @@
+namespace edge
+
+priv fn valid_commit(value: str) -> bool {
+    if value.len() != 40 { return false }
+    for i in 0..40 {
+        if !std.text.is_ascii_hexdigit(value.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn stamp(commit: str) -> str needs { std.sys.Process, std.sys.Fs } {
+    if !valid_commit(commit) { return "Invalid GITHUB_SHA." }
+    let git = std.sys.command("git")
+    git.args = ["rev-parse","HEAD"]
+    let head = std.sys.Process.run_status(git) ?? { return "Cannot read checkout commit." }
+    if head.status != .Code(0) || head.stdout.trim() != commit { return "Checkout differs from workflow commit." }
+    std.sys.write_text("web/release.txt","$commit\n") ?? { return "Cannot write container release." }
+    ""
+}
+
+priv service Rollout {
+    fn publish(commit: str, attempt: u64) -> bool
+    fn probe(attempt: u64, poll: u64) -> str
+    fn pause()
+    fn log(message: str)
+}
+
+priv layer Wrangler: Rollout needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    fn publish(commit: str, attempt: u64) -> bool {
+        std.sys.Stdio.eprintln("Deploying $commit (attempt ${attempt + 1})")
+        let cmd = std.sys.command("node_modules/.bin/wrangler")
+        cmd.args = ["deploy","--config","wrangler.release.json","--var","RELEASE_SHA:$commit","--message","Blood Bank $commit"]
+        cmd.timeout_ns = 480000000000
+        // Provider output can include account identifiers and raw API responses.
+        let output = std.sys.Process.run_status(cmd) ?? { return false }
+        output.status == .Code(0)
+    }
+
+    fn probe(_attempt: u64, _poll: u64) -> str {
+        let cmd = std.sys.command("curl")
+        cmd.args = ["-q","--silent","--max-time","15","--max-filesize","4096","--header","Cache-Control: no-cache",
+            "--write-out","\n%{http_code}\n%header{x-bank-commit}\n%header{x-bank-version}","https://blood-bank.org/__release"]
+        cmd.timeout_ns = 20000000000
+        let output = std.sys.Process.run_status(cmd) ?? { return "" }
+        if output.status != .Code(0) { return "" }
+        output.stdout.clone()
+    }
+
+    fn pause() { std.sys.Clock.sleep(std.time.seconds(5)) }
+    fn log(message: str) { std.sys.Stdio.eprintln(message) }
+}
+
+priv enum Health { Ready, Stale(str), Waiting, Unavailable }
+
+priv fn health(commit: str, previous: str, raw: str) -> Health needs { Rollout } {
+    let version = std.text.rsplit_once(raw,"\n") ?? { return .Unavailable }
+    let worker = std.text.rsplit_once(version.before,"\n") ?? { return .Unavailable }
+    let response = std.text.rsplit_once(worker.before,"\n") ?? { return .Unavailable }
+    if !valid_uuid(version.after) || !valid_commit(worker.after) { return .Unavailable }
+    if worker.after != commit || version.after == previous { return .Waiting }
+    // The first rollout can reach a container that predates the endpoint.
+    let image = if response.after == "404" { "missing" }
+        else if response.after == "200" && valid_commit(response.before.trim()) { response.before.trim() }
+        else { return .Unavailable }
+    Rollout.log("Worker ${version.after} expects $commit, container reports $image")
+    if image == commit { .Ready } else { .Stale(version.after.clone()) }
+}
+
+priv fn deploy(commit: str) -> str needs { Rollout } {
+    // Both uploads use the same commit. Ignore the first Worker while traffic shifts.
+    let previous = ""
+    for attempt in 0..2 {
+        if !Rollout.publish(commit,attempt) { return "Wrangler deployment failed. Raw deployment logs suppressed." }
+        let stale: u64 = 0
+        let stale_version = ""
+        let state: Health = .Unavailable
+        for poll in 0..12 {
+            if poll > 0 { Rollout.pause() }
+            state = health(commit,previous,Rollout.probe(attempt,poll))
+            if state is .Ready { return "" }
+            if state is .Stale(version) {
+                stale = if stale_version == version { stale + 1 } else { 1 }
+                stale_version = version.clone()
+            } else { stale = 0 }
+            if stale == 3 { break }
+        }
+        if state is .Waiting {
+            if attempt == 1 { return "Timed out waiting for a replacement for Worker $previous." }
+            return "Still waiting for Worker commit $commit."
+        }
+        if stale < 3 { return "Could not verify container release $commit." }
+        if attempt == 1 { return "Container still stale after redeploying $commit." }
+        previous = move stale_version
+        Rollout.log("::warning::Container release mismatch persisted. Redeploying once.")
+    }
+    "Deployment failed."
+}
+
+priv layer Trial(move replies: Vec<str>, limit: u64, retry: str): Rollout {
+    fn publish(commit: str, attempt: u64) -> bool {
+        attempt < limit
+    }
+    fn probe(attempt: u64, poll: u64) -> str {
+        if attempt == 1 && !retry.is_empty() { return retry.clone() }
+        replies.get_cloned(poll) ?? replies[replies.len() - 1].clone()
+    }
+    fn pause() {}
+    fn log(message: str) {}
+}
+
+test "only consecutive mismatches trigger a single redeployment" {
+    let commit = std.text.repeat("a",40)
+    let old = std.text.repeat("b",40)
+    let version = "11111111-2222-4333-8444-555555555555"
+    let ready = "$commit\n\n200\n$commit\n$version"
+    let stale = "$old\n\n200\n$commit\n$version"
+    let missing = "Not found\n404\n$commit\n$version"
+    provide { Trial([ready.clone()],1,"") } { assert deploy(commit).is_empty() }
+    provide { Trial([stale.clone(),stale.clone(),"",stale.clone(),ready.clone()],1,"") } {
+        assert deploy(commit).is_empty()
+    }
+    let replacement = "22222222-2222-4333-8444-555555555555"
+    let updated = ready.replace(version,replacement)
+    let outdated = stale.replace(version,replacement)
+    for mismatch in [stale.clone(),missing.clone()] {
+        provide { Trial([mismatch.clone()],2,updated) } {
+            assert deploy(commit).is_empty()
+        }
+        provide { Trial([mismatch.clone()],2,outdated) } {
+            assert deploy(commit).contains("still stale")
+        }
+    }
+    provide { Trial([ready.clone()],0,"") } { assert deploy(commit).contains("Wrangler deployment failed") }
+    provide { Trial(["$old\n200\n$old\n$version"],1,"") } { assert deploy(commit).contains("waiting") }
+    for raw in ["","$old\n503\n$commit\n$version","bad\n200\n$commit\n$version","$old\n200\n$commit\nbad"] {
+        provide { Trial([raw.clone()],1,"") } { assert deploy(commit).contains("Could not verify") }
+    }
+}
+
+test "redeployment waits for a new Worker even when both uploads use the same commit" {
+    let commit = std.text.repeat("a",40)
+    let old = std.text.repeat("b",40)
+    let first = "11111111-2222-4333-8444-555555555555"
+    let second = "22222222-2222-4333-8444-555555555555"
+    let stale = "$old\n200\n$commit\n$first"
+    let ready = "$commit\n200\n$commit\n$second"
+    // Trial replays the sequence on each upload when no retry override is supplied.
+    provide { Trial([stale.clone(),stale.clone(),stale.clone(),ready.clone()],2,"") } {
+        assert deploy(commit).is_empty()
+    }
+    for reply in [stale.clone(),"$commit\n200\n$commit\n$first"] {
+        provide { Trial([stale.clone()],2,reply) } {
+            assert deploy(commit).contains("replacement")
+        }
+    }
+    provide { Trial([stale.clone(),stale.clone(),stale.replace(first,second),ready.clone()],1,"") } {
+        assert deploy(commit).is_empty()
+    }
+}

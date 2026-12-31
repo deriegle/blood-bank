@@ -1,7 +1,11 @@
 namespace edge
 
 priv fn database_id(id: str) -> bool {
-    if id.len() != 36 || id.starts_with("00000000-0000-0000-0000-") { return false }
+    valid_uuid(id) && !id.starts_with("00000000-0000-0000-0000-")
+}
+
+priv fn valid_uuid(id: str) -> bool {
+    if id.len() != 36 { return false }
     for i in 0..36 {
         if i == 8 || i == 13 || i == 18 || i == 23 {
             if id.byte(i) != '-' { return false }

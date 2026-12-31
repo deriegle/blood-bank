@@ -23,6 +23,8 @@ FROM ubuntu:26.04
 WORKDIR /app
 COPY --from=build /app/bank ./
 COPY web/ web/
+# Blood creates the optional CI fingerprint with owner-only permissions.
+RUN if [ -f web/release.txt ]; then chmod 0644 web/release.txt; fi
 COPY skills/blood-bank/SKILL.md skills/blood-bank/
 COPY data/catalog.json data/census.json data/endpoints.json data/checks.json data/official-checks.json data/community-checks.json data/
 USER 10001

@@ -23,7 +23,8 @@ priv fn assets(mut files: Map<str,Asset>, dir: str) needs { std.sys.Fs } fails {
         let path = "$dir/${entry.name}"
         if entry.kind == .Dir { assets(mut files,path)? }
         else if entry.kind == .File && !mime(path).is_empty() {
-            files.insert(path.clone(), Asset { mime: mime(path), body: std.sys.Fs.read("web$path")? })
+            let route = if path == "/release.txt" { "/__release" } else { path.clone() }
+            files.insert(route, Asset { mime: mime(path), body: std.sys.Fs.read("web$path")? })
         }
     }
 }
@@ -73,7 +74,7 @@ priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, c
         let .Some(file) = files.get_cloned(path) else { return http.Response.text(404,"Not found") }
         http.Response.bytes(200,move file.body).with_content_type(file.mime)
             .with_header("X-Content-Type-Options","nosniff")
-            .with_header("Cache-Control","no-cache")
+            .with_header("Cache-Control",if path == "/__release" { "no-store" } else { "no-cache" })
     }
 }
 

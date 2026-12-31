@@ -47,9 +47,17 @@ export class BankOrigin extends DurableObject {
 }
 
 export default {
-  fetch(request, env, ctx) {
+  async fetch(request, env, ctx) {
     // A release gets a fresh snapshot even when the last version is still running.
     const origin = req => env.BANK.getByName(env.VERSION.id).fetch(req)
+    if (request.method === 'GET' && new URL(request.url).pathname === '/__release' && env.RELEASE_SHA) {
+      const result = await origin(request)
+      const response = new Response(result.body, result)
+      response.headers.set('X-Bank-Commit', env.RELEASE_SHA)
+      response.headers.set('X-Bank-Version', env.VERSION.id)
+      response.headers.set('Cache-Control', 'no-store')
+      return response
+    }
     if (new URL(request.url).pathname.startsWith('/api/v1/projects') ||
         request.headers.has('X-Bank-Storage') || request.headers.has('X-Turnstile-Token')) {
       return projects(request, env, origin, ctx)
