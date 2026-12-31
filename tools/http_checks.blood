@@ -1,0 +1,112 @@
+namespace tools
+
+// Keep the probes independent of the server implementation. Use the system
+// TLS stack for production, and never follow redirects to a different origin.
+priv struct Response { body: str, mime: str }
+
+priv fn get(base: str, path: str, status: u64 = 200, fragment: bool = false) -> Response
+    needs { std.sys.Process, std.sys.Stdio } fails { std.Malformed, NotFound } {
+    let args: Vec<str> = ["-q","--silent","--globoff","--proto","=http,https","--max-time","30",
+        "--max-filesize","16777216","--write-out","\n%{http_code}\n%{content_type}"]
+    if fragment { args.push("--header"); args.push("HX-Request: true") }
+    if path.ends_with(".webp") { args.push("--output"); args.push("/dev/null") }
+    args.push("$base$path")
+    let raw = execute("curl",args) ?? {
+        std.sys.Stdio.eprintln("Request failed for $path")
+        fail std.Malformed { at: 0 }
+    }
+    let mime = std.text.rsplit_once(raw,"\n")?
+    let result = std.text.rsplit_once(mime.before,"\n")?
+    if result.after != "$status" {
+        std.sys.Stdio.eprintln("Expected HTTP $status for $path, got ${result.after}")
+        fail std.Malformed { at: 0 }
+    }
+    Response { body: result.before.clone(), mime: mime.after.clone() }
+}
+
+@derive(std.Json)
+priv struct Discovery {
+    snapshot_id: str
+    package_count: u64
+    verified_compilers: Vec<str>
+}
+
+@derive(std.Json)
+priv struct Item {
+    id: str
+    kind: str
+    path: str
+    official: bool
+    ffi: bool
+    verified_tag: str = ""
+}
+
+@derive(std.Json)
+priv struct Page {
+    snapshot_id: str
+    items: Vec<Item>
+    total: u64
+    total_pages: u64
+    page: u64
+}
+
+priv fn page(base: str, query: str) -> Page needs { std.sys.Process, std.sys.Stdio }
+    fails { std.Malformed, std.json.Bad, NotFound } {
+    std.json.decode(get(base,"/api/v1/search?$query")?.body)?
+}
+
+priv fn encoded(text: str) -> str {
+    let out = ""
+    std.url.encode_component(mut out,text)
+    out
+}
+
+priv fn smoke(base: str, live: bool) needs { std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let projects = get(base,"/projects",200,true)?.body
+    require(projects.contains("project-card"))?
+    let hash = digest(projects)
+    if live && std.sys.Env.var("EXPECTED_PROJECTS_DIGEST") is .Some(expected) { require(hash == expected)? }
+    let home = get(base,"/")?.body
+    let poster = r#"<link rel="preload" href="/spin/rotor.webp""#
+    require(home.contains("<title>Blood Bank") && home.contains(poster))?
+    require(!get(base,"/search")?.body.contains(poster))?
+    require(get(base,"/spin/rotor.webp")?.mime.starts_with("image/webp"))?
+    if live {
+        let config = std.json.Value.parse(get(base,"/api/v1/projects/config")?.body)?
+        require(config.get("mode")?.as_str() == .Some("live"))?
+        require((config.get("siteKey")?.as_str() ?? "").starts_with("0x"))?
+    }
+    let detail = get(base,"/package/redis?version=v0.0.24")?
+    require(detail.mime.starts_with("text/html") && detail.body.contains("Install redis v0.0.24"))?
+    let _ = get(base,"/search?page=0",400)?
+    for path in ["/package/not-a-real-package-id","/package/redis?version=missing","/home.part",
+        "/api/v1/authors","/api/v1/activity","/api/v1/release-history","/activity",
+        "/data/catalog.json","/data/census.json","/package.lock","/server.blood"] {
+        let _ = get(base,path,404)?
+    }
+    let _ = get(base,"/authors?sort=az")?
+    let _ = get(base,"/api/v1/versions/redis.json")?
+    let meta: Discovery = std.json.decode(get(base,"/api/discovery")?.body)?
+    require(meta.package_count > 0)?
+    if live && std.sys.Env.var("EXPECTED_SNAPSHOT") is .Some(expected) {
+        require(valid_digest(expected) && meta.snapshot_id == expected)?
+    }
+    let hits = page(base,"q=http&includeThirdParty=false&per_page=2")?
+    require(meta.snapshot_id == hits.snapshot_id && hits.items.len() > 0 && hits.items.len() <= 2)?
+    for item in hits.items { require(item.official)? }
+    require(get(base,"/SKILL.md")?.mime.starts_with("text/markdown"))?
+    if !live { print_line("projects_digest=$hash")? }
+}
+
+priv fn http_checks(command: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let fallback = if command == "smoke" { "http://127.0.0.1:8787" } else { "http://127.0.0.1:4173" }
+    let base = std.sys.Env.var("BANK_URL") ?? fallback
+    require(base.starts_with("http://") || base.starts_with("https://"))?
+    let live = std.sys.Env.var("EXPECT_LIVE_PROJECTS") == .Some("true")
+    if command == "smoke" { smoke(base,live)? }
+    if command == "search" { search_checks(base)? }
+    if command == "audit" { audit(base)? }
+    if command == "evidence" || (command == "smoke" && !live) { evidence(base)? }
+}

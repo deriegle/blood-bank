@@ -85,3 +85,92 @@ test "search pages contain only revisions satisfying all active filters" {
     let space = sp.explore(.{ name: "verified search", deadlock: true })
     assert space.states_len() == 3 * 3 * 2 * 2 * 4
 }
+
+// Exercise the real handler with independent edits to all three fields.
+@derive(Eq, Hash, Copy)
+priv struct SubmissionState {
+    name: u64 = 0
+    description: u64 = 0
+    url: u64 = 0
+    persist: bool = false
+}
+
+@derive(Copy)
+priv enum SubmissionEdit { Name, Description, Url, Mode }
+
+@derive(Copy)
+priv struct SubmissionModel {}
+
+impl verify.Model<SubmissionState,SubmissionEdit> for SubmissionModel {
+    fn init(_m: Self, mut out: Vec<SubmissionState>) { out.push(SubmissionState {}) }
+    fn actions(_m: Self, _s: SubmissionState, mut out: Vec<SubmissionEdit>) {
+        out.push(.Name)
+        out.push(.Description)
+        out.push(.Url)
+        out.push(.Mode)
+    }
+    fn step(_m: Self, s: SubmissionState, a: SubmissionEdit) -> Option<SubmissionState> {
+        let next = s
+        match a {
+            .Name => next.name = (s.name + 1) % 6
+            .Description => next.description = (s.description + 1) % 6
+            .Url => next.url = (s.url + 1) % 4
+            .Mode => next.persist = !s.persist
+        }
+        .Some(next)
+    }
+    fn check(_m: Self, s: SubmissionState, mut broken: Vec<verify.FailureId>) {
+        if submission_matches(s) { return }
+        let detail = "name=${s.name} description=${s.description} url=${s.url} persist=${s.persist}"
+        broken.push(verify.FailureId.invariant("project submission",.Custom(detail)))
+    }
+}
+
+priv struct FieldCase { raw: str, literal: str, valid: bool }
+
+priv fn field_case(i: u64, limit: u64) -> FieldCase {
+    match i {
+        0 => FieldCase { raw: "  Demo  ", literal: "Demo", valid: true }
+        1 => FieldCase { raw: "```\n\t@everyone", literal: "''' @everyone", valid: true }
+        2 => FieldCase { raw: std.text.repeat("☀",limit), literal: std.text.repeat("☀",limit), valid: true }
+        3 => FieldCase { raw: std.text.repeat("x",limit + 1), literal: "", valid: false }
+        4 => FieldCase { raw: " \t ", literal: "", valid: false }
+        _ => FieldCase { raw: "bad\u{001b}", literal: "", valid: false }
+    }
+}
+
+priv fn submission_matches(s: SubmissionState) -> bool {
+    let name = field_case(s.name,100)
+    let description = field_case(s.description,500)
+    let prefix = "https://example.org/"
+    let url = match s.url {
+        0 => "${prefix}private"
+        1 => "$prefix${std.text.repeat("x",2048 - prefix.len())}"
+        2 => "$prefix${std.text.repeat("x",2049 - prefix.len())}"
+        _ => "http://example.org/private"
+    }
+    let input = ProjectSubmission { name: name.raw.clone(), url: url.clone(), description: description.raw.clone() }
+    let answer = project_answer(.Post,"application/json",std.json.encode(input),s.persist)
+    if !name.valid || !description.valid {
+        return answer.status == 400 && answer.fields == r#""error":"Provide a project name (1–100 characters) and description (1–500 characters).""#
+    }
+    if s.url >= 2 {
+        return answer.status == 400 && answer.fields == r#""error":"Provide an HTTPS project URL of up to 2048 characters.""#
+    }
+    if !s.persist {
+        return answer.status == 202 && answer.fields == r#""accepted":true,"stored":false"#
+    }
+    let decoded: Option<PendingProject> = try std.json.decode("{${answer.fields}}")
+    let .Some(p) = decoded else { return false }
+    let expected = "New project submission\n```\nName: ${name.literal}\nDescription: ${description.literal}\n```"
+    answer.status == 200 && p.submission.name == name.raw.trim() && p.submission.url == url &&
+        p.submission.description == description.raw.trim() && p.discord.content == expected &&
+        p.discord.flags == 4 && p.discord.allowed_mentions.parse.is_empty()
+}
+
+@tag("model")
+test "project submissions expose only validated fields and literal notifications in private mode" {
+    let sp = verify.spec<SubmissionModel,SubmissionState,SubmissionEdit>(SubmissionModel {})
+    let space = sp.explore(.{ name: "project submissions", deadlock: true })
+    assert space.states_len() == 6 * 6 * 4 * 2
+}

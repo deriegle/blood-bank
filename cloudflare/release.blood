@@ -1,0 +1,108 @@
+namespace edge
+
+priv fn database_id(id: str) -> bool {
+    if id.len() != 36 || id.starts_with("00000000-0000-0000-0000-") { return false }
+    for i in 0..36 {
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if id.byte(i) != '-' { return false }
+        } else if !std.text.is_ascii_hexdigit(id.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn site_key(key: str) -> bool {
+    if !key.starts_with("0x") || key.len() < 22 || key.len() > 66 { return false }
+    for i in 2..key.len() {
+        if !std.text.is_ascii_alnum(key.byte(i)) && key.byte(i) != '_' && key.byte(i) != '-' { return false }
+    }
+    true
+}
+
+@derive(std.Json)
+priv struct DatabaseBinding {
+    binding: str
+    database_name: str
+    database_id: str
+}
+
+// Keep the shared Wrangler settings, replacing all environment-specific bindings.
+priv fn production(base: str, id: str, key: str) -> str fails { std.json.Bad, std.Malformed } {
+    if !database_id(id) || !site_key(key) { fail std.Malformed { at: 0 } }
+    let doc = std.json.Doc.parse(base)?
+    let root = doc.root()
+    if !root.is_object() { fail std.Malformed { at: 0 } }
+    let config = std.json.object()
+    let fields = root.fields()
+    while fields.next(root) is .Some(field) {
+        let name = field.key_str()
+        if name == "env" || name == "d1_databases" || name == "ratelimits" || name == "vars" || name == "secrets" { continue }
+        config.push(name,field.value.to_value())
+    }
+    let databases: Vec<DatabaseBinding> = [DatabaseBinding {
+        binding: "SUBMISSIONS", database_name: "blood-bank-projects", database_id: id.clone()
+    }]
+    config.push("d1_databases",std.json.Value.parse(std.json.encode(databases))?)
+    config.push("ratelimits",std.json.Value.parse(r#"[{"name":"PROJECT_LIMIT","namespace_id":"1002","simple":{"limit":10,"period":60}}]"#)?)
+    let vars = std.json.object()
+    vars.push("PROJECT_MODE",.Str("live"))
+    vars.push("PROJECT_HOSTNAME",.Str("blood-bank.org"))
+    vars.push("TURNSTILE_SITE_KEY",.Str(key.clone()))
+    config.push("vars",std.json.ObjectBuilder.finish(move vars))
+    config.push("secrets",std.json.Value.parse(r#"{"required":["TURNSTILE_SECRET"]}"#)?)
+    std.json.ObjectBuilder.finish(move config).encode()
+}
+
+priv fn release() -> str needs { std.sys.Env, std.sys.Fs } {
+    let id = std.sys.Env.var("PROJECTS_DATABASE_ID") ?? ""
+    let key = std.sys.Env.var("TURNSTILE_SITE_KEY") ?? ""
+    if !database_id(id) { return "Set PROJECTS_DATABASE_ID to the production D1 UUID." }
+    if !site_key(key) { return "Set TURNSTILE_SITE_KEY to a production widget site key." }
+    let base = std.sys.Fs.read_text("wrangler.jsonc") ?? { return "Cannot read wrangler.jsonc." }
+    let config = production(base,id,key) ?? { return "Invalid Wrangler configuration." }
+    let bytes: Vec<u8> = []
+    bytes.push_str(config)
+    std.sys.Fs.write("wrangler.release.json",bytes) ?? { return "Cannot write wrangler.release.json." }
+    ""
+}
+
+test "production bindings exclude preview settings and dummy IDs" {
+    let id = "11111111-2222-4333-8444-555555555555"
+    let key = "0x0123456789abcdefgh_-"
+    assert !database_id("00000000-0000-0000-0000-000000000001")
+    assert !database_id("11111111-2222-4333-8444-55555555555g")
+    assert !site_key("1x00000000000000000000AA")
+    assert !site_key("")
+    let result = production(r#"{"name":"bank","env":{"local":"private"},"vars":{"SECRET":"private"}}"#,id,key)?
+    assert !result.contains("private")
+    assert result.contains(id) && result.contains(key)
+    assert result.contains(r#""name":"bank""#)
+}
+
+test "production preserves Worker observability and installs only live bindings" {
+    provide { std.sys.SystemFs } {
+        let base = std.sys.Fs.read_text("../wrangler.jsonc")?
+        let id = "11111111-2222-4333-8444-555555555555"
+        let key = "0x0123456789abcdefgh_-"
+        let config = std.json.Value.parse(production(base,id,key)?)?
+        assert config.get("name")?.as_str() == .Some("blood-bank")
+        assert config.get_view("env").is_none()
+        let obs = config.get("observability")?
+        assert obs.get("redact_query_string")?.as_bool() == .Some(true)
+        assert obs.get("issues")?.get("enabled")?.as_bool() == .Some(false)
+        assert obs.get("logs")?.get("invocation_logs")?.as_bool() == .Some(true)
+        for signal in ["logs","traces"] {
+            let settings = obs.get(signal)?
+            assert settings.get("enabled")?.as_bool() == .Some(true)
+            assert settings.get("head_sampling_rate")?.as_u64() == .Some(1)
+            assert settings.get("persist")?.as_bool() == .Some(true)
+        }
+        let vars = config.get("vars")?
+        assert vars.get("PROJECT_MODE")?.as_str() == .Some("live")
+        assert vars.get("TURNSTILE_SITE_KEY")?.as_str() == .Some(key)
+        assert vars.get_view("TURNSTILE_SECRET").is_none()
+        let db = config.get("d1_databases")?.at(0)?
+        assert db.get("binding")?.as_str() == .Some("SUBMISSIONS")
+        assert db.get("database_id")?.as_str() == .Some(id)
+        assert config.get("ratelimits")?.at(0)?.get("name")?.as_str() == .Some("PROJECT_LIMIT")
+    }
+}

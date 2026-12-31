@@ -1,0 +1,86 @@
+namespace tools
+
+priv fn search_checks(base: str) needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let tasks = ["Redis|redis","queue|${emitter_id()}","WebSocket|http","JWT|jwt","SQLite|bsqlite|sql.sqlite",
+        "postgres|pg","regular expression|regex","HTTP/2|http","json web token|jwt","protocol buffers|proto",
+        "OpenTelemetry|otel|log.otlp","markdown|md","zip|zip","csv|csv","svg|svg","grpc|grpc","time zones|time",
+        "yaml|yaml","semver|semver","prometheus|metrics","Redis client|redis","graph|graph","pub/sub|${emitter_id()}","SQLite 3|bsqlite"]
+    let misses: Vec<str> = []
+    for task in tasks {
+        let fields = task.split("|")
+        let q = fields[0]
+        let accepted = fields.slice(1,fields.len())
+        let query = "q=${encoded(q)}"
+        let hits = page(base,query)?
+        let first = std.text.lower(q)
+        if accepted.contains(first) { require(!hits.items.is_empty() && hits.items[0].id == first)? }
+        let relevant = false
+        for i in 0..hits.items.len() {
+            if i < 3 && accepted.contains(hits.items[i].id) { relevant = true }
+        }
+        if !relevant { misses.push(q.clone()) }
+        let html = get(base,"/search?$query",200,true)?.body
+        let links = html.replace("'","\"").split("href=\"/package/")
+        require(links.len() == hits.items.len() + 1)?
+        for i in 0..hits.items.len() { require(links[i+1].starts_with("${hits.items[i].id}\""))? }
+    }
+    print_line("Relevant top-three results for ${tasks.len()-misses.len()}/${tasks.len()} tasks")?
+    if !misses.is_empty() { print_line("Misses: ${std.text.join(misses,", ")}")? }
+    require(misses.len() * 10 <= tasks.len())?
+}
+
+priv fn synthetic(mut census: records.Census, factor: u64) fails { std.Malformed } {
+    require(factor > 0 && factor <= 10)?
+    let original = census.repositories.len()
+    let id: u64 = 0
+    for row in census.repositories { if row.repo.id > id { id = row.repo.id } }
+    for i in 1..factor {
+        for j in 0..original {
+            let copy = census.repositories[j].clone()
+            id += 1
+            copy.repo.id = id
+            copy.repo.full_name = "copy$i-${copy.repo.full_name}"
+            census.repositories.push(move copy)
+        }
+    }
+    census.expected = census.repositories.len()
+}
+
+priv fn scale(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    require(args.len() == 2)?
+    let data: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+    synthetic(mut data,records.number(args[1],10)?)?
+    std.sys.Stdio.write_out(std.json.encode(data))?
+}
+
+priv fn audit(base: str) needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad, NotFound } {
+    let meta: Discovery = std.json.decode(get(base,"/api/discovery")?.body)?
+    let ids: Set<str> = Set.new()
+    let totals: Map<str,u64> = Map.new()
+    let flagged: Map<str,u64> = Map.new()
+    let paths: Vec<str> = ["example","examples","demo","demos","test","tests","bench","benchmark","benchmarks"]
+    let n: u64 = 1
+    while true {
+        let hits = page(base,"kind=all&per_page=25&page=$n")?
+        require(hits.snapshot_id == meta.snapshot_id && hits.page == n && !hits.items.is_empty())?
+        for item in hits.items {
+            require(!ids.contains(item.id))?
+            ids.insert(item.id.clone())
+            totals.insert(item.kind.clone(),(totals.get_cloned(item.kind) ?? 0)+1)
+            for part in std.text.lower(item.path).split("/") {
+                if paths.contains(part) {
+                    flagged.insert(item.kind.clone(),(flagged.get_cloned(item.kind) ?? 0)+1)
+                    break
+                }
+            }
+        }
+        if n >= hits.total_pages { require(ids.len() == hits.total)?; break }
+        n += 1
+    }
+    require((totals.get_cloned("library") ?? 0) + (totals.get_cloned("unknown") ?? 0) == meta.package_count)?
+    for kind in totals.keys() {
+        print_line("$kind: ${totals.get_cloned(kind) ?? 0} packages, ${flagged.get_cloned(kind) ?? 0} flagged paths")?
+    }
+}

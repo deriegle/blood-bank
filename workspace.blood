@@ -1,5 +1,5 @@
 Workspace {
-    members: [".", "records", "indexer"]
+    members: [".", "records", "indexer", "tools"]
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] }
         Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] }

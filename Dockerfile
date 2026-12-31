@@ -9,12 +9,14 @@ WORKDIR /app
 COPY workspace.blood package.blood package.lock ./
 COPY records/package.blood records/
 COPY indexer/package.blood indexer/
+COPY tools/package.blood tools/
 RUN blood pkg fetch
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends clang lld
 COPY *.blood ./
 COPY records/*.blood records/
 # Blood loads every workspace member. Only bank.main ships in the runtime image.
 COPY indexer/*.blood indexer/
+COPY tools/*.blood tools/
 RUN blood build bank.main -o bank
 
 FROM ubuntu:26.04

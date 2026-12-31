@@ -4,9 +4,11 @@ The request path is browser → Wrangler on 127.0.0.1:8787 → Worker → named 
 
 ## Try it locally
 
-Use Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
+Use Blood 0.0.28, curl, Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
 
 ```sh
+blood pkg fetch
+blood build tools.main -o bank-tools
 npm ci --ignore-scripts
 npx playwright install chromium
 npm run check:cloudflare
@@ -25,6 +27,17 @@ The Docker build copies an allowlist of inputs. The runtime runs as an unprivile
 
 The Worker routes every request for a given Worker version to the same named Durable Object. It starts a lite container with outbound Internet access disabled and sets a five-minute inactivity timeout. A new release gets a fresh container so it can see the new snapshot. Old and new versions may briefly overlap. Expect startup latency after idle time. These settings are not a spending cap. The Worker and container ship together.
 
+## Blood deployment tools
+
+The standalone [Blood package](package.blood) in this directory builds a CLI for CI. It stays out of the website image. Run its tests from the repository root with `(cd cloudflare && blood test --offline)`. The tests use simulated Cloudflare API responses and read the checked-in Wrangler configuration.
+
+Build with `(cd cloudflare && blood build edge.main --offline -o ../bank-cloudflare)`. Run either command from the repository root.
+
+- `./bank-cloudflare release` reads `PROJECTS_DATABASE_ID` and `TURNSTILE_SITE_KEY`, removes local configuration and writes `wrangler.release.json`. This command does not deploy.
+- `./bank-cloudflare check-access` uses `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for read-only API requests. Blood invokes curl 8.3+ for HTTPS with the token imported from the environment. Only fixed diagnostics and bounded numeric codes reach the log.
+
+The Worker still uses JavaScript for Cloudflare bindings, container startup, Turnstile and outbound webhook requests. The Blood origin validates submissions and prepares the notification. Neither the website nor its container needs deployment credentials.
+
 ## Routine deployment token
 
 The [Wrangler config](../wrangler.jsonc) targets the existing `blood-bank` Worker. Cloudflare keeps its existing `blood-bank.org` custom domain and TLS certificate. Keep routes out of this config so routine releases do not write domain settings. Public workers.dev and version URLs stay disabled.
@@ -34,7 +47,7 @@ The [Wrangler config](../wrangler.jsonc) targets the existing `blood-bank` Worke
 3. Keep the original token available until the replacement passes a full deployment from the current main branch. Revoke it in Cloudflare immediately after verification. Avoid rerunning an older workflow that still manages the custom domain.
 4. To diagnose account access, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml) on main and select **Check Cloudflare access only**. This runs a read-only Containers account check, skips deployment even if both boxes are checked, and never prints API bodies. It does not verify write permissions.
 5. To deploy, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml), select **Run workflow** on **main**, check **Deploy to blood-bank.org**, and run. The default unchecked option only runs tests. Both checks must pass before deployment.
-6. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org node tests/cloudflare.mjs`.
+6. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org ./bank-tools smoke`.
 
 ## One-time setup or domain recovery
 
@@ -52,7 +65,7 @@ See [custom domains](https://developers.cloudflare.com/workers/configuration/rou
 
 ## Local project submissions
 
-Use Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
+Use Blood 0.0.28, curl, Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
 
 ```sh
 npm run projects:dev
@@ -73,7 +86,7 @@ The list prints up to 50 local suggestions to your terminal. Keep this out of CI
 
 - The form reads `GET /api/v1/projects/config` for the mode and public site key. It posts the three JSON fields to `/api/v1/projects` with the token in `X-Turnstile-Token`.
 - The Worker applies a per-IP rate limit (10 attempts per minute locally), calls [Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/), strips control headers supplied by the caller, and requests normalized fields from the private Blood origin.
-- Blood validates the media type, size, name, HTTPS URL and description. The Worker binds only the three validated fields into a fixed D1 insert. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
+- Blood validates the media type, size, name, HTTPS URL and description. Blood returns the normalized submission and a ready-to-send Discord message to the Worker. Only the three submission fields go into the fixed D1 insert. The Worker sends the message only when D1 inserts a row and a webhook is configured. The container has no internet access and never sees the webhook URL. The browser receives HTTP 202 and `stored: true` once the pending URL exists. Repeating an exact pending URL leaves the original row intact. A failed write returns 503.
 - Review rows locally in D1. Marking a row approved or rejected should also set `reviewed_at = CURRENT_TIMESTAMP`. Featured projects are still curated separately in `web/projects.js`. There is no public read or moderation endpoint.
 
 ### Production submissions
