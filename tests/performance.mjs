@@ -93,7 +93,7 @@ async function trial(mobile, route) {
       await page.evaluate(() => performance.clearResourceTimings())
       row.projects = Math.round(await step(() => timeAction(() => document.querySelector('nav a[href$="/projects"]').click(),
         () => document.querySelector('.project-card')), () => window.done))
-      assert.equal(await page.locator('.project-card').count(), 11)
+      assert.equal(await page.locator('.project-card').count(), 12)
       row.projectsRequests = await page.evaluate(() => performance.getEntriesByType('resource')
         .filter(r => new URL(r.name).pathname === '/projects').length)
       row.packages = Math.round(await step(() => timeAction(() => document.querySelector('nav a[href$="/search"]').click(),
