@@ -1,0 +1,74 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Author {
+    name: str
+    manifests: u64 = 0
+    repositories: u64 = 0
+}
+
+priv fn group_authors(entries: Vec<records.Library>) -> Vec<Author> {
+    let authors: Vec<Author> = []
+    let positions: Map<str,u64> = Map.new()
+    let seen: Map<str,bool> = Map.new()
+    for entry in entries {
+        if !listed(entry) { continue }
+        let name = entry.repo.split("/")[0].clone()
+        let key = std.text.lower(name)
+        let i = positions.get(key) ?? authors.len()
+        if i == authors.len() {
+            positions.insert(move key,i)
+            authors.push(Author { name: move name })
+        }
+        authors[i].manifests += 1
+        let repo = std.text.lower(entry.repo)
+        if !seen.contains(repo) {
+            authors[i].repositories += 1
+            seen.insert(move repo,true)
+        }
+    }
+    authors.sort_by({ a,b =>
+        if a.manifests > b.manifests { Ordering.Less }
+        else if a.manifests < b.manifests { Ordering.Greater }
+        else { std.text.cmp(std.text.lower(a.name),std.text.lower(b.name)) }
+    })
+    authors
+}
+
+priv struct Owners { items: Vec<Author>, total: u64, page: u64, pages: u64 }
+
+priv fn find_authors(directory: Vec<Author>, raw: str) -> Owners fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    for key in params.keys() {
+        if key != "q" && key != "page" && key != "sort" { fail std.Malformed { at: 0 } }
+    }
+    let page = records.number(params.get("page") ?? "1",360287970189639)?
+    let q = params.get("q") ?? ""
+    if page == 0 || q.len() > 640 { fail std.Malformed { at: 0 } }
+    let start = (page - 1) * 24
+    let sort = params.get("sort") ?? "count"
+    if sort != "count" && sort != "az" { fail std.Malformed { at: 0 } }
+    let term = std.text.lower(q.trim())
+    let matches: Vec<Author> = []
+    for author in directory {
+        if term.is_empty() || std.text.lower(author.name).contains(term) { matches.push(author.clone()) }
+    }
+    if sort == "az" { matches.sort_by_key({ a => std.text.lower(a.name) }) }
+    let total = matches.len()
+    let authors: Vec<Author> = []
+    for i in start..(start + 24) {
+        if i >= total { break }
+        authors.push(matches[i].clone())
+    }
+    Owners { items: move authors, total: total, page: page, pages: (total + 23) / 24 }
+}
+
+test "author directory counts packages and distinct repositories" {
+    let index = fixture()?
+    assert index.authors[0].manifests == 2
+    assert index.authors[0].repositories == 1
+    assert find_authors(index.authors,"q=OWN")?.total == 1
+    let invalid: Option<Owners> = try find_authors(index.authors,"sort=invalid")
+    assert invalid is .None
+    assert api(index,"/api/v1/authors","").status == 404
+}

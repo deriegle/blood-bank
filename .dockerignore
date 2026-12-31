@@ -1,0 +1,14 @@
+**
+!/*.blood
+!package.lock
+!web/
+!web/**
+!skills/blood-bank/SKILL.md
+!data/catalog.json
+!data/census.json
+!data/endpoints.json
+!data/checks.json
+!data/official-checks.json
+!data/community-checks.json
+!records/*.blood
+!indexer/*.blood

@@ -1,0 +1,35 @@
+namespace bank
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { http.RouteConflict, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "container" {
+        serve(8080,true)?
+        return 0
+    }
+    if args.len() >= 1 && args[0] == "serve" {
+        let port: u16 = if args.len() == 2 { std.num.parse_u16(args[1]) ?? 0 } else { 4173 }
+        if port == 0 || args.len() > 2 { return 2 }
+        serve(port,false)?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "census-coverage" {
+        std.sys.Stdio.write_out("${std.json.encode(coverage(load_index()?.catalog))}\n")?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "report" {
+        let index = load_index()?
+        let data: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let unresolved: u64 = 0
+        for survey in data.repositories { unresolved += survey.unresolved.len() }
+        let counts = coverage(index.catalog)
+        let status = "{${index.meta},\"visible\":${index.visible_count},\"unresolved\":$unresolved,\"official\":${counts.official},\"coverage\":${std.json.encode(counts)}}"
+        std.sys.Stdio.write_out("$status\n")?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "verify" {
+        verify()?
+        return 0
+    }
+    std.sys.Stdio.eprintln("Usage: bank serve [PORT] | container | verify | report | census-coverage")
+    2
+}

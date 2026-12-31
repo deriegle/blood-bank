@@ -1,0 +1,145 @@
+namespace bank
+
+// Exercise the on-disk release using the same loader and routes as the server.
+priv fn verify() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let index = load_index()?
+    let files = load_assets()?
+    if !files.contains("/SKILL.md") || files.contains("/data/catalog.json") { fail std.Malformed { at: 0 } }
+    let count = index.visible_count
+    let seen: Map<str,bool> = Map.new()
+    let pages = (count + 24) / 25
+    for page in 1..=pages {
+        let response = api(index,"/api/v1/search","sort=az&page=$page&per_page=25")
+        let body = "{${response.fields}}"
+        let root = std.json.Cursor.new(body)
+        if root.field("total")?.as_u64()? != count || root.field("total_pages")?.as_u64()? != pages { fail std.Malformed { at: page } }
+        let items = root.field("items")?
+        let hits: u64 = 0
+        while true {
+            let .Some(item) = items.next_elem()? else { break }
+            let id = item.field("id")?.as_str()?
+            hits += 1
+            if hits > 25 || seen.contains(id) || item.get_field("versions")? is .Some(_) { fail std.Malformed { at: page } }
+            seen.insert(move id,true)
+        }
+    }
+    let revisions: u64 = 0
+    for p in index.catalog.packages {
+        if seen.contains(p.id) != listed(p) { fail std.Malformed { at: revisions } }
+        let detail = api(index,"/api/v1/packages/${p.id}.json","")
+        let history = api(index,"/api/v1/versions/${p.id}.json","")
+        let body = "{${detail.fields}}"
+        let versions = "{${history.fields}}"
+        let item: records.Library = std.json.Cursor.new(body).field("package")?.decode()?
+        let records: Vec<records.Revision> = std.json.Cursor.new(versions).field("versions")?.decode()?
+        if std.json.encode(item) != std.json.encode(p) || std.json.encode(records) != std.json.encode(p.versions) { fail std.Malformed { at: revisions } }
+        revisions += records.len()
+    }
+    std.sys.Stdio.eprintln("Verified $count packages, $revisions revisions and ${files.len()} public assets")
+}
+
+priv fn fixture() -> Index fails { std.json.Bad, std.Malformed } {
+    let sha = "1111111111111111111111111111111111111111"
+    let a = records.Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: ["b"], capabilities: [], capabilities_declared: true, ffi: true }
+    let b = records.Revision { tag: "v0.2.0", sha: sha.clone(), release_url: "", dependencies: [], capabilities: [], capabilities_declared: true, ffi: false }
+    let old = b.clone()
+    old.tag = "v0.1.0"
+    let first = records.Library { id: "a", name: "a", path: "pkg/a", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test one", early: .Some(true), versions: [move a,move old] }
+    let second = records.Library { id: "b", name: "b", path: "pkg/b", repo: "owner/repo", stars: 12, official: true, category: "Data", description: "test two", early: .Some(false), versions: [b.clone()] }
+    let third = records.Library { id: "c", name: "c", path: "", repo: "org/app", stars: 8, official: false, category: "Events", description: "events", versions: [move b] }
+    let catalog = records.Catalog { generated_at: "2026-01-01T00:00:00Z", packages: [move first,move second,move third] }
+    make_index(std.json.encode(catalog),"{}")?
+}
+
+test "mixed defaults and combined filters precede pagination" {
+    let index = fixture()?
+    assert api(index,"/api/v1/search","").fields.contains("\"total\":3")
+    assert api(index,"/api/v1/search","includeThirdParty=false").fields.contains("\"total\":2")
+    assert api(index,"/api/v1/search","includeThirdParty=true&repo=ORG%2Fapp&category=Events&ffi=false&min_stars=8").fields.contains("\"id\":\"c\"")
+    assert api(index,"/api/v1/search","includeThirdParty=true&min_stars=9").fields.contains("\"total\":2")
+    assert api(index,"/api/v1/search","q=TEST+one&early=true&ffi=true").fields.contains("\"total\":1")
+    assert api(index,"/api/v1/search","sort=za&per_page=1&page=3").fields.contains("\"id\":\"a\"")
+    assert api(index,"/api/v1/search","page=999").fields.contains("\"items\":[]")
+}
+
+test "revision selection and tag-specific dependency edges" {
+    let index = fixture()?
+    let path = "/api/v1/packages/a.json"
+    for selector in ["latest","0.2.0","v0.2.0"] {
+        let reply = api(index,path,"version=$selector")
+        assert reply.status == 200
+        assert reply.fields.contains("\"available_tags\":[\"v0.2.0\",\"v0.1.0\"]")
+        assert reply.fields.contains("\"direct\":[{\"id\":\"b\"")
+    }
+    assert api(index,path,"version=0.1.0").fields.contains("\"direct\":[]")
+    assert api(index,"/api/v1/packages/b.json","").fields.contains("\"usedBy\":[{\"id\":\"a\"")
+    assert api(index,path,"version=missing").status == 404
+    assert api(index,path,"version=").status == 400
+    assert api(index,path,"version=latest&version=latest").status == 400
+}
+
+priv fn accepted(catalog: records.Catalog) -> bool fails { std.Malformed } {
+    records.validate(catalog)?
+    true
+}
+
+test "invalid snapshots are rejected before publication" {
+    let catalog = fixture()?.catalog
+    let duplicate = catalog.packages[0].clone()
+    catalog.packages.push(move duplicate)
+    assert !(accepted(catalog) ?? false)
+    let broken = fixture()?.catalog
+    broken.packages[0].versions = []
+    assert !(accepted(broken) ?? false)
+}
+
+test "public search matches exact owners and respects source and repository filters" {
+    let index = fixture()?
+    let path = "/api/v1/search"
+    assert api(index,path,"author=OWNER&per_page=1&page=2").fields.contains("\"id\":\"b\"")
+    assert api(index,path,"author=own").fields.contains("\"total\":0")
+    assert api(index,path,"author=org&includeThirdParty=false").fields.contains("\"total\":0")
+    assert api(index,path,"author=ORG&includeThirdParty=true").fields.contains("\"id\":\"c\"")
+    assert api(index,path,"author=owner&repo=org%2Fapp&includeThirdParty=true").fields.contains("\"total\":0")
+    for query in ["author=","author=x%2Fy","author=a&author=b","author=bad.name","author=two+names"] {
+        assert api(index,path,query).status == 400
+    }
+}
+
+test "one index preserves pins and separates identical names across repos" {
+    let tagged = fixture()?.catalog
+    let file = records.Finding { path: "package.blood", status: 200, at: "2026-01-01T00:00:00Z", manifest: .Some(records.parse_manifest("Package { name: \"c\", ffi: Ffi {} }")) }
+    let repo = records.CensusRepo { id: 2, full_name: "org/app", created_at: "", stargazers_count: 3, default_branch: "main", fork: false, private: false }
+    let survey = records.Survey { repo: repo.clone(), files: [file.clone()], unresolved: [] }
+    repo.id = 3
+    repo.full_name = "new/app"
+    let vendored = file.clone()
+    vendored.path = "app/vendor/c/package.blood"
+    let copy = records.Finding { path: "pkg/b/package.blood", status: 200, at: "", manifest: .Some(records.parse_manifest(r#"Package { name: "b", caps: [] }"#)) }
+    let other = records.Survey { repo: move repo, files: [move file,move vendored,move copy], unresolved: [] }
+    let census = records.Census { observed_at: "", query: "", expected: 2, repositories: [move survey,move other] }
+    let index = combined_index(std.json.encode(tagged),"{}",std.json.encode(census))?
+    assert index.catalog.packages.len() == 4
+    assert index.catalog.packages[2].versions.len() == 1
+    let added = index.catalog.packages[3]
+    assert !added.official && added.versions.is_empty()
+    assert api(index,"/api/v1/search","author=new&ffi=true&sort=deps").fields.contains("\"latest\":null")
+    assert api(index,"/api/v1/search","author=new&includeThirdParty=false").fields.contains("\"total\":0")
+    let path = "/api/v1/packages/${added.id}.json"
+    assert api(index,path,"").fields.contains("\"manifest\":{")
+    assert api(index,path,"version=latest").status == 404
+    assert api(index,"/api/v1/versions/${added.id}.json","").fields.contains("\"official\":false")
+}
+
+test "upstream detection preserves independent packages with similar metadata" {
+    let catalog = fixture()?.catalog
+    let upstream = catalog.packages[1]
+    let item = records.parse_manifest(r#"Package { name: "b", caps: [] }"#)
+    assert records.copied_library(1,"pkg/b",item,upstream)
+    assert !records.copied_library(1,"tools/b",item,upstream)
+    item.ffi = true
+    assert !records.copied_library(1,"pkg/b",item,upstream)
+    item.ffi = false
+    item.name = "independent"
+    assert !records.copied_library(1,"pkg/b",item,upstream)
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0e0e10" />
+    <title><!--title--></title>
+    <meta
+      name="description"
+      content="Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
+    />
+    <link rel="icon" href="/logo.svg" />
+    <!--poster-->
+    <link rel="preload" href="/inter.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/layout.css" />
+    <link rel="stylesheet" href="/signal.css" />
+    <link rel="stylesheet" href="/projects.css" />
+    <link rel="stylesheet" href="/spin/spin.css" />
+    <link rel="stylesheet" href="/spin/lab.css" />
+    <link rel="stylesheet" href="/spin/dark.css" />
+    <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"historyRestoreAsHxRequest":false,"defaultSettleDelay":0}' />
+    <script defer fetchpriority="low" src="/vendor/htmx-2.0.11.min.js"></script>
+    <script type="module" src="/signal.js"></script>
+  </head>
+  <body hx-boost="true" hx-target="#content" hx-sync="#content:replace" hx-history="false" hx-swap="innerHTML show:window:top">
+    <header>
+      <nav class="wrap" aria-label="Main">
+        <a href="/" class="brand">
+          <img src="/logo.svg" width="27" height="32" alt="" />Blood Bank
+        </a>
+        <a href="/search">Packages</a>
+        <a href="/projects">Projects</a>
+        <a class="external" href="https://blood-lang.org/">Blood</a>
+      </nav>
+    </header>
+    <div id="content" hx-history-elt><!--page--></div>
+    <footer class="wrap">
+      <span>Independent community index for Blood</span>
+      <a href="/authors">Authors</a>
+      <a hx-boost="false" href="/api/discovery">API<i class="out" aria-hidden="true"></i></a>
+      <a href="https://blood-lang.org/">blood-lang.org<i class="out" aria-hidden="true"></i></a>
+    </footer>
+    <div role="status" id="status"></div>
+    <!--navigation-->
+  </body>
+</html>

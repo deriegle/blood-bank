@@ -1,0 +1,170 @@
+namespace indexer
+
+priv fn download(url: str, limit: u64, token: str) -> str needs { http.Client } fails { http.InvalidHeader, http.ClientError } {
+    let request = http.ClientRequest.get(url)
+        .with_max_response_bytes(limit)
+        .with_header("User-Agent","blood-bank")?
+    if !token.is_empty() {
+        request = request.with_header("Authorization","Bearer $token")?
+    }
+    http.Client.execute(request)?.filter_status_ok()?.text()?
+}
+
+priv fn fetch(path: str) -> str needs { http.Client } fails { http.InvalidHeader, http.ClientError } {
+    download("https://api.github.com/repos/$path",33554432,"")?
+}
+
+priv fn manifests(body: str) -> Vec<str> fails { std.json.Bad } {
+    let root = std.json.Cursor.new(body)
+    if root.field("truncated")?.as_bool()? { fail std.json.Bad { at: 0, expected: "complete Git tree", found: .Other } }
+    let tree = root.field("tree")?
+    let paths: Vec<str> = []
+    while true {
+        let .Some(file) = tree.next_elem()? else { break }
+        if file.field("type")?.as_str()? != "blob" { continue }
+        let path = file.field("path")?.as_str()?
+        if path == "package.blood" || path.ends_with("/package.blood") {
+            paths.push(move path)
+        }
+    }
+    paths
+}
+
+@derive(std.Json)
+priv struct Tag {
+    name: str
+    sha: str
+}
+
+@derive(std.Json)
+priv struct Release {
+    tag: str
+    prerelease: bool
+    published_at: str = ""
+    url: str
+}
+
+@derive(std.Json)
+priv struct Snapshot {
+    id: u64
+    repo: str
+    stars: u64
+    manifests: Vec<str>
+    tags: Vec<Tag>
+    releases: Vec<Release>
+}
+
+priv fn scan(repo: str) -> Snapshot needs { http.Client } fails { http.InvalidHeader, http.ClientError, std.json.Bad } {
+    let meta = fetch(repo)?
+    let root = std.json.Cursor.new(meta)
+    let paths = manifests(fetch("$repo/git/trees/HEAD?recursive=1")?)?
+    let tags: Vec<Tag> = []
+    let releases: Vec<Release> = []
+    for endpoint in ["tags", "releases"] {
+        let page: u64 = 1
+        while true {
+            let body = fetch("$repo/$endpoint?per_page=100&page=$page")?
+            let items = std.json.Cursor.new(body)
+            let count: u64 = 0
+            while true {
+                let .Some(item) = items.next_elem()? else { break }
+                if endpoint == "tags" {
+                    tags.push(Tag { name: item.field("name")?.as_str()?, sha: item.field("commit")?.field("sha")?.as_str()? })
+                } else {
+                    let published = item.field("published_at")?.as_str() ?? ""
+                    releases.push(Release { published_at: move published, tag: item.field("tag_name")?.as_str()?, prerelease: item.field("prerelease")?.as_bool()?, url: item.field("html_url")?.as_str()? })
+                }
+                count += 1
+            }
+            if count < 100 { break }
+            page += 1
+        }
+    }
+    Snapshot { id: root.field("id")?.as_u64()?, repo: root.field("full_name")?.as_str()?, stars: root.field("stargazers_count")?.as_u64()?, manifests: move paths, tags: move tags, releases: move releases }
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed, http.InvalidHeader, http.ClientError } {
+    provide { http.Client.Host, tls.Unaudited } { run()? }
+}
+
+priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError, std.json.Bad, std.Malformed, http.InvalidHeader, http.ClientError } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "census" {
+        census()?
+        return 0
+    }
+    if args.len() >= 1 && args.len() <= 2 && args[0] == "census-incremental" {
+        let limit = if args.len() == 2 { records.number(args[1],50) ?? 0 } else { 25 }
+        if limit == 0 { return 2 }
+        std.sys.Stdio.write_out("${std.json.encode(incremental(limit)?)}\n")?
+        return 0
+    }
+    if args.len() >= 1 && args.len() <= 2 && args[0] == "census-audit" {
+        let data: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let hits: Vec<Candidate> = []
+        if args.len() == 2 {
+            let report: Discovery = std.json.decode(std.sys.Fs.read_regular_bounded(args[1],8388608)?.to_str()?)?
+            hits = report.candidates.clone()
+        }
+        std.sys.Stdio.write_out("${std.json.encode(audit_leads(data,hits))}\n")?
+        return 0
+    }
+    if args.len() == 1 && args[0] == "census-reparse" {
+        reparse_census()?
+        return 0
+    }
+    if args.len() >= 1 && args[0] == "discover" && args.len() <= 2 {
+        let pages = if args.len() == 2 { records.number(args[1],10) ?? 0 } else { 1 }
+        let token = std.sys.Env.var("GITHUB_TOKEN") ?? ""
+        if pages == 0 || !records.slug(token) {
+            std.sys.Stdio.eprintln("Discovery requires GITHUB_TOKEN and a page limit from 1 to 10.")
+            return 2
+        }
+        let result = discover(token,pages) ?? Discovery { review_required: true, searches: [], candidates: [] }
+        if result.searches.is_empty() {
+            std.sys.Stdio.eprintln("GitHub discovery failed. Check access and quota.")
+            return 1
+        }
+        std.sys.Stdio.write_out("${std.json.encode(result)}\n")?
+        return 0
+    }
+    if args.len() >= 1 && args[0] == "refresh" && args.len() <= 2 {
+        refresh(if args.len() == 2 { args[1].clone() } else { "data/catalog.json" })?
+        return 0
+    }
+    if args.len() == 5 && args[0] == "import-release" {
+        import_release(args[1],Tag { name: args[2].clone(), sha: args[3].clone() },args[4])?
+        return 0
+    }
+    if args.len() == 2 && args[0] == "--parse" {
+        let input = std.sys.Fs.read_text(args[1])?
+        let files: Vec<str> = std.json.decode(input)?
+        let parsed: Vec<records.Manifest> = []
+        for file in files {
+            parsed.push(records.parse_manifest(file))
+        }
+        std.sys.Stdio.write_out(std.json.encode(parsed))?
+        return 0
+    }
+    if args.len() != 1 || !records.valid(args[0]) {
+        std.sys.Stdio.eprintln("Usage: bank-index census | census-audit [DISCOVERY.json] | census-incremental [BUDGET] | import-release REPO TAG SHA DIR | census-reparse | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
+        return 2
+    }
+    let data = std.json.encode(scan(args[0])?)
+    std.sys.Stdio.write_out(data)?
+    0
+}
+
+test "repository names" {
+    assert records.valid("anomalyco/blood")
+    assert !records.valid("../test")
+    assert !records.valid("a/b?c")
+}
+
+test "find root and nested packages" {
+    let paths = manifests("""
+    {"truncated":false,"tree":[{"type":"blob","path":"package.blood"},{"type":"blob","path":"pkg/q/package.blood"},{"type":"blob","path":"notpackage.blood"}]}
+    """)?
+    assert paths.len() == 2
+    assert paths[1] == "pkg/q/package.blood"
+}

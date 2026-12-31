@@ -1,0 +1,44 @@
+#home {
+  --paper: var(--bg);
+  --ink: #faf8f5;
+  --red: #ff5955;
+  --rule: #303035;
+  --muted: #b7b6bd;
+  --surface: #19191e;
+  --edge: #404046;
+}
+
+.intro p a { text-decoration-color: #787880 }
+:where(#home) form, .controls {
+  background: var(--surface);
+  border-color: var(--edge);
+  box-shadow: inset 0 1px #ffffff08, 0 8px 24px #0004;
+}
+:where(#home) form > svg, :where(#home) input::placeholder, .card .label { color: #a6a5ae }
+:where(#home) kbd, :where(#home) .snippet button {
+  color: var(--ink);
+  background: #28282e;
+  border-color: var(--edge);
+}
+:where(#home) form button {
+  background: #df302e;
+  box-shadow: inset 0 1px #ff9693, 0 2px 12px #ff282826;
+}
+:where(#home) form button:hover { background: #f33835 }
+#spin { color: var(--paper) }
+#spin:hover { background: #ff7370 }
+#third:focus-visible { outline: 2px solid var(--red) !important }
+:where(#home) .snippet { background: #16161a; border-color: var(--rule) }
+:where(#home) .snippet button:hover { background: #35353b }
+:where(#home) code b { color: #ff8582 }
+
+.viewport {
+  background: radial-gradient(ellipse at 50% 53%, #93232654, #5a1b2426 48%, transparent 72%);
+}
+.viewport::before {
+  background-image: radial-gradient(circle, #e3b1b273 .7px, transparent 1px);
+}
+.shadow {
+  background: radial-gradient(ellipse, #000 10%, #0009 40%, transparent 70%);
+}
+.hairline::before, .hairline::after { background: #77777f }

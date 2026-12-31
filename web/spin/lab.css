@@ -1,0 +1,28 @@
+#rotor-poster, #field { position:absolute; inset:-2% 0; pointer-events:none; width:100%; height:104% }
+#rotor.ready + #rotor-poster { opacity:0 }
+@media (prefers-reduced-motion:no-preference) {
+  #rotor.ready + #rotor-poster { transition:opacity 100ms ease-out }
+}
+#stage.scanning #rotor-poster { visibility:hidden }
+#field[hidden] { display:none }
+#stage.scanning #rotor, #stage.scanning .shadow { opacity:0 }
+.scope, .instrument .controls, #result { width:min(100%,396px); margin-inline:auto }
+.scope { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:12px; color:var(--muted); font-size:13px }
+.scope label { display:flex; align-items:center; gap:7px; cursor:pointer; min-height:28px }
+#third { width:16px; height:16px; accent-color:var(--red); margin:0; cursor:pointer }
+#sample { flex:1 }
+#result { display:block; text-align:center; font:12px/1.55 var(--mono); margin-top:10px; color:var(--muted); overflow-wrap:anywhere; min-height:1.55em }
+#result:hover { color:var(--red) }
+#sample:not([href]) { color:var(--muted) }
+#spin:disabled { opacity:.7; cursor:progress }
+@media(max-width:420px) {
+  .scope { font-size:11px }
+  #result { font-size:11px }
+  #number { display:none }
+  #sample { padding-inline:8px }
+}
+
+#stage.scanning .hairline { visibility:hidden }
+#stage.scanning ~ .controls #sample { pointer-events:none }
+#stage.scanning ~ .controls #spin svg { animation:turn .7s linear infinite }
+#result:not([href]) { color:var(--red) }

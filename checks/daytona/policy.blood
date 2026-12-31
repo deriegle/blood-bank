@@ -1,0 +1,66 @@
+namespace pilot
+
+@derive(std.Json)
+priv struct Lifecycle {
+    timeout_seconds: u64 = 300
+    on_timeout: str = "delete"
+    idle_expiry_seconds: u64 = 120
+    on_idle_timeout: str = "delete"
+}
+
+@derive(std.Json)
+priv struct Firewall {
+    block_all: bool = true
+    allow_domains: Vec<str> = []
+    allow_cidrs: Vec<str> = []
+}
+
+@derive(std.Json)
+priv struct Reservation {
+    cpu_arch: str = "amd64"
+    cpu_type: str = "zen3"
+    cpu: u64 = 1
+    cores_max: u64 = 1
+    memory_mib: u64 = 2048
+    memory_max_mib: u64 = 2048
+    disk_mib: u64 = 10240
+    disk_max_mib: u64 = 10240
+    persistent: bool = false
+    user: str = "nobody"
+    create_timeout_seconds: u64 = 60
+    lifecycle_policy: Lifecycle = Lifecycle {}
+    network_policy: Firewall = Firewall {}
+}
+
+priv fn empty_array(value: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let items = value
+    items.next_elem()? is .None
+}
+
+priv fn closed(rule: std.json.Cursor) -> bool fails { std.json.Bad } {
+    if !rule.field("block_all")?.as_bool()? || rule.opt_field("outbound_proxy")? is .Some(_) { return false }
+    for name in ["allow_cidrs","allow_domains","passthrough_domains"] {
+        if rule.opt_field(name)? is .Some(list) {
+            if !empty_array(list)? { return false }
+        }
+    }
+    true
+}
+
+priv fn applied(raw: str) -> bool fails { std.json.Bad } {
+    let p = std.json.Cursor.new(raw)
+    p.field("status")?.as_str()? == "applied" && p.opt_field("error")? is .None &&
+        p.field("desired_revision")?.as_u64()? == p.field("applied_revision")?.as_u64()? &&
+        closed(p.field("desired")?)? && closed(p.field("applied")?)?
+}
+
+priv fn limited(vm: std.json.Cursor, memory: u64 = 2048) -> bool fails { std.json.Bad } {
+    let life = vm.field("lifecycle_policy")?
+    let seconds = life.field("timeout_seconds")?.as_u64()?
+    vm.field("status")?.as_str()? == "running" && !vm.field("persistent")?.as_bool()? &&
+        vm.field("cpu")?.as_f64()? == 1.0 && vm.field("cores_max")?.as_f64()? == 1.0 &&
+        (memory == 2048 || memory == 4096) &&
+        vm.field("memory_mib")?.as_u64()? == memory && vm.field("memory_max_mib")?.as_u64()? == memory &&
+        !vm.bool_or("kvm",false)? && empty_array(vm.field("port_map")?)? &&
+        life.field("on_timeout")?.as_str()? == "delete" && seconds > 0 && seconds <= 300
+}

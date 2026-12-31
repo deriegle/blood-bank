@@ -1,0 +1,171 @@
+namespace indexer
+
+// Six requests: search, HEAD, missing root, workspace, member, README.
+// Replay each explored state in a fresh filesystem because the model itself
+// is pure. Only the production crawler writes checkpoints and parses responses.
+priv fn workspace_routes(sha: str, name: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on_get("/search/repositories",200,census_fixture().replace("\"id\":17","\"pushed_at\":\"2026-01-01T00:00:00Z\",\"id\":17"))
+    http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,sha)
+    workspace_files(sha,name)
+}
+
+priv fn workspace_files(sha: str, name: str) needs { http.ClientStubCtrl } {
+    http.ClientStubCtrl.on_get("/owner/name/$sha/package.blood",404,"")
+    http.ClientStubCtrl.on_get("/owner/name/$sha/workspace.blood",200,r#"Workspace { members: ["lib"] }"#)
+    http.ClientStubCtrl.on_get("/owner/name/$sha/lib/package.blood",200,"Package { name: \"$name\" }")
+    http.ClientStubCtrl.on_get("/owner/name/$sha/lib/README.md",200,"Description for $name.")
+}
+
+priv fn prior_snapshot() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
+    empty_census()?
+    let page: CensusPage = std.json.decode(census_fixture())?
+    let prior = records.Survey { repo: page.items[0].clone(), files: [], unresolved: [], head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+    let data = records.Census { observed_at: "2025-01-01T00:00:00Z", query: "topic:blood-lang", expected: 1, repositories: [move prior] }
+    let saved = std.json.encode(data)
+    std.sys.Fs.write_atomic("data/census.json",saved)?
+    saved
+}
+
+priv fn complete_workspace(data: records.Census, sha: str, name: str) -> bool {
+    if data.expected != 1 || data.repositories.len() != 1 { return false }
+    let survey = data.repositories[0]
+    if survey.repo.id != 17 || survey.head != sha || survey.files.len() != 3 || !survey.unresolved.is_empty() { return false }
+    if survey.files[0].status != 404 || survey.files[1].members != ["lib"] { return false }
+    let .Some(item) = survey.files[2].manifest else { return false }
+    survey.files[2].path == "lib/package.blood" && item.name == name && item.revision == sha &&
+        item.description == "Description for $name."
+}
+
+// Each bit inserts a stop after one of the five non-final GETs. Keep
+// the whole schedule so paths with the same last stop remain distinct.
+@derive(Copy)
+priv struct Interruptions {}
+
+impl verify.Model<u64,u64> for Interruptions {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, stops: u64, mut out: Vec<u64>) {
+        for i in 0..5 {
+            let bit: u64 = 1 << i
+            if bit > stops { out.push(bit) }
+        }
+    }
+    fn step(_m: Self, stops: u64, bit: u64) -> Option<u64> { .Some(stops | bit) }
+}
+
+@tag("model")
+test "interrupted workspace refresh preserves the prior snapshot until every file is ready" {
+    let sp = verify.spec<Interruptions,u64,u64>(Interruptions {})
+    let space = sp.explore(.{ name: "refresh interruptions" })
+    assert space.states_len() == 32
+    let sha = "1111111111111111111111111111111111111111"
+    for i in 0..space.states_len() {
+        let stops = space.get_cloned(i) ?? 32
+        assert stops < 32
+        provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+            let saved = prior_snapshot()?
+            workspace_routes(sha,"first")
+            let done: u64 = 0
+            for end in 1..=6 {
+                if end < 6 && (stops & (1 << (end - 1))) == 0 { continue }
+                let run = incremental(end - done)?
+                assert run.calls == end - done
+                let cursor: Sweep = std.json.decode(std.sys.Fs.read_text("data/census-cache/cursor.json")?)?
+                assert cursor.pending.len() == 1
+                let snapshot = std.sys.Fs.read_text("data/census.json")?
+                if end < 6 {
+                    assert run.updated == 0 && cursor.position == 0
+                    assert snapshot == saved
+                } else {
+                    assert run.updated == 1 && cursor.position == 1
+                    assert complete_workspace(std.json.decode(snapshot)?,sha,"first")
+                }
+                done = end
+            }
+        }
+    }
+}
+
+// A crash can leave any prefix of the five observations on disk. The
+// completed survey can also reach disk before the cursor advances.
+@derive(Eq, Hash, Copy)
+priv struct Recovery {
+    pins: u64 = 0
+    published: bool = false
+    changed: bool = false
+}
+
+@derive(Copy)
+priv enum SavePoint { Pin, Publish, NewPush }
+
+@derive(Copy)
+priv struct CheckpointModel {}
+
+impl verify.Model<Recovery,SavePoint> for CheckpointModel {
+    fn init(_m: Self, mut out: Vec<Recovery>) { out.push(Recovery {}) }
+    fn actions(_m: Self, s: Recovery, mut out: Vec<SavePoint>) {
+        if s.changed { return }
+        if s.pins < 5 { out.push(.Pin) }
+        else if !s.published { out.push(.Publish) }
+        out.push(.NewPush)
+    }
+    fn step(_m: Self, s: Recovery, a: SavePoint) -> Option<Recovery> {
+        let next = s
+        match a {
+            .Pin => next.pins += 1
+            .Publish => next.published = true
+            .NewPush => next.changed = true
+        }
+        .Some(next)
+    }
+}
+
+@tag("model")
+test "recovery reuses durable pins, tolerates a lagging cursor and isolates changed revisions" {
+    let sp = verify.spec<CheckpointModel,Recovery,SavePoint>(CheckpointModel {})
+    let space = sp.explore(.{ name: "checkpoint recovery" })
+    assert space.states_len() == 14
+    let first = "1111111111111111111111111111111111111111"
+    let second = "2222222222222222222222222222222222222222"
+    let path = "data/census.json"
+    let cursor = "data/census-cache/cursor.json"
+    for i in 0..space.states_len() {
+        let state = space.get_cloned(i) ?? Recovery { pins: 6 }
+        assert state.pins <= 5
+        provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+            let prior = prior_snapshot()?
+            workspace_routes(first,"first")
+            assert incremental(1)?.calls == 1
+            let resume: Sweep = std.json.decode(std.sys.Fs.read_text(cursor)?)?
+            if state.pins > 0 { assert incremental(state.pins)?.calls == state.pins }
+            // Recreate the crash boundary using the actual files from this run.
+            if !state.published { std.sys.Fs.write_atomic(path,prior)? }
+            if state.changed {
+                resume.pending[0].pushed_at = .Some("2026-01-02T00:00:00Z")
+                http.ClientStubCtrl.clear_routes()
+                workspace_routes(second,"second")
+                // The previous commit is still downloadable. Reusing a stale
+                // HEAD must fail the revision check even when every GET works.
+                workspace_files(first,"first")
+            }
+            std.sys.Fs.write_atomic(cursor,std.json.encode(resume))?
+            let before = std.sys.Fs.read_text(path)?
+            let recovered = incremental(6)?
+            let saved = std.sys.Fs.read_text(path)?
+            let finished: Sweep = std.json.decode(std.sys.Fs.read_text(cursor)?)?
+            assert finished.position == 1 && finished.pending.len() == 1
+            if state.changed {
+                assert recovered.calls == 5 && recovered.hits == 0 && recovered.updated == 1
+                assert complete_workspace(std.json.decode(saved)?,second,"second")
+            } else {
+                if state.published {
+                    assert recovered.calls == 0 && recovered.unchanged == 1 && recovered.updated == 0
+                    assert saved == before
+                } else {
+                    assert recovered.calls == 5 - state.pins && recovered.hits == state.pins
+                    assert recovered.updated == 1
+                }
+                assert complete_workspace(std.json.decode(saved)?,first,"first")
+            }
+        }
+    }
+}

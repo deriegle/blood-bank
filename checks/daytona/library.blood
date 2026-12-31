@@ -1,0 +1,83 @@
+namespace pilot
+
+@derive(std.Json)
+priv struct Unit {
+    name: str
+    repo: str
+    path: str
+    sha: str
+    digest: str
+    tag: str
+    deps: Vec<str>
+}
+
+// Only reviewed catalog members can supply source. Workspace dependencies
+// must share a commit. Cross-repository Git pins are checked in the guest.
+priv fn libraries(raw: str, mut groups: Vec<Group>) fails { std.Malformed, std.json.Bad } {
+    let units: Map<str,Unit> = Map.new()
+    let active = false
+    for group in groups {
+        let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+        if src.name.is_empty() { continue }
+        active = active || src.library
+        let t = group.targets[0]
+        require(!units.contains(src.name))?
+        units.insert(src.name.clone(),Unit { name: src.name.clone(), repo: src.repo.clone(), path: src.path.clone(),
+            sha: t.sha.clone(), digest: t.archive_sha256.clone(), tag: t.version.clone(), deps: src.deps.clone() })
+    }
+    if !active { return }
+    let sdk = target()
+    let graph = catalog_graph(raw,sdk)?
+    for group in mut groups {
+        let .Some(src) = group.community.clone() else { fail std.Malformed { at: 0 } }
+        if !src.library { continue }
+        let names: Vec<str> = [src.name.clone()]
+        let bundled: Vec<Target> = []
+        let i: u64 = 0
+        while i<names.len() {
+            let name = names[i]
+            i+=1
+            if units.lookup(name) is .Some(unit) {
+                require(unit.repo.split("/")[0]==src.repo.split("/")[0])?
+                if unit.repo==src.repo { require(unit.sha==group.targets[0].sha)? }
+                for m in graph { require(m.id!=name)? }
+                group.units.push(unit.clone())
+                for dep in unit.deps { if !names.contains(dep) { names.push(dep.clone()) } }
+            } else { bundled.push(official_target(name,sdk)?) }
+        }
+        group.paths = closure(graph,bundled)?
+        let identity = std.json.encode(group.units)
+        let hash = std.enc.hex_32(std.crypto.sha256("$identity:${sdk.archive_sha256}"))
+        group.targets[0].contract = "community-v1:${src.repo}/${src.path}:production-v1:$hash"
+    }
+}
+
+priv fn library_probe(group: Group, script: str) -> str {
+    let members = group.paths.clone()
+    let lines: Vec<str> = [script.clone()]
+    if !members.is_empty() {
+        let sdk = target()
+        lines.push("echo '${sdk.archive_sha256}  /tmp/official.tgz' | sha256sum -c -")
+        lines.push("tar -xzf /tmp/official.tgz --strip-components=1 blood-${sdk.sha}/pkg")
+    }
+    for i in 0..group.units.len() {
+        let u = group.units[i]
+        let archive = if u.sha==group.targets[0].sha { "blood" } else { u.sha.clone() }
+        let root = "${u.repo.split("/")[1]}-${u.sha}"
+        lines.push("member $archive ${u.digest} $root '${u.path}' lib$i '${u.name}'")
+        members.push("lib$i")
+    }
+    for i in 0..group.units.len() {
+        let u = group.units[i]
+        for dep in group.units {
+            if u.repo!=dep.repo && u.deps.contains(dep.name) {
+                lines.push("link_git lib$i '${dep.name}' '${dep.repo}' '${dep.tag}' '${dep.path}'")
+            }
+        }
+        lines.push("! grep -q '[.]Git' lib$i/package.blood || exit 22")
+    }
+    members.push("control")
+    lines.push("echo 'Workspace { members: ${std.json.encode(members)} }' > workspace.blood")
+    lines.push("check_library")
+    std.text.join(lines,"\n")
+}

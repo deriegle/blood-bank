@@ -1,0 +1,66 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "blood-bank",
+  "workers_dev": false,
+  "preview_urls": false,
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true
+    },
+    "issues": { "enabled": false }
+  },
+  "version_metadata": { "binding": "VERSION" },
+  "containers": [{
+    "name": "blood-bank-origin",
+    "class_name": "BankOrigin",
+    "scheduling_policy": "durable_object",
+    "images": { "bank": { "dockerfile": "./Dockerfile" } }
+  }],
+  "durable_objects": {
+    "bindings": [{ "name": "BANK", "class_name": "BankOrigin" }]
+  },
+  "env": {
+    "local": {
+      "name": "blood-bank-local",
+      "workers_dev": false,
+      "preview_urls": false,
+      "version_metadata": { "binding": "VERSION" },
+      "containers": [{
+        "name": "blood-bank-local-origin",
+        "class_name": "BankOrigin",
+        "scheduling_policy": "durable_object",
+        "images": { "bank": { "dockerfile": "./Dockerfile" } }
+      }],
+      "durable_objects": {
+        "bindings": [{ "name": "BANK", "class_name": "BankOrigin" }]
+      },
+      "exports": { "BankOrigin": { "type": "durable-object", "storage": "sqlite" } },
+      "d1_databases": [{
+        "binding": "SUBMISSIONS",
+        "database_name": "bank-projects-local",
+        "database_id": "00000000-0000-0000-0000-000000000001"
+      }],
+      "ratelimits": [{
+        "name": "PROJECT_LIMIT", "namespace_id": "1001",
+        "simple": { "limit": 10, "period": 60 }
+      }],
+      "vars": {
+        "PROJECT_MODE": "local",
+        "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+        "TURNSTILE_SECRET": "1x0000000000000000000000000000000AA"
+      }
+    }
+  },
+  "exports": { "BankOrigin": { "type": "durable-object", "storage": "sqlite" } }
+}

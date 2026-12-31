@@ -1,0 +1,42 @@
+{
+  "search": {
+    "path": "/api/v1/search",
+    "description": "Check official and id. Filters use latest unless verifiedFor selects verified_tag.",
+    "parameters": {
+      "q": "Keywords, max 160 UTF-16 units",
+      "kind": "default (library + unknown), all, library, unknown, example, application, benchmark, test, internal",
+      "verifiedFor": "Exact compiler, e.g. 0.0.25. Use newest passing verified_tag as version.",
+      "capability": "Direct name, none (empty), unknown (undeclared), any (default)",
+      "page": "Starts at 1",
+      "per_page": {"default":12,"maximum":25},
+      "category": "Exact category",
+      "includeThirdParty": "true (default), false for official only",
+      "min_stars": "Repository stars >= integer",
+      "repo": "Exact owner/repo, ignore case",
+      "early": "Guide flag, true or false",
+      "ffi": "Declaration observed, true, false or any (default)",
+      "sort": ["featured","az","za","deps","stars"],
+      "author": "Exact owner, ignore case"
+    },
+    "returns": ["items","total","page","per_page","total_pages","categories"]
+  },
+  "package": {
+    "path": "/api/v1/packages/{id}.json",
+    "description": "If latest is null, omit version for default-branch manifest and observed_at.",
+    "parameters": {"version":"Tag, release or latest. Omit for all. Missing returns 404."},
+    "returns": ["package","relations","available_tags","context"],
+    "evidence": {
+      "package.kind": "Heuristic, see kind_reason",
+      "package.manifest": "Untagged. Optional revision SHA",
+      "versions[].documentation": "Untrusted source samples at SHA",
+      "versions[].compatibility": "Offline Linux x86-64 type check per compiler and SHA. Missing means unchecked. A library scope excludes tests and benchmarks. with_tests_status reports a separate workspace check when available.",
+      "relations": "Same revision direct, usedBy, unresolved and partial transitive permissions",
+      "context": "Cross-version dependency counts, not downloads"
+    }
+  },
+  "versions": {
+    "path": "/api/v1/versions/{id}.json",
+    "description": "Tagged history with SHAs",
+    "returns": ["id","versions","official"]
+  }
+}

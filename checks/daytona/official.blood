@@ -1,0 +1,273 @@
+namespace pilot
+
+// The site and planner share data/catalog.json. Only pinned official releases can run.
+// Catalog descriptions, manifests and third-party paths never enter commands.
+@derive(std.Json)
+priv struct Member { id: str, deps: Vec<str> }
+
+priv struct Group { targets: Vec<Target>, paths: Vec<str> = [], community: Option<Source> = .None, units: Vec<Unit> = [], uploads: Vec<Unit> = [], sdk_sources: bool = false }
+
+priv fn member_path(id: str) -> str fails { std.Malformed } {
+    for part in id.split(".") { require(atom(part,false))? }
+    if id == "blood_core" { "pkg/core" } else { "pkg/${id.replace(".","/")}" }
+}
+
+@derive(std.Json)
+priv struct Pin { compiler: str, sha: str, sdk_sha256: str, archive_sha256: str }
+
+priv fn hex_value(s: str, size: u64) -> bool {
+    for c in s.chars() { if !(c>=48 && c<=57 || c>=97 && c<=102) { return false } }
+    s.len()==size
+}
+
+priv fn stable(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len()!=3 { return false }
+    for part in parts {
+        if part.is_empty() || part.len()>9 || part.len()>1 && part.starts_with("0") { return false }
+        for c in part.chars() { if c<48 || c>57 { return false } }
+    }
+    true
+}
+
+priv fn pins() -> Vec<Pin> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let rows: Vec<Pin> = std.json.decode(std.sys.Fs.read_text("releases.json")?)?
+    let seen: Vec<str> = [target().compiler]
+    for row in rows {
+        require(stable(row.compiler) && !seen.contains(row.compiler) && hex_value(row.sha,40) &&
+            hex_value(row.sdk_sha256,64) && hex_value(row.archive_sha256,64))?
+        seen.push(row.compiler.clone())
+    }
+    rows
+}
+
+priv fn release(compiler: str) -> Target needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let t = target()
+    if compiler == t.compiler { return t }
+    for pin in pins()? {
+        if pin.compiler != compiler { continue }
+        t.compiler = compiler.clone()
+        t.version = "v$compiler"
+        t.sha = pin.sha.clone()
+        t.sdk_sha256 = pin.sdk_sha256.clone()
+        t.archive_sha256 = pin.archive_sha256.clone()
+        return t
+    }
+    fail std.Malformed { at: 0 }
+}
+
+priv fn official_target(id: str, pin: Target = target()) -> Target fails { std.Malformed } {
+    let t = pin.clone()
+    let compiler = t.compiler
+    if id == "csv" && compiler == "0.0.28" { return t }
+    t.id = id.clone()
+    let path = member_path(id)?
+    t.contract = "anomalyco/blood/$path:workspace-check:offline-empty-lock-v1"
+    t
+}
+
+priv fn catalog_graph(raw: str, pin: Target) -> Vec<Member> fails { std.json.Bad, std.Malformed } {
+    let packages = std.json.Cursor.new(raw).field("packages")?
+    let selected: Map<str,Member> = Map.new()
+    while true {
+        let .Some(item) = packages.next_elem()? else { break }
+        if !item.field("official")?.as_bool()? { continue }
+        let versions = item.field("versions")?
+        while true {
+            let .Some(v) = versions.next_elem()? else { break }
+            if v.field("tag")?.as_str()? != pin.version { continue }
+            let id = item.field("id")?.as_str()?
+            require(item.field("repo")?.as_str()? == "anomalyco/blood" &&
+                item.field("name")?.as_str()? == id && item.field("path")?.as_str()? == member_path(id)? &&
+                v.field("sha")?.as_str()? == pin.sha && !selected.contains(id))?
+            let deps: Vec<str> = v.field("dependencies")?.decode()?
+            if v.opt_field("test_dependencies")? is .Some(extra) {
+                let tests: Vec<str> = extra.decode()?
+                for dep in tests { if !deps.contains(dep) { deps.push(dep.clone()) } }
+            }
+            selected.insert(id.clone(),Member { id: move id, deps: move deps })
+        }
+    }
+    let ids = selected.keys()
+    require(!ids.is_empty())?
+    ids.sort()
+    let graph: Vec<Member> = []
+    for id in ids {
+        let .Some(m) = selected.lookup(id) else { fail std.Malformed { at: 0 } }
+        for dep in m.deps { require(selected.contains(dep))? }
+        graph.push(m.clone())
+    }
+    graph
+}
+
+priv fn official_graph(pin: Target) -> Vec<Member> needs { std.sys.Fs }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    catalog_graph(std.sys.Fs.read_text("../../data/catalog.json")?,pin)?
+}
+
+priv fn closure(graph: Vec<Member>, batch: Vec<Target>) -> Vec<str> fails { std.Malformed } {
+    let ids: Vec<str> = []
+    for t in batch { ids.push(t.id.clone()) }
+    let paths: Vec<str> = []
+    let i: u64 = 0
+    while i < ids.len() {
+        let found = false
+        for m in graph {
+            if m.id != ids[i] { continue }
+            require(!found)?
+            found = true
+            paths.push(member_path(m.id)?)
+            for dep in m.deps {
+                if !ids.contains(dep) { ids.push(dep.clone()) }
+            }
+        }
+        require(found)?
+        i += 1
+    }
+    paths
+}
+
+priv fn groups(graph: Vec<Member>, misses: Vec<Target>) -> Vec<Group> fails { std.Malformed } {
+    let out: Vec<Group> = []
+    let batch: Vec<Target> = []
+    // Keep the large UI dependency closure separate from smaller checks.
+    // ui.terminal also pulls in HTTP, TLS, image and regex.
+    let ui: Vec<Target> = []
+    let terminal: Vec<Target> = []
+    for t in misses {
+        if t.id == "csv" && t.compiler == "0.0.28" {
+            out.push(Group { targets: [t.clone()] })
+            continue
+        }
+        if t.id == "ui.terminal" { terminal.push(t.clone()); continue }
+        if t.id == "ui" || t.id.starts_with("ui.") { ui.push(t.clone()); continue }
+        batch.push(t.clone())
+        if batch.len() == 20 {
+            let paths = closure(graph,batch)?
+            out.push(Group { targets: move batch, paths: move paths })
+            batch = []
+        }
+    }
+    if !batch.is_empty() {
+        let paths = closure(graph,batch)?
+        out.push(Group { targets: move batch, paths: move paths })
+    }
+    for extra in [ui,terminal] {
+        if extra.is_empty() { continue }
+        let paths = closure(graph,extra)?
+        out.push(Group { targets: extra.clone(), paths: move paths })
+    }
+    require(out.len() <= 9)?
+    out
+}
+
+priv fn official_plan(compiler: str = "0.0.28") -> Vec<Group> needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let pin = release(compiler)?
+    let graph = official_graph(pin)?
+    let reused = prior_passes(pin)?
+    let entries = load_results("daytona",compiler)?
+    let misses: Vec<Target> = []
+    for member in graph {
+        if reused.contains(member.id) { continue }
+        let t = official_target(member.id,pin)?
+        if !entries.contains(key(t)) { misses.push(move t) }
+    }
+    let plan = groups(graph,misses)?
+    std.sys.Stdio.eprintln("Official v$compiler: ${graph.len()-misses.len()} cached, ${misses.len()} pending, ${plan.len()} groups")
+    plan
+}
+
+priv fn workspace_probe(paths: Vec<str>, t: Target) -> str {
+    // 0.0.25 supports offline locking but rejects the flag on check itself.
+    // Both invocations still run in the verified loopback-only namespace.
+    let check = if t.compiler == "0.0.25" { "blood check" } else { "blood check --offline" }
+    let entries = paths.clone()
+    entries.push("control")
+    let members = std.json.encode(entries)
+    std.text.join([
+        "set -euo pipefail", "umask 077", "[[ $(id -u) != 0 && $(uname -m) == x86_64 ]]",
+        "ulimit -c 0", "ulimit -n 128", "ulimit -f 262144", "ulimit -u 64",
+        "export HOME", "HOME=$(mktemp -d)", "mkdir \"$$HOME/work\"", "cd \"$$HOME/work\"",
+        "[[ $(blood --version) == 'blood ${t.compiler} '* ]]",
+        "tar -xz --no-same-owner --no-same-permissions --strip-components=1 -f /tmp/blood.tgz blood-${t.sha}/pkg",
+        "[[ -z $(find pkg ! -type f ! -type d -print -quit) ]]",
+        "mkdir control",
+        r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#,
+        "echo 'namespace bank_control' > control/main.blood",
+        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood",
+        "echo 'Workspace { members: $members }' > workspace.blood",
+        "blood pkg lock --offline",
+        r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
+        "status=0", "$check || status=$?", "[[ $$status == 1 ]]",
+        "sed -i 's/MissingType/u64/' control/main.blood",
+        "$check || exit $?"
+    ],"\n")
+}
+
+// Export only the existing public evidence fields. Neither VM metadata nor
+// source archives belong in the website image. Refuse partial releases.
+@derive(std.Json)
+priv struct PublicCheck {
+    id: str
+    sha: str
+    status: str
+    checked_at: str
+    platform: str
+    compiler: str
+    lock_sha256: str
+    harness: str
+    @std.Json(omit_empty)
+    scope: str = ""
+    @std.Json(omit_empty)
+    with_tests_status: str = ""
+}
+
+// The original pilot remains independently published in data/checks.json.
+priv fn prior_passes(pin: Target) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let ids: Vec<str> = []
+    if pin.compiler == "0.0.25" {
+        let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/checks.json")?)?
+        for row in rows {
+            if row.compiler == pin.compiler && row.sha == pin.sha && row.platform == pin.platform && row.status == "passed" {
+                ids.push(row.id.clone())
+            }
+        }
+    }
+    ids
+}
+
+priv fn public_row(t: Target, record: Record, scope: str = "", with_tests: str = "") -> str {
+    let lock = "${t.archive_sha256}\n${t.sha}\n${t.id}\nLock{deps:[]}\n"
+    std.json.encode(PublicCheck {
+        id: t.id.clone(), sha: t.sha.clone(), status: record.status.clone(),
+        checked_at: record.checked_at.clone(), platform: t.platform.clone(), compiler: t.compiler.clone(),
+        lock_sha256: std.enc.hex_32(std.crypto.sha256(lock)),
+        harness: std.enc.hex_32(std.crypto.sha256(t.contract)),
+        scope: scope.clone(), with_tests_status: with_tests.clone()
+    })
+}
+
+priv fn release_rows(compiler: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let pin = release(compiler)?
+    let graph = official_graph(pin)?
+    let reused = prior_passes(pin)?
+    let entries = load_results("daytona",compiler)?
+    let rows: Vec<str> = []
+    for member in graph {
+        if reused.contains(member.id) { continue }
+        let t = official_target(member.id,pin)?
+        let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: rows.len() } }
+        rows.push(public_row(t,record))
+    }
+    rows
+}
+
+priv fn official_report() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let rows = release_rows("0.0.28")?
+    for pin in pins()? {
+        for row in release_rows(pin.compiler)? { rows.push(row.clone()) }
+    }
+    let body = std.text.join(rows,",\n  ")
+    "[\n  $body\n]\n"
+}

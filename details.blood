@@ -1,0 +1,125 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Link { id: str, name: str }
+
+@derive(std.Json)
+priv struct Relations {
+    id: str
+    tag: str
+    direct: Vec<Link>
+    usedBy: Vec<Link>
+    unresolved: Vec<str> = []
+    transitive: Vec<Link> = []
+}
+
+priv fn related(catalog: records.Catalog, p: records.Library, v: records.Revision) -> Relations {
+    let result = Relations { id: p.id.clone(), tag: v.tag.clone(), direct: [], usedBy: [] }
+    let targets: Map<str,str> = Map.new()
+    for other in catalog.packages {
+        if p.repo != other.repo { continue }
+        for rev in other.versions {
+            if rev.tag != v.tag || rev.sha != v.sha { continue }
+            let id = if targets.contains(other.name) { "" } else { other.id.clone() }
+            targets.insert(other.name.clone(),move id)
+            if rev.dependencies.contains(p.name) {
+                result.usedBy.push(Link { id: other.id.clone(), name: other.name.clone() })
+            }
+            break
+        }
+    }
+    for dep in v.dependencies {
+        let id = targets.get_cloned(dep) ?? ""
+        if id.is_empty() { result.unresolved.push(dep.clone()); continue }
+        result.direct.push(Link { id: move id, name: dep.clone() })
+    }
+    // Follow only unambiguous dependencies pinned to this exact tree.
+    let queue = result.direct.clone()
+    let seen: Vec<str> = [p.id.clone()]
+    let i: u64 = 0
+    while i < queue.len() && i < 100 {
+        let next = queue[i].clone()
+        i += 1
+        if seen.contains(next.id) { continue }
+        seen.push(next.id.clone())
+        for other in catalog.packages {
+            if other.id != next.id { continue }
+            let .Some(rev) = revision_for(other,v.tag) else { break }
+            if rev.capabilities_declared && !rev.capabilities.is_empty() {
+                result.transitive.push(Link { id: next.id.clone(), name: std.text.join(rev.capabilities,", ") })
+            }
+            for dep in rev.dependencies {
+                let id = targets.get_cloned(dep) ?? ""
+                if !id.is_empty() && !seen.contains(id) && queue.len() < 100 { queue.push(Link { id: move id, name: dep.clone() }) }
+            }
+            break
+        }
+    }
+    result
+}
+
+priv struct Answer { status: u16, fields: str }
+
+priv fn error_response(status: u16, message: str) -> Answer {
+    Answer { status: status, fields: "\"error\":${std.json.encode(message)}" }
+}
+
+priv fn revision_for(p: records.Library, version: str) -> Option<records.Revision> {
+    for v in p.versions {
+        if version == "latest" || version == v.tag { return .Some(v.clone()) }
+    }
+    let numeric = records.numeric_tag(version)
+    if !numeric.is_empty() {
+        for v in p.versions { if numeric == records.numeric_tag(v.tag) { return .Some(v.clone()) } }
+    }
+    .None
+}
+
+priv fn details(index: Index, p: records.Library, raw: str) -> Answer {
+    let tags: Vec<str> = []
+    for v in p.versions { tags.push(v.tag.clone()) }
+    let item = p.clone()
+    if !raw.is_empty() {
+        let params = parameters(raw) ?? Map.new()
+        let version = params.get("version") ?? ""
+        if params.len() != 1 || version.trim().is_empty() { return error_response(400,"Expected a single nonempty version parameter.") }
+        item.versions = []
+        if revision_for(p,version) is .Some(v) { item.versions.push(move v) }
+        if item.versions.is_empty() { return error_response(404,"Version not found for this package.") }
+    }
+    let relations: Vec<Relations> = []
+    for v in item.versions { relations.push(related(index.catalog,p,v)) }
+    Answer { status: 200, fields: "\"context\":${std.json.encode(context_for(index,p))},\"package\":${std.json.encode(item)},\"available_tags\":${std.json.encode(tags)},\"relations\":${std.json.encode(relations)}" }
+}
+
+priv fn api(index: Index, path: str, raw: str) -> Answer {
+    if path == "/api/discovery" {
+        return Answer { status: 200, fields: "\"api_version\":\"v1\",\"method\":\"GET\",\"endpoints\":${index.endpoints},\"categories\":${index.categories},\"verified_compilers\":${std.json.encode(index.verified_compilers)},\"package_count\":${index.visible_count}" }
+    }
+    if path == "/api/v1/search" {
+        let fields = search(index,raw) ?? ""
+        if fields.is_empty() { return error_response(400,"Invalid search parameters. See /api/discovery for supported keys and limits.") }
+        return Answer { status: 200, fields: move fields }
+    }
+    let parts = path.split("/")
+    if parts.len() == 5 && parts[1] == "api" && parts[2] == "v1" && parts[4].ends_with(".json") {
+        let id = parts[4][0..parts[4].len() - 5].clone()
+        if index.by_id.get_cloned(id) is .Some(i) {
+            let p = index.catalog.packages[i]
+            if parts[3] == "packages" { return details(index,p,raw) }
+            if parts[3] == "versions" {
+                return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"official\":${p.official},\"versions\":${std.json.encode(p.versions)}" }
+            }
+        }
+    }
+    error_response(404,"Unknown endpoint or package")
+}
+
+test "API rejects unbounded access" {
+    let index = Index { catalog: records.Catalog { generated_at: "", packages: [] }, meta: "", categories: "[]", endpoints: "{}" }
+    assert api(index,"/api/v1/search","").status == 200
+    assert api(index,"/api/v1/index.json","").status == 404
+    for query in ["page=0","per_page=26","q=a&q=b","includeThirdParty=yes","sort=random","repo=no","min_stars=-1","unknown=x"] {
+        assert api(index,"/api/v1/search",query).status == 400
+    }
+}

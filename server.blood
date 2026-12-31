@@ -1,0 +1,107 @@
+namespace bank
+
+priv struct Asset { mime: str, body: Vec<u8> }
+
+priv fn mime(path: str) -> str {
+    if path.ends_with(".html") { return "text/html; charset=utf-8" }
+    if path.ends_with(".css") { return "text/css; charset=utf-8" }
+    if path.ends_with(".js") { return "text/javascript; charset=utf-8" }
+    if path.ends_with(".svg") { return "image/svg+xml" }
+    if path.ends_with(".png") { return "image/png" }
+    if path.ends_with(".webp") { return "image/webp" }
+    if path.ends_with(".woff2") { return "font/woff2" }
+    if path.ends_with(".txt") { return "text/plain; charset=utf-8" }
+    ""
+}
+
+// Build an allowlist at startup. A request never supplies a filesystem path.
+priv fn assets(mut files: Map<str,Asset>, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for entry in std.sys.Fs.list("web$dir")? {
+        if entry.hidden || entry.name.starts_with(".") { continue }
+        let path = "$dir/${entry.name}"
+        if entry.kind == .Dir { assets(mut files,path)? }
+        else if entry.kind == .File && !mime(path).is_empty() {
+            files.insert(path.clone(), Asset { mime: mime(path), body: std.sys.Fs.read("web$path")? })
+        }
+    }
+}
+
+priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, container: bool): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get,"/",0)?
+        b.add(.Post,"/api/v1/projects",1)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let path = std.text.from_utf8_slice(req.path()) ?? ""
+        let read = req.method() == .Get || req.method() == .Head
+        if read && path == "/api/v1/projects/config" {
+            return http.Response.text(200,r#"{"mode":"preview"}"#)
+                .with_content_type("application/json; charset=utf-8")
+                .with_header("Cache-Control","no-store")
+        }
+        if path == "/api/v1/projects" {
+            let media = req.header("Content-Type") ?? ""
+            let persist = container && (req.header("X-Bank-Storage") ?? "") == "d1"
+            let answer = project_answer(req.method(),media,req.body_bytes(),persist)
+            let response = http.Response.text(answer.status,"{${answer.fields}}")
+                .with_content_type("application/json; charset=utf-8")
+                .with_header("Cache-Control","no-store")
+            if answer.status == 405 { return response.with_header("Allow","POST") }
+            return response
+        }
+        if path.starts_with("/api/") {
+            let raw = std.text.from_utf8_slice(req.query()) ?? "%"
+            let answer = if read { api(index,path,raw) } else { error_response(405,"Read-only API") }
+            let response = http.Response.text(answer.status,"{${index.meta},${answer.fields}}")
+                .with_content_type("application/json; charset=utf-8")
+                .with_header("Access-Control-Allow-Origin","*")
+                .with_header("Cache-Control","no-cache")
+            if !read { return response.with_header("Allow","GET, HEAD") }
+            return response
+        }
+        if !read { return http.Response.text(405,"Read only").with_header("Allow","GET, HEAD") }
+        if path == "/" || path == "/index.html" || path == "/search" || path == "/authors" || path == "/projects" || path.starts_with("/package/") {
+            let restore = (req.header("HX-History-Restore-Request") ?? "") == "true"
+            let fragment = (req.header("HX-Request") ?? "") == "true" && !restore
+            let raw = std.text.from_utf8_slice(req.query()) ?? "%"
+            let templates = if fragment || restore { "" } else { navigation(index,site,path,raw) }
+            return page_response(site,page_for(index,site,path,raw),fragment,templates)
+        }
+        let .Some(file) = files.get_cloned(path) else { return http.Response.text(404,"Not found") }
+        http.Response.bytes(200,move file.body).with_content_type(file.mime)
+            .with_header("X-Content-Type-Options","nosniff")
+            .with_header("Cache-Control","no-cache")
+    }
+}
+
+priv fn load_index() -> Index needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let endpoints = std.sys.Fs.read_text("data/endpoints.json")?
+    let _ = std.json.Doc.parse(endpoints)?
+    let census = if std.sys.Fs.exists("data/census.json")? { std.sys.Fs.read_text("data/census.json")? } else { "" }
+    let checks = if std.sys.Fs.exists("data/checks.json")? { std.sys.Fs.read_text("data/checks.json")? } else { "[]" }
+    build_index(std.sys.Fs.read_text("data/catalog.json")?,endpoints,IndexData { census: move census, checks: move checks, official_checks: std.sys.Fs.read_text("data/official-checks.json")?, community_checks: std.sys.Fs.read_text("data/community-checks.json")? })?
+}
+
+priv fn load_assets() -> Map<str,Asset> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let files: Map<str,Asset> = Map.new()
+    assets(mut files,"")?
+    if !files.contains("/index.html") { fail std.Malformed { at: 0 } }
+    let skill = Asset { mime: "text/markdown; charset=utf-8", body: std.sys.Fs.read("skills/blood-bank/SKILL.md")? }
+    files.insert("/SKILL.md",skill.clone())
+    files.insert("/skills/blood-bank/SKILL.md",move skill)
+    files
+}
+
+priv fn serve(port: u16, container: bool) needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
+    let index = load_index()?
+    let files = load_assets()?
+    let host = if container { "0.0.0.0" } else { "127.0.0.1" }
+    std.sys.Stdio.eprintln("Serving ${index.catalog.packages.len()} packages at http://$host:$port")
+    let templates = site(index)?
+    provide { Web(move templates,move index,move files,container) } {
+        if container {
+            http.serve_with(port,http.ServeOptions { addr: http.ANY_ADDR },|_ms: u64| -> http.TickAction { http.TickAction.Continue })?
+        } else { http.serve(port)? }
+    }
+}

@@ -1,0 +1,32 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Coverage {
+    official: u64 = 0
+    community: u64 = 0
+    official_described: u64 = 0
+    community_described: u64 = 0
+    official_tagged: u64 = 0
+    community_tagged: u64 = 0
+    community_sources: Map<str,u64>
+}
+
+priv fn coverage(catalog: records.Catalog) -> Coverage {
+    let result = Coverage { community_sources: Map.new() }
+    for p in catalog.packages {
+        if p.official {
+            result.official += 1
+            if !p.description.is_empty() { result.official_described += 1 }
+            if !p.versions.is_empty() { result.official_tagged += 1 }
+        } else {
+            result.community += 1
+            if !p.versions.is_empty() { result.community_tagged += 1 }
+            if p.description.is_empty() { continue }
+            result.community_described += 1
+            let method = if p.manifest is .Some(m) { m.description_source.clone() } else { "curated" }
+            let count = result.community_sources.get(method) ?? 0
+            result.community_sources.insert(move method,count + 1)
+        }
+    }
+    result
+}

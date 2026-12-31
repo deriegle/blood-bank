@@ -1,0 +1,196 @@
+namespace indexer
+
+priv struct Guide { category: str, description: str, early: bool }
+
+priv fn guide(source: str) -> Map<str,Guide> {
+    let docs: Map<str,Guide> = Map.new()
+    let section = ""
+    for line in std.text.lines(source) {
+        if line.starts_with("## ") { section = line[3..line.len()].clone() }
+        if section.is_empty() || !line.starts_with("- `") { continue }
+        let halves = std.text.splitn(line,": ",2)
+        if halves.len() != 2 { continue }
+        let names = halves[0].split("`")
+        for i in 0..names.len() {
+            if i % 2 == 1 && records.slug(names[i]) {
+                docs.insert(names[i].clone(), Guide {
+                    category: section.clone(), early: halves[0].contains("(early)"),
+                    description: std.text.replace(halves[1],"`","")
+                })
+            }
+        }
+    }
+    docs
+}
+
+priv fn newest(a: Tag, b: Tag) -> Ordering {
+    let x = records.numeric_tag(a.name).split(".")
+    let y = records.numeric_tag(b.name).split(".")
+    for i in 0..3 {
+        let left = std.num.parse_u64(x[i]) ?? 0
+        let right = std.num.parse_u64(y[i]) ?? 0
+        if left > right { return .Less }
+        if left < right { return .Greater }
+    }
+    .Equal
+}
+
+priv fn revision(snapshot: Snapshot, tag: Tag, record: records.Manifest) -> records.Revision {
+    let url = ""
+    let published = ""
+    for release in snapshot.releases {
+        if release.tag == tag.name && !release.prerelease {
+            url = release.url.clone()
+            published = release.published_at.clone()
+        }
+    }
+    records.Revision {
+        tag: tag.name.clone(), sha: tag.sha.clone(), release_url: move url, published_at: move published,
+        dependencies: record.dependencies.clone(), test_dependencies: record.test_dependencies.clone(), capabilities: record.capabilities.clone(),
+        capabilities_declared: record.capabilities_declared, ffi: record.ffi
+    }
+}
+
+priv fn source_manifest(repo: str, sha: str, path: str) -> records.Manifest needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.Malformed } {
+    if !records.valid(repo) || !records.commit_id(sha) || !records.safe_path(path) { fail std.Malformed { at: 0 } }
+    let file = if path.is_empty() { "package.blood" } else { "$path/package.blood" }
+    let body = download("https://raw.githubusercontent.com/$repo/$sha/$file",262144,"")?
+    let record = records.parse_manifest(body)
+    if record.name.is_empty() { fail std.Malformed { at: 0 } }
+    record
+}
+
+priv fn pins(entry: records.Library, snapshot: Snapshot) -> Vec<Tag> fails { std.Malformed } {
+    let .Some(id) = entry.repository_id else { fail std.Malformed { at: 0 } }
+    if entry.official || id==0 || entry.repo != snapshot.repo || id != snapshot.id || entry.versions.is_empty() ||
+        !records.slug(entry.name) || !records.safe_path(entry.path) { fail std.Malformed { at: 0 } }
+    let tags: Map<str,str> = Map.new()
+    for v in entry.versions { tags.insert(v.tag.clone(),v.sha.clone()) }
+    let result: Vec<Tag> = []
+    for tag in snapshot.tags {
+        let .Some(expected) = tags.lookup(tag.name) else { continue }
+        if records.numeric_tag(tag.name).is_empty() || !records.commit_id(tag.sha) || expected != tag.sha { fail std.Malformed { at: 0 } }
+        result.push(tag.clone())
+    }
+    if result.len() != entry.versions.len() { fail std.Malformed { at: 0 } }
+    result.sort_by({ a,b => newest(a,b) })
+    result
+}
+
+priv fn community(entry: records.Library) -> records.Library needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.json.Bad, std.Malformed } {
+    if !records.valid(entry.repo) { fail std.Malformed { at: 0 } }
+    let snapshot = scan(entry.repo)?
+    let tags = pins(entry,snapshot)?
+    let item = entry.clone()
+    item.stars = snapshot.stars
+    item.versions = []
+    for tag in tags {
+        let record = source_manifest(entry.repo,tag.sha,entry.path)?
+        if record.name != entry.name { fail std.Malformed { at: 0 } }
+        item.versions.push(revision(snapshot,tag,record))
+    }
+    item
+}
+
+// A blob shared by multiple tags only needs one download and parse per refresh.
+priv fn collect_tag(snapshot: Snapshot, tag: Tag, latest: bool, docs: Map<str,Guide>, mut cache: Map<str,records.Manifest>, mut packages: Map<str,records.Library>) needs { http.Client } fails { http.ClientError, http.InvalidHeader, std.json.Bad, std.Malformed } {
+    let body = fetch("${snapshot.repo}/git/trees/${tag.sha}?recursive=1")?
+    let root = std.json.Cursor.new(body)
+    if root.field("truncated")?.as_bool()? { fail std.Malformed { at: 0 } }
+    let tree = root.field("tree")?
+    let found = false
+    while true {
+        let .Some(file) = tree.next_elem()? else { break }
+        let filename = file.field("path")?.as_str()?
+        if !filename.starts_with("pkg/") || !filename.ends_with("/package.blood") || file.field("mode")?.as_str()? != "100644" || file.field("type")?.as_str()? != "blob" { continue }
+        let path = filename[0..filename.len() - "/package.blood".len()].clone()
+        let oid = file.field("sha")?.as_str()?
+        if !records.commit_id(oid) { fail std.Malformed { at: 0 } }
+        if !cache.contains(oid) {
+            cache.insert(oid.clone(),source_manifest(snapshot.repo,tag.sha,path)?)
+        }
+        let .Some(record) = cache.get_cloned(oid) else { fail std.Malformed { at: 0 } }
+        let name = record.name
+        let .Some(doc) = docs.get_cloned(name) else { continue }
+        if latest {
+            if packages.contains(name) { fail std.Malformed { at: 0 } }
+            packages.insert(name.clone(), records.Library {
+                id: name.clone(), name: name.clone(), repo: snapshot.repo.clone(), stars: snapshot.stars,
+                path: path.clone(), category: doc.category.clone(), description: doc.description.clone(),
+                official: true, early: .Some(doc.early), versions: []
+            })
+        }
+        let .Some(p) = packages.get_cloned(name) else { continue }
+        if p.path != path { continue }
+        p.versions.push(revision(snapshot,tag,record))
+        packages.insert(name.clone(),move p)
+        found = true
+    }
+    if !found || (latest && packages.len() != docs.len()) { fail std.Malformed { at: 0 } }
+}
+
+priv fn official(snapshot: Snapshot) -> Vec<records.Library> needs { http.Client, std.sys.Stdio } fails { http.ClientError, http.InvalidHeader, std.json.Bad, std.Malformed } {
+    if snapshot.repo != "anomalyco/blood" { fail std.Malformed { at: 0 } }
+    let tags: Vec<Tag> = []
+    for tag in snapshot.tags {
+        if tag.name.starts_with("v") && !records.numeric_tag(tag.name).is_empty() {
+            if !records.commit_id(tag.sha) { fail std.Malformed { at: 0 } }
+            tags.push(tag.clone())
+        }
+    }
+    if tags.is_empty() { fail std.Malformed { at: 0 } }
+    tags.sort_by({ a,b => newest(a,b) })
+    let docs = guide(download("https://raw.githubusercontent.com/anomalyco/blood/${tags[0].sha}/pkg/README.md",1048576,"")?)
+    let cache: Map<str,records.Manifest> = Map.new()
+    let packages: Map<str,records.Library> = Map.new()
+    for i in 0..tags.len() {
+        std.sys.Stdio.eprintln("Reading ${tags[i].name}")
+        collect_tag(snapshot,tags[i],i == 0,docs,mut cache,mut packages)?
+    }
+    let names = packages.keys()
+    names.sort()
+    let result: Vec<records.Library> = []
+    for name in names { if packages.get_cloned(name) is .Some(item) { result.push(move item) } }
+    result
+}
+
+priv fn refresh(output: str) needs { http.Client, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.json.Bad, std.Malformed } {
+    let packages = official(scan("anomalyco/blood")?)?
+    // A full refresh must not erase separately indexed Git tags or their evidence.
+    let prior = records.decode_catalog(std.sys.Fs.read_text("data/catalog.json")?)?
+    for old in prior.packages {
+        if !old.official && old.repository_id.is_some() { packages.push(community(old)?) }
+        let matched = false
+        for i in 0..packages.len() {
+            if packages[i].id != old.id { continue }
+            if packages[i].repo != old.repo || packages[i].path != old.path || packages[i].official != old.official { fail std.Malformed { at: i } }
+            matched = true
+            for previous in old.versions {
+                for j in 0..packages[i].versions.len() {
+                    if packages[i].versions[j].tag != previous.tag { continue }
+                    if packages[i].versions[j].sha != previous.sha { fail std.Malformed { at: j } }
+                    packages[i].versions[j].documentation = previous.documentation.clone()
+                    packages[i].versions[j].probe = previous.probe.clone()
+                }
+            }
+            break
+        }
+        if !matched {
+            if !old.id.starts_with("gh-") && !old.official { fail std.Malformed { at: 0 } }
+            packages.push(old.clone())
+        }
+    }
+    let catalog = records.Catalog { generated_at: std.time.format_rfc3339(std.sys.Clock.wall()), packages: move packages }
+    records.validate(catalog)?
+    let body = std.json.encode(catalog)
+    std.sys.Fs.write_atomic(output,"$body\n")?
+    std.sys.Stdio.eprintln("Saved ${catalog.packages.len()} packages to $output")
+}
+
+test "package guide, grouped entries and numeric ordering" {
+    let docs = guide("## Formats\n- `proto`, `proto.gen` (early): a `format`: text\n")
+    assert docs.len() == 2
+    assert docs.get("proto.gen")?.early
+    assert docs.get("proto")?.description == "a format: text"
+    assert newest(Tag { name: "v1.10.0", sha: "" },Tag { name: "v1.9.2", sha: "" }) is .Less
+}

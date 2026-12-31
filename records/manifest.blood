@@ -1,0 +1,163 @@
+namespace records
+
+// Read only the literal metadata used by the official repository. Never run
+// a package or fetch its dependencies while collecting catalog entries.
+@derive(std.Json)
+pub struct Manifest {
+    name: str
+    dependencies: Vec<str>
+    @std.Json(omit_empty)
+    test_dependencies: Vec<str> = []
+    capabilities: Vec<str>
+    capabilities_declared: bool
+    ffi: bool
+    @std.Json(omit_empty)
+    version: str = ""
+    @std.Json(omit_empty)
+    entry: str = ""
+    @std.Json(omit_empty)
+    description: str = ""
+    @std.Json(omit_empty)
+    description_source: str = ""
+    @std.Json(omit_empty)
+    revision: str = ""
+    @std.Json(omit_empty)
+    blood_deps: Vec<str> = []
+}
+
+pub fn tokens(source: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let i: u64 = 0
+    while i < source.len() {
+        let start = i
+        let c = source.byte(i)
+        i += 1
+        if c == 46 && !words.is_empty() && words[words.len() - 1] == "source" { words.push(".") }
+        if c <= 32 || c == 44 || c == 58 || c == 46 { continue }
+        if c == 47 && i < source.len() && source.byte(i) == 47 {
+            while i < source.len() && source.byte(i) != 10 { i += 1 }
+            continue
+        }
+        if c == 34 {
+            while i < source.len() && source.byte(i) != 34 {
+                if source.byte(i) == 92 && i + 1 < source.len() { i += 1 }
+                i += 1
+            }
+            if i < source.len() { i += 1 }
+        } else if c != 91 && c != 93 && c != 123 && c != 125 {
+            while i < source.len() {
+                let next = source.byte(i)
+                if next <= 32 || next == 44 || next == 58 || next == 46 || next == 91 || next == 93 || next == 123 || next == 125 || next == 34 || next == 47 { break }
+                i += 1
+            }
+        }
+        words.push(source[start..i].clone())
+    }
+    words
+}
+
+pub fn parse_manifest(source: str) -> Manifest {
+    let record = Manifest { name: "", dependencies: [], capabilities: [], capabilities_declared: false, ffi: false }
+    let depth: u64 = 0
+    let field = ""
+    let next_name = false
+    let direct = ""
+    let origin = ""
+    let bundled = false
+    for word in tokens(source) {
+        if word == "{" || word == "[" {
+            depth += 1
+        } else if word == "}" || word == "]" {
+            if depth == 3 && field == "deps" {
+                if bundled && !direct.is_empty() { record.blood_deps.push(direct.clone()) }
+                direct = ""
+                origin = ""
+                bundled = false
+            }
+            if depth > 0 { depth -= 1 }
+            if depth == 1 { field = "" }
+        } else if next_name {
+            if word.len() > 2 && word.byte(0) == 34 && word.byte(word.len() - 1) == 34 {
+                let name = word[1..word.len() - 1].clone()
+                if depth == 1 { record.name = move name }
+                else if field == "test_deps" { record.test_dependencies.push(move name) }
+                else { direct = name.clone(); record.dependencies.push(move name) }
+            }
+            next_name = false
+        } else if depth == 1 && word.starts_with("\"") {
+            let literal: str = std.json.decode(word) ?? ""
+            if field == "description" && !literal.contains("$") {
+                record.description = clean_summary(literal)
+                if !record.description.is_empty() { record.description_source = "manifest" }
+            }
+            if field == "entry" { record.entry = literal.clone() }
+            if field == "version" { record.version = literal.clone() }
+            field = ""
+        } else if depth == 1 {
+            field = word.clone()
+            next_name = word == "name"
+            if word == "caps" { record.capabilities_declared = true }
+            if word == "ffi" { record.ffi = true }
+        } else if depth == 2 && field == "caps" {
+            record.capabilities.push(word.clone())
+        } else if depth == 3 && field == "test_deps" {
+            next_name = word == "name"
+        } else if depth == 3 && field == "deps" {
+            next_name = word == "name"
+            if origin == "." && word == "Blood" { bundled = true }
+            origin = if word == "source" || (origin == "source" && word == ".") { word.clone() } else { "" }
+        }
+    }
+    record
+}
+
+test "only direct dependencies and explicit package capabilities" {
+    let item = parse_manifest("""
+    // Package { name: "ignore" }
+    Package {
+        name: "app"
+        caps: [.Net, .Fs]
+        test_caps: [.Random]
+        deps: [Dep { name: "tls.io", caps: [.Clock] } Dep { name: "csv" }]
+        test_deps: [Dep { name: "verify" }]
+        ffi: Ffi {}
+    }
+    """)
+    assert item.name == "app"
+    assert item.dependencies == ["tls.io", "csv"]
+    assert item.test_dependencies == ["verify"]
+    assert item.capabilities == ["Net", "Fs"]
+    assert item.capabilities_declared
+    assert item.ffi
+}
+
+test "omitted capabilities differ from explicit empty list" {
+    assert !parse_manifest("Package { name: \"x\" }").capabilities_declared
+    assert parse_manifest("Package { name: \"x\", caps: [] }").capabilities_declared
+}
+
+// Summaries are inert, short, single-line text. Never turn metadata into HTML.
+pub fn clean_summary(value: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let space = false
+    if value.contains("<") || value.contains(">") || value.contains("![") || value.contains("](") { return "" }
+    for i in 0..value.len() {
+        let c = value.byte(i)
+        if c <= 32 || c == 127 { space = true; continue }
+        if c == 42 || c == 96 { continue }
+        if space && out.len() > 0 { out.push_byte(32) }
+        space = false
+        out.push_byte(c)
+        if out.len() >= 240 && value.is_char_boundary(i + 1) { break }
+    }
+    out.to_str() ?? ""
+}
+
+test "literal metadata ignores platform specific descriptions and dependencies" {
+    let m = parse_manifest(r#"Package { name: "p" version: "1.2.3" entry: "p.main" description: "Fast **Unicode**  café" windows: Windows { description: "ignore" } deps: [Dep { name: "test" version: "2" }] }"#)
+    assert m.description == "Fast Unicode café"
+    assert m.version == "1.2.3" && m.entry == "p.main"
+    assert m.description_source == "manifest"
+    assert clean_summary("<script>bad</script>").is_empty()
+    assert clean_summary("![logo](https://invalid)").is_empty()
+}

@@ -1,0 +1,134 @@
+name: Check Blood Bank
+
+on:
+  workflow_call:
+    inputs:
+      refresh:
+        description: 'Rebuild catalog from public upstream data'
+        type: boolean
+        default: false
+    outputs:
+      snapshot:
+        description: Verified public snapshot identifier
+        value: ${{ jobs.build.outputs.snapshot }}
+      publish:
+        description: The staged data changed
+        value: ${{ jobs.build.outputs.publish }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bank-catalog-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Blood tests, lint and build
+    runs-on: ubuntu-24.04
+    outputs:
+      publish: ${{ steps.candidate.outputs.changed }}
+      snapshot: ${{ steps.verify.outputs.snapshot }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Blood release
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir blood-sdk
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-linux-x86_64.tar.gz \
+            -o blood.tar.gz
+          echo '6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz' | sha256sum --check
+          tar -xzf blood.tar.gz -C blood-sdk
+          echo "$RUNNER_TEMP/blood-sdk" >> "$GITHUB_PATH"
+      - name: Fetch locked dependencies
+        run: |
+          blood --version
+          blood pkg fetch
+          git diff --exit-code -- workspace.blood package.blood records/package.blood indexer/package.blood package.lock
+      - name: Test in development and guarded release modes
+        run: |
+          blood test
+          blood test --release --guard
+      - name: Check types, ownership, lint and dead code
+        run: |
+          blood check
+          blood lint --dead --entry bank.main --entry indexer.main
+      - name: Compile independent server and catalog commands
+        run: |
+          blood build bank.main -o bank
+          blood build indexer.main -o bank-index
+          bash tests/package-boundary.sh
+      - name: Test publication safeguards and compatibility planner offline
+        run: |
+          bash tests/catalog-publication.sh
+          bash tests/compatibility.sh
+      - name: Check Daytona pilot and lifecycle models without provisioning a VM
+        working-directory: checks/daytona
+        run: |
+          blood pkg fetch
+          git diff --exit-code -- package.blood package.lock
+          blood test
+          blood check
+          blood lint --dead --entry pilot.main
+          blood build -o "$RUNNER_TEMP/pilot"
+          "$RUNNER_TEMP/pilot" plan
+          "$RUNNER_TEMP/pilot" plan official
+          for compiler in 0.0.25 0.0.26 0.0.27; do "$RUNNER_TEMP/pilot" plan official "$compiler"; done
+          "$RUNNER_TEMP/pilot" export official > "$RUNNER_TEMP/official-checks.json"
+          cmp ../../data/official-checks.json "$RUNNER_TEMP/official-checks.json"
+          "$RUNNER_TEMP/pilot" plan community
+          "$RUNNER_TEMP/pilot" export community > "$RUNNER_TEMP/community-checks.json"
+          cmp ../../data/community-checks.json "$RUNNER_TEMP/community-checks.json"
+      - name: Test release proposals against an offline Git remote
+        run: bash tests/release-update.sh "$RUNNER_TEMP/pilot"
+      - name: Restore trusted incremental crawl state
+        if: github.ref == 'refs/heads/main' && inputs.refresh
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: data/census-cache
+          key: census-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: census-v1-
+      - name: Stage and verify public upstream changes
+        id: candidate
+        if: github.ref == 'refs/heads/main' && inputs.refresh
+        run: bash scripts/catalog-candidate.sh refresh
+      - name: Save sanitized observations and cooldowns
+        if: always() && github.ref == 'refs/heads/main' && inputs.refresh
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: data/census-cache
+          key: census-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Transfer reviewed-input candidate to publisher
+        if: steps.candidate.outputs.changed == 'true' && github.event.repository.private && vars.BANK_CATALOG_PR == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-${{ github.run_attempt }}
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            data/catalog.json
+            data/census.json
+      - name: Verify the catalog, API and assets
+        id: verify
+        run: |
+          ./bank verify
+          snapshot=$(./bank report | jq -er '.snapshot_id | select(test("^[a-f0-9]{64}$"))')
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: inputs.refresh
+        with:
+          node-version: 24
+      - name: Check website journeys
+        if: inputs.refresh
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+          ./bank serve &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:4173/api/discovery >/dev/null
+          npm run test:browser

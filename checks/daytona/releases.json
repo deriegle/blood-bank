@@ -1,0 +1,20 @@
+[
+  {
+    "compiler": "0.0.27",
+    "sha": "635fdfc3b31d20361847ba01d5da6d3fd8193937",
+    "sdk_sha256": "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a",
+    "archive_sha256": "3ee75624f7cc9f10e8790c4fe3839314e252ad5e0d8a8aa97f00e43e10f960ba"
+  },
+  {
+    "compiler": "0.0.26",
+    "sha": "5e39bf1df33b6f948a10ad29dc8060682bf0233d",
+    "sdk_sha256": "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6",
+    "archive_sha256": "36fb208d58bd6f8c749ca3d540fd16a3fa39a9d50f78456350c7fe72bf13f6ac"
+  },
+  {
+    "compiler": "0.0.25",
+    "sha": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+    "sdk_sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84",
+    "archive_sha256": "dfb8e56d2ba0c6db691c971b5eaff9f90c2eaffb21c30b80cf037b14817ba0a6"
+  }
+]

@@ -1,0 +1,221 @@
+namespace bank
+
+priv fn local_url(path: str) -> html.Url {
+    html.Url.parse_local(path) ?? html.Url.invalid()
+}
+
+priv fn query_link(path: str, params: Map<str,str>, n: u64) -> html.Url {
+    let pairs: Vec<(str,str)> = []
+    for k in params.keys() {
+        if k == "page" { continue }
+        pairs.push((k.clone(),params.get_cloned(k) ?? ""))
+    }
+    pairs.push(("page","$n"))
+    local_url(path).with_query(pairs)
+}
+
+priv fn pages(path: str, params: Map<str,str>, page: u64, count: u64) -> html.Html {
+    let prev = if page > 1 { query_link(path,params,page-1) } else { html.Url.invalid() }
+    let next = if page < count { query_link(path,params,page+1) } else { html.Url.invalid() }
+    pagination(page,count,prev,next)
+}
+
+priv fn manifest_file(path: str) -> str {
+    if path.is_empty() { return "package.blood" }
+    "$path/package.blood"
+}
+
+priv fn card(p: Summary) -> Card {
+    let label = p.verified_tag.clone().unwrap_or(p.latest.clone().unwrap_or("Manifest only"))
+    let href = if p.verified_tag is .Some(tag) { version_url("/package/${p.id}",tag) } else { local_url("/package/${p.id}") }
+    if p.kind != "library" && p.kind != "unknown" { label.push(" · ${p.kind}") }
+    Card {
+        href: href, name: p.name.clone(),
+        version: move label, official: p.official,
+        description: if p.description.is_empty() { manifest_file(p.path) } else { p.description.clone() },
+        repo: p.repo.clone()
+    }
+}
+
+priv fn package_filter(id: str, label: str, options: Vec<(str,str)>, active: str) -> html.Html {
+    select_field([("form","filters"),("name",id.clone()),("id",id.clone()),("aria-label",label.clone())],options,active)
+}
+
+priv fn capability_filter(active: str) -> html.Html {
+    let options: Vec<(str,str)> = [("any","Any capability"),("none","Empty list"),("unknown","Undeclared")]
+    let found = active == "any" || active == "none" || active == "unknown"
+    for name in ["Clock","Db","Env","Fs","Net","Process","Random","Scheduler","Stdio","Tty"] {
+        let value = std.text.lower(name)
+        if value == active { found = true }
+        options.push((move value,name.clone()))
+    }
+    if !found { options.push((active.clone(),active.clone())) }
+    package_filter("capability","Declared capability",options,active)
+}
+
+// Removing a filter starts on page one and keeps the search term.
+priv fn without_filter(params: Map<str,str>, key: str) -> html.Url {
+    let pairs: Vec<(str,str)> = []
+    for name in params.keys() {
+        if name == "page" || name == key || (key.is_empty() && name != "q") { continue }
+        let value = params.get_cloned(name) ?? ""
+        if !value.is_empty() { pairs.push((name.clone(),move value)) }
+    }
+    if pairs.is_empty() { return local_url("/search") }
+    local_url("/search").with_query(pairs)
+}
+
+priv fn active_filters(params: Map<str,str>) -> Vec<html.Html> {
+    let chips: Vec<html.Html> = []
+    let cross = glyph("close",15)
+    for key in ["verifiedFor","includeThirdParty","category","kind","capability","ffi","author","repo","min_stars","early"] {
+        let value = params.get(key) ?? ""
+        if value.is_empty() { continue }
+        if key == "includeThirdParty" && value != "false" { continue }
+        if key == "kind" && value == "default" { continue }
+        if (key == "capability" || key == "ffi") && std.text.lower(value) == "any" { continue }
+        let label = match key {
+            "verifiedFor" => "Blood ${records.numeric_tag(value)}"
+            "includeThirdParty" => "Official only"
+            "kind" => if value == "all" { "All types" } else { "Type · $value" }
+            "capability" => "Capability · $value"
+            "ffi" => if value == "true" { "Declares FFI" } else { "No FFI declared" }
+            "author" => "@$value"
+            "min_stars" => "$value+ stars"
+            "early" => if value == "true" { "Early" } else { "Exclude early" }
+            _ => value.clone()
+        }
+        let url = without_filter(params,key)
+        chips.push(html"<a class='filter-chip' data-remove='$key' href='$url' aria-label='Remove $label'>$label$cross</a>")
+    }
+    chips
+}
+
+priv fn search_page(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    let result = find_packages(index,raw)?
+    let owner = params.get("author") ?? ""
+    let q = params.get("q") ?? ""
+    let title = if !owner.is_empty() { "@$owner" } else if !q.is_empty() { "Search results" } else { "All packages" }
+    let form = search_form(local_url("/search"),"Search Blood packages",q,owner)
+    let choices: Vec<(str,str)> = [("","All categories")]
+    for name in index.category_names { choices.push((name.clone(),name.clone())) }
+    let categories = package_filter("category","Category",choices,params.get("category") ?? "")
+    let kinds = package_filter("kind","Package type. Default includes libraries and unclassified packages.",[
+        ("default","Default types"),("library","Libraries"),("unknown","Unclassified"),
+        ("application","Applications"),("example","Examples"),("test","Tests"),
+        ("benchmark","Benchmarks"),("internal","Internal"),("all","All types")
+    ],params.get("kind") ?? "default")
+    let caps = capability_filter(std.text.lower(params.get("capability") ?? "any"))
+    let ffi = package_filter("ffi","Native code declaration",[
+        ("any","Any FFI"),("true","Declares FFI"),("false","No FFI declared")
+    ],params.get("ffi") ?? "any")
+    let compiler = records.numeric_tag(params.get("verifiedFor") ?? "")
+    let versions: Vec<(str,str)> = [("","No restriction")]
+    for v in index.verified_compilers { versions.push((v.clone(),"Blood $v")) }
+    if !compiler.is_empty() && !index.verified_compilers.contains(compiler) {
+        versions.push((compiler.clone(),"Blood $compiler"))
+    }
+    let verified = package_filter("verifiedFor","Verified for Blood version",versions,compiler)
+    let chips = active_filters(params)
+    let count = if chips.is_empty() { html"" } else { html"<span>${chips.len()}</span>" }
+    let clear = without_filter(params,"")
+    let active = if chips.is_empty() { html"" } else {
+        let links = html.Html.concat(chips)
+        html"<div class='active-filters'>$links<a href='$clear' data-remove='all'>Clear filters</a></div>"
+    }
+    let sliders = glyph("filters",18)
+    let close = glyph("close",20)
+    let info = glyph("info",16)
+    let retained: Vec<html.Html> = []
+    for key in ["repo","early","min_stars","per_page","sort"] {
+        let value = params.get(key) ?? ""
+        if !value.is_empty() {
+            retained.push(html"<input form='filters' type='hidden' name='$key' value='$value'>")
+        }
+    }
+    let mixed = (params.get("includeThirdParty") ?? "true") == "true"
+    let checked = html.Attrs.new().flag("checked",mixed)
+    let unit = if result.total == 1 { "package" } else { "packages" }
+    let cards: Vec<html.Html> = []
+    for p in result.items { cards.push(package_card(card(p))) }
+    let list = if result.total == 0 && !compiler.is_empty() {
+        html"<p class='empty'>No matching packages have a passing check for Blood $compiler. Some may still be untested.</p>"
+    } else if cards.is_empty() {
+        html"<p class='empty'>No results on this page. Try another keyword or clear the filters.</p>"
+    } else { html"<div class='list'>$cards</div>" }
+    let pager = pages("/search",params,result.page,result.pages)
+    let page = html"""
+        <article class='results'><h1>$title</h1>$form
+          <div class='filter-bar'>
+            <h2>${result.total} $unit</h2>
+            <details id='filter-menu'>
+              <summary id='filter-trigger'>$sliders Filters $count</summary>
+              <div class='filter-panel'>
+                <div class='filter-heading'><strong id='filter-title'>Filters</strong>
+                  <button type='button' id='filter-close' aria-label='Close filters'>$close</button>
+                </div>
+                <div class='filter-fields'>
+                  <div class='compiler-field'>
+                    <label for='verifiedFor'>Verified for</label>
+                    <details class='check-info'>
+                      <summary aria-label='About compatibility checks'>$info</summary>
+                      <p>Only revisions that passed an offline type check with the selected Blood compiler in an isolated Linux x86-64 sandbox. Runtime behavior is untested.</p>
+                    </details>
+                    $verified
+                  </div>
+                  <label class='remember'><input type='checkbox' id='remember-version'> Remember on this device</label>
+                  <div class='filter-grid'>
+                    <label>Category $categories</label><label>Package type $kinds</label>
+                    <label>Capability $caps</label><label>Native code $ffi</label>
+                  </div>
+                  $retained<input type='hidden' form='filters' name='includeThirdParty' value='$mixed'>
+                  <label><input type='checkbox' id='includeThirdParty' $checked> Include third-party packages</label>
+                </div>
+                <div class='filter-actions'>
+                  <button type='button' id='filter-reset'>Reset</button>
+                  <button type='submit' id='filter-apply' form='filters'>Apply filters</button>
+                </div>
+              </div>
+            </details>
+          </div>
+          $active
+          $list$pager
+        </article>
+        """
+    page.into_str()
+}
+
+priv fn owner_url(name: str) -> html.Url {
+    local_url("/search").with_query([("author",name.clone())])
+}
+
+priv fn author_page(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    let result = find_authors(index.authors,raw)?
+    let form = search_form(local_url("/authors"),"Search GitHub owners",params.get("q") ?? "","")
+    let sort = select_field([("form","filters"),("name","sort"),("id","author-sort"),("aria-label","Sort authors")],
+        [("count","Most packages"),("az","Name A–Z")],params.get("sort") ?? "count")
+    let cards: Vec<html.Html> = []
+    for a in result.items { cards.push(author_card(a.name,owner_url(a.name),a.manifests,a.repositories)) }
+    if cards.is_empty() { cards.push(html"<p>No matching authors.</p>") }
+    let pager = pages("/authors",params,result.page,result.pages)
+    let page = html"""
+        <article class='directory'><h1>Authors</h1>
+          <p>Packages grouped by GitHub owner, including organizations.</p>$form
+          <div class='rail'><h2>${result.total} authors</h2>$sort</div>
+          <div class='list'>$cards</div>$pager
+        </article>
+        """
+    page.into_str()
+}
+
+test "directory links preserve filters and escape user input" {
+    let index = fixture()?
+    let text = search_page(index,"q=%27%3E%3Cscript%3E")?
+    assert !text.contains("<script>")
+    assert text.contains("&lt;script&gt;")
+    assert author_page(index,"")?.contains("author=")
+    let link = query_link("/search",parameters("q=a%26b&page=1")?,2)
+    assert html"<a href='$link'>Next</a>".as_str().contains("/search?q=a%26b&amp;page=2")
+}

@@ -1,0 +1,90 @@
+namespace pilot
+
+test "community reviews bind the exact path and revision and skip other workspace packages" {
+    let sha = target().sha
+    let item = r#"{"official":false,"repo":"sample/lib","id":"demo","path":"demo","versions":[{"sha":"SHA","tag":"v1.0.0","probe":{"archive_sha256":"DIGEST"},"test_dependencies":["verify"],"ffi":false,"capabilities_declared":true,"capabilities":[],"dependencies":[]}]}"#.replace("SHA",sha).replace("DIGEST",target().archive_sha256)
+    let other = item.replace("demo","other")
+    let raw = "{\"packages\":[$item,$other]}"
+    let groups = community_groups(raw,["demo"])?
+    assert groups.len()==1
+    assert community_groups(raw,[])?.is_empty()
+    let duplicate: Option<Vec<Group>> = try community_groups(raw,["demo","demo"])
+    assert duplicate is .None
+    let both = community_groups(raw,["demo","other"])?
+    assert both.len()==2 && both[1].targets[0].id=="other"
+    let t = groups[0].targets[0]
+    let new_tag = r#"{"tag":"v2.0.0","sha":"2222222222222222222222222222222222222222"}"#
+    let expanded = raw.replace("\"versions\":[","\"versions\":[$new_tag,")
+    assert key(community_groups(expanded,["demo"])?[0].targets[0])==key(t)
+    let changed = raw.replace(sha,"2222222222222222222222222222222222222222")
+    assert key(community_groups(changed,["demo"])?[0].targets[0])!=key(t)
+    let .Some(src) = groups[0].community else { assert false; return }
+    let script = community_probe(src,t)
+    assert script.contains("pkg/verify") && script.contains("blood check --offline")
+    assert script.contains("source: .Path") && script.contains("../pkg/verify") && script.contains("demo/package.blood > ../resolved.blood")
+    let standalone = src.clone()
+    standalone.verify = false
+    let plain = community_target("demo","v1.0.0",standalone,target().sha,target().archive_sha256)?
+    assert key(plain)!=key(t) && !community_probe(standalone,plain).contains("resolved.blood")
+    assert !script.contains("blood test") && !script.contains("blood run")
+    assert !cacheable(t,"timeout") && !cacheable(t,"infrastructure_error")
+    assert cacheable(t,"compiler_failed") && !cacheable(target(),"compiler_failed")
+    for bad in [raw.replace("sample/lib","sample/../lib"),raw.replace("sample/lib","sample/$$(id)"),
+                raw.replace(sha,"head"),raw.replace("probe","missing"),raw.replace("verify","unknown"),
+                raw.replace(target().archive_sha256,"invalid"),raw.replace("false","true"),raw.replace("demo","other")] {
+        let result: Option<Vec<Group>> = try community_groups(bad,["demo"])
+        assert result is .None
+    }
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture, std.sys.Process.Test, std.sys.SystemEnv } {
+        std.sys.Fs.make_dir_all("results")?
+        std.sys.Fs.make_dir_all("../../data")?
+        std.sys.Fs.make_dir_all(STATE)?
+        std.sys.Fs.write_atomic("allowlist.json",r#"["demo"]"#)?
+        std.sys.Fs.write_atomic("../../data/catalog.json",raw)?
+        assert pilot(["plan","community"])?==0
+        assert pilot(["live","community","demo","--max-vms","0"])?==3
+        assert (pilot(["live","community","other","--max-vms","1"]) ?? 99)==99
+        assert !std.sys.Fs.exists(PENDING)?
+        save("daytona",[t.clone()])?
+        assert pilot(["live","community","demo","--max-vms","0"])?==0
+        let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/community-checks.json")?)?
+        assert rows.len()==1 && rows[0].id=="demo" && rows[0].status=="passed"
+        assert (pilot(["live","community","demo","--max-vms","2"]) ?? 99) == 99
+    }
+}
+
+test "consumer probe checks the public type and keeps its cache separate from the test workspace" {
+    let src = Source { repo: "author/demo", path: "demo", verify: false, symbol: "Stats" }
+    let t = community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)?
+    let script = community_probe(src,t)
+    assert script.contains("demo.Stats") && script.contains("demo/*_tests.blood") && script.contains("grep -Fq")
+    assert !script.contains("pkg/verify") && !script.contains("blood test")
+    src.symbol = ""
+    src.verify = true
+    assert key(t)!=key(community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)?)
+    src.verify = false
+    src.symbol = "bad;exit"
+    let rejected: Option<Target> = try community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)
+    assert rejected is .None
+}
+
+test "library probes bind the allowlisted dependency graph and reject missing or foreign sources" {
+    let sdk = target()
+    let official = r#"{"official":true,"repo":"anomalyco/blood","id":"math","name":"math","path":"pkg/math","versions":[{"tag":"v0.0.28","sha":"SDK","dependencies":[]}]}"#.replace("SDK",sdk.sha)
+    let dep = r#"{"official":false,"repo":"author/dep","name":"dep","id":"d","path":"src","versions":[{"tag":"v1.0.0","sha":"SHA","probe":{"archive_sha256":"DIGEST","library":true},"dependencies":["math"],"capabilities_declared":true}]}"#.replace("SHA",sdk.sha).replace("DIGEST",sdk.archive_sha256)
+    let app = dep.replace("author/dep","author/app").replace("\"dep\"","\"app\"").replace("\"d\"","\"a\"").replace("\"math\"","\"dep\"").replace("\"src\"","\"\"").replace(sdk.sha,"1111111111111111111111111111111111111111")
+    let raw = "{\"packages\":[$official,$dep,$app]}"
+    let groups = community_groups(raw,["a","d"])?
+    let group = groups[1]
+    assert group.units.len()==2 && group.paths==["pkg/math"]
+    let script = library_probe(group,"")
+    assert script.contains("link_git lib0 'dep' 'author/dep' 'v1.0.0' 'src'") && script.contains("check_library")
+    let changed = community_groups(raw.replace(sdk.archive_sha256,key(sdk)),["a","d"])?
+    assert key(changed[1].targets[0])!=key(group.targets[0])
+    let missing: Option<Vec<Group>> = try community_groups(raw,["a"])
+    assert missing is .None
+    for bad in [raw.replace("author/dep","foreign/dep"),raw.replace("src","../src"),raw.replace("author/app","author/dep")] {
+        let invalid: Option<Vec<Group>> = try community_groups(bad,["a","d"])
+        assert invalid is .None
+    }
+}

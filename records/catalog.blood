@@ -1,0 +1,177 @@
+namespace records
+
+@derive(std.Json)
+pub struct Probe {
+    archive_sha256: str
+    @std.Json(omit_empty)
+    symbol: str = ""
+    @std.Json(omit_empty)
+    library: Option<bool> = .None
+}
+
+@derive(std.Json)
+pub struct Revision {
+    tag: str
+    sha: str
+    release_url: str
+    @std.Json(omit_empty)
+    published_at: str = ""
+    dependencies: Vec<str>
+    @std.Json(omit_empty)
+    test_dependencies: Vec<str> = []
+    @std.Json(omit_empty)
+    probe: Option<Probe> = .None
+    capabilities: Vec<str>
+    capabilities_declared: bool
+    ffi: bool
+    @std.Json(omit_empty)
+    documentation: Option<Documentation> = .None
+    @std.Json(omit_empty)
+    compatibility: Option<CheckResult> = .None
+    @std.Json(omit_empty)
+    previous_checks: Vec<CheckResult> = []
+}
+
+@derive(std.Json)
+pub struct Library {
+    id: str
+    name: str
+    repo: str
+    path: str
+    stars: u64
+    official: bool
+    @std.Json(omit_empty)
+    repository_id: Option<u64> = .None
+    versions: Vec<Revision>
+    @std.Json(omit_empty)
+    manifest: Option<Manifest> = .None
+    @std.Json(omit_empty)
+    observed_at: str = ""
+    kind: str = "unknown"
+    kind_reason: str = ""
+    category: str
+    description: str
+    @std.Json(omit_empty)
+    early: Option<bool> = .None
+}
+
+@derive(std.Json)
+pub struct Catalog {
+    generated_at: str
+    packages: Vec<Library>
+}
+
+pub fn slug(s: str) -> bool {
+    !s.is_empty() && !s.starts_with(".") && valid("x/$s") && !s.contains("/")
+}
+
+pub fn safe_path(path: str) -> bool {
+    if path.is_empty() { return true }
+    for part in path.split("/") {
+        if !slug(part) { return false }
+    }
+    true
+}
+
+pub fn commit_id(s: str) -> bool {
+    if s.len() != 40 { return false }
+    for c in s.chars() {
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102) { return false }
+    }
+    true
+}
+
+pub fn validate(catalog: Catalog) fails { std.Malformed } {
+    let _ = std.time.parse_rfc3339(catalog.generated_at)?
+    if catalog.packages.is_empty() { fail std.Malformed { at: 0 } }
+    let ids: Vec<str> = []
+    for p in catalog.packages {
+        let id = std.text.lower(p.id)
+        if !slug(id) || ids.contains(id) || p.name.trim().is_empty() || !valid(p.repo) || !safe_path(p.repo) || !safe_path(p.path) || p.versions.is_empty() || p.stars > 9007199254740991 {
+            fail std.Malformed { at: ids.len() }
+        }
+        ids.push(move id)
+        let tags: Vec<str> = []
+        for v in p.versions {
+            if v.tag.trim().is_empty() || tags.contains(v.tag) || !commit_id(v.sha) {
+                fail std.Malformed { at: ids.len() }
+            }
+            if !v.published_at.is_empty() {
+                let _ = std.time.parse_rfc3339(v.published_at)?
+                if !v.published_at.ends_with("Z") { fail std.Malformed { at: ids.len() } }
+            }
+            tags.push(v.tag.clone())
+            for dep in v.dependencies { if dep.trim().is_empty() { fail std.Malformed { at: ids.len() } } }
+            for cap in v.capabilities { if cap.trim().is_empty() { fail std.Malformed { at: ids.len() } } }
+        }
+    }
+}
+
+pub fn decode_catalog(raw: str) -> Catalog fails { std.json.Bad, std.Malformed } {
+    let catalog: Catalog = std.json.decode(raw)?
+    validate(catalog)?
+    catalog
+}
+
+test "catalog validation" {
+    assert commit_id("c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170")
+    assert !safe_path("../secret")
+    assert !slug("a/b")
+    assert safe_path("pkg/http")
+}
+
+pub fn valid(repo: str) -> bool {
+    let parts = repo.split("/")
+    if parts.len() != 2 { return false }
+    for p in parts {
+        if p.is_empty() || p == "." || p == ".." { return false }
+        for c in p.chars() {
+            if !(c >= 48 && c <= 57 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || c == 45 || c == 46 || c == 95) { return false }
+        }
+    }
+    true
+}
+
+pub fn digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for c in s.chars() { if c < 48 || c > 57 { return false } }
+    true
+}
+
+pub fn number(s: str, max: u64) -> u64 fails { std.Malformed } {
+    let n = std.num.parse_u64(s) ?? (max + 1)
+    if !digits(s) || n > max { fail std.Malformed { at: 0 } }
+    n
+}
+
+@derive(std.Json)
+pub struct CheckResult {
+    id: str
+    sha: str
+    status: str
+    checked_at: str
+    platform: str
+    compiler: str
+    lock_sha256: str
+    harness: str
+    @std.Json(omit_empty)
+    scope: str = ""
+    @std.Json(omit_empty)
+    with_tests_status: str = ""
+}
+
+@derive(std.Json)
+pub struct Documentation {
+    excerpt: str = ""
+    license_file: str = ""
+    license_heading: str = ""
+    signatures: Vec<str> = []
+}
+
+pub fn numeric_tag(tag: str) -> str {
+    let text = if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }
+    let parts = text.split(".")
+    if parts.len() != 3 { return "" }
+    for part in parts { if !digits(part) { return "" } }
+    text
+}

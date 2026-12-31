@@ -1,0 +1,133 @@
+.projects .rail {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.projects .list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+.projects .project-card {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+@media (min-width: 761px) {
+  .projects .project-card { flex-basis: calc((100% - 16px) / 2); }
+}
+@media (min-width: 925px) {
+  .projects .project-card { flex-basis: calc((100% - 32px) / 3); }
+}
+.projects .project-jump {
+  background: none;
+  color: #cbcbcf;
+  width: auto;
+  height: auto;
+  font-size: 14px;
+}
+.projects .project-jump:hover,
+.project-card:hover .project-arrow {
+  color: #ff696f;
+}
+.projects .project-card {
+  background: #151517;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 21px;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 13px;
+  grid-template-rows: auto auto 1fr auto;
+  row-gap: 0;
+}
+.projects .project-card:hover {
+  background: #1e1b1d;
+  border-color: #62393d;
+}
+.project-card .tile {
+  width: 38px;
+  height: 38px;
+  grid-row: 1 / 3;
+}
+.project-card h3 {
+  color: #f6f5f3;
+}
+.project-card .project-arrow {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  color: var(--muted);
+}
+.project-card small {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.projects .project-card p {
+  grid-column: 1 / -1;
+  margin: 16px 0 20px;
+  align-self: start;
+}
+.project-card .project-repo {
+  grid-column: 1 / -1;
+  color: #ff858a;
+}
+.project-submit {
+  display: grid;
+  grid-template-columns: 1fr 1.6fr;
+  gap: clamp(26px, 6vw, 96px);
+  margin-top: 48px;
+  scroll-margin-top: 32px;
+}
+.project-submit p {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+#project-submission {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  min-width: 0;
+}
+#project-submission label {
+  flex-direction: column;
+  align-items: stretch;
+  color: #e8e8ed;
+}
+#project-submission input,
+#project-submission textarea {
+  border: 1px solid #45454b;
+  background: var(--surf);
+  border-radius: 8px;
+  min-width: 0;
+  font: inherit;
+  padding: 12px 14px;
+  resize: vertical;
+  color: #f6f5f3;
+}
+#project-submission button {
+  width: fit-content;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 590;
+}
+#project-submission button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+#project-submission [role='status'] {
+  color: #e8e8ed;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .project-submit {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 32px;
+  }
+}
+.verification { min-height: 70px; }
+#project-submission [role='status'] { min-height: 1.6em; }

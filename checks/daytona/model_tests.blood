@@ -1,0 +1,138 @@
+namespace pilot
+
+// All combinations of cache, plan-only and interrupted-run flags.
+@derive(Copy)
+priv struct Admission {}
+
+impl verify.Model<u64,u64> for Admission {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _flags: u64, mut out: Vec<u64>) {
+        out.push(1)
+        out.push(2)
+        out.push(4)
+    }
+    fn step(_m: Self, flags: u64, bit: u64) -> Option<u64> { .Some(flags | bit) }
+}
+
+@tag("model")
+test "only a live miss without an outstanding attempt can start work" {
+    let space = verify.spec<Admission,u64,u64>(Admission {}).explore(.{ name: "admission" })
+    assert space.states_len() == 8
+    for i in 0..space.states_len() {
+        let flags = space.get_cloned(i) ?? 8
+        let step = first(flags & 1 != 0,flags & 2 != 0,flags & 4 != 0)
+        assert (step == .Prepare) == (flags == 0)
+        assert (step == .Hit) == (flags & 1 != 0)
+        if flags == 4 { assert step == .Blocked }
+    }
+}
+
+// A witness tracks what actually succeeded, independently of the next
+// operation selected by the production controller.
+@derive(Eq, Hash, Copy)
+priv struct Trace {
+    next: Step = .Prepare
+    reserved: bool = false
+    created: bool = false
+    verified: bool = false
+    isolated: bool = false
+    uploaded: bool = false
+    passed: bool = false
+    limit: u64 = 1
+    groups: u64 = 0
+    saved: bool = false
+    deferred: bool = false
+    cleanup: bool = false
+    invalid: bool = false
+}
+
+@derive(Copy)
+priv enum Outcome { Ok, Fail, PartialCreate, Deadline }
+
+@derive(Copy)
+priv struct LifecycleModel {}
+
+impl verify.Model<Trace,Outcome> for LifecycleModel {
+    fn init(_m: Self, mut out: Vec<Trace>) { for n in 1..=9 { out.push(Trace { limit: n }) } }
+    fn actions(_m: Self, s: Trace, mut out: Vec<Outcome>) {
+        if s.next == .Done || s.next == .Failed { return }
+        out.push(.Ok)
+        out.push(.Fail)
+        if s.next == .Create { out.push(.PartialCreate) }
+        if s.next == .Check { out.push(.Deadline) }
+    }
+    fn step(_m: Self, s: Trace, outcome: Outcome) -> Option<Trace> {
+        let t = s
+        if outcome is .Deadline {
+            t.next = admit_group(175000000000)
+            t.deferred = true
+            t.invalid = t.next != .Delete || !s.uploaded || s.saved
+            return .Some(t)
+        }
+        let ok = outcome is .Ok
+        match s.next {
+            .Prepare => (),
+            .Reserve => { t.reserved = ok },
+            .Create => {
+                t.invalid = !s.reserved || s.created
+                t.created = ok || outcome is .PartialCreate
+            },
+            .Verify => { t.invalid = !s.created; t.verified = ok },
+            .Isolate => { t.invalid = !s.verified; t.isolated = ok },
+            .Upload => { t.invalid = !s.isolated; t.uploaded = ok },
+            .Check => { t.invalid = !s.uploaded; t.passed = ok },
+            .Save => {
+                t.invalid = !s.passed || s.groups >= s.limit
+                t.saved = ok && s.groups + 1 == s.limit
+                if ok { t.groups += 1; t.passed = false }
+            },
+            .Delete | .CleanupFailedRun => { t.invalid = !s.created || s.cleanup; t.cleanup = true },
+            _ => { t.invalid = true }
+        }
+        t.next = advance(s.next,ok,t.created,s.groups + 1 < s.limit)
+        .Some(t)
+    }
+}
+
+@tag("model")
+test "a paid run never uploads before isolation or caches a failure and always attempts cleanup with an ID" {
+    let space = verify.spec<LifecycleModel,Trace,Outcome>(LifecycleModel {}).explore(.{ name: "daytona" })
+    assert space.states_len() == 558
+    let completed: u64 = 0
+    let deferred: u64 = 0
+    for i in 0..space.states_len() {
+        let s = space.get_cloned(i) ?? Trace { invalid: true }
+        assert !s.invalid
+        if s.next == .Done {
+            assert s.cleanup
+            if s.deferred { assert !s.saved && s.groups < s.limit; deferred += 1 }
+            else { assert s.saved && s.groups == s.limit; completed += 1 }
+        }
+        if s.next == .Failed && s.created { assert s.cleanup }
+        // A crash after a create leaves the durable marker or a cache hit.
+        if s.created { assert first(s.saved,false,s.reserved) != .Prepare }
+    }
+    assert completed == 9 && deferred == 45
+}
+
+@derive(Copy)
+priv struct CommunityAdmission {}
+
+impl verify.Model<u64,u64> for CommunityAdmission {
+    fn init(_m: Self, mut out: Vec<u64>) { out.push(0) }
+    fn actions(_m: Self, _flags: u64, mut out: Vec<u64>) {
+        let bits: Vec<u64> = [1,2,4,8]; for bit in bits { out.push(bit) }
+    }
+    fn step(_m: Self, flags: u64, bit: u64) -> Option<u64> { .Some(flags | bit) }
+}
+
+@tag("model")
+test "community provisioning requires a live cache miss with a budget and no pending attempt" {
+    let space = verify.spec<CommunityAdmission,u64,u64>(CommunityAdmission {}).explore(.{ name: "community" })
+    assert space.states_len()==16
+    for i in 0..space.states_len() {
+        let flags = space.get_cloned(i) ?? 16
+        let step = community_step(flags & 1 != 0,flags & 2 != 0,(flags & 4)/4,flags & 8 != 0)
+        assert (step==.Prepare)==(flags==6)
+    }
+}

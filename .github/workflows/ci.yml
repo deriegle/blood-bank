@@ -1,0 +1,168 @@
+name: CI
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      check_access:
+        description: Check Cloudflare access only (main only, skips deployment)
+        type: boolean
+        default: false
+      deploy:
+        description: Deploy to blood-bank.org (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  access:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.check_access
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - name: Check Cloudflare Containers access
+        run: node cloudflare/check-access.mjs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+  blood:
+    if: ${{ !inputs.check_access }}
+    uses: ./.github/workflows/catalog.yml
+
+  preview:
+    if: ${{ !inputs.check_access }}
+    name: Wrangler and browser tests
+    outputs:
+      projects_digest: ${{ steps.integration.outputs.projects_digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: node tests/check-access.mjs
+      - run: node tests/submissions.mjs
+      - run: node tests/release.mjs
+      - run: bash tests/migrations.sh
+      - name: Cache the pinned Chromium headless shell
+        id: chromium
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-shell-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+      - name: Prepare headless Chromium alongside the Cloudflare dry run
+        shell: bash
+        env:
+          CHROMIUM_CACHED: ${{ steps.chromium.outputs.cache-hit }}
+        run: |
+          (
+            if [[ "$CHROMIUM_CACHED" != true ]]; then
+              node_modules/.bin/playwright install --only-shell chromium
+            fi
+            # Avoid an apt update when the runner already has the shared libraries.
+            if ! node -e 'require("playwright").chromium.launch().then(browser => browser.close())'; then
+              node_modules/.bin/playwright install-deps chromium
+            fi
+          ) &
+          browser=$!
+          trap 'kill "$browser" 2>/dev/null || true' EXIT
+          npm run check:cloudflare
+          wait "$browser"
+          trap - EXIT
+      - name: Exercise the Worker and Blood container locally
+        id: integration
+        run: |
+          node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in {1..150}; do
+            kill -0 "$server"
+            if curl -fs --max-time 10 http://127.0.0.1:8787/api/discovery >/dev/null; then
+              npm run test:cloudflare
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+
+  deploy:
+    needs: [blood, preview]
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy && !inputs.check_access))
+    runs-on: ubuntu-24.04
+    concurrency: blood-bank-production
+    environment:
+      name: production
+      url: https://blood-bank.org
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - name: Configure production bindings
+        run: node cloudflare/release.mjs
+        env:
+          PROJECTS_DATABASE_ID: ${{ secrets.PROJECTS_DATABASE_ID }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+      - name: Check Cloudflare Containers access
+        run: node cloudflare/check-access.mjs
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Apply pending production D1 migrations
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_D1_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if ! node_modules/.bin/wrangler d1 migrations apply SUBMISSIONS --config wrangler.release.json --remote --force >/dev/null 2>&1; then
+            echo "::error::D1 migration failed. Check D1 Edit access, the database ID and pending SQL. Worker deployment stopped."
+            exit 1
+          fi
+      - name: Deploy Worker and container
+        run: |
+          # Wrangler and Docker may print account identifiers or provider response bodies.
+          if ! node_modules/.bin/wrangler deploy --config wrangler.release.json >/dev/null 2>&1; then
+            echo "::error::Cloudflare deployment failed after the account check. Raw deployment logs suppressed."
+            exit 1
+          fi
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Check the public HTTPS site and API
+        env:
+          EXPECTED_SNAPSHOT: ${{ needs.blood.outputs.snapshot }}
+          EXPECTED_PROJECTS_DIGEST: ${{ needs.preview.outputs.projects_digest }}
+        run: |
+          for _ in {1..30}; do
+            if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Deployment finished but HTTPS checks failed. Check Cloudflare DNS, certificate status and Worker logs."
+          exit 1

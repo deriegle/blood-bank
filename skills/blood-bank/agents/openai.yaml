@@ -1,0 +1,4 @@
+interface:
+  display_name: "Blood Bank"
+  short_description: "Find Blood packages and verify revision evidence"
+  default_prompt: "Use $blood-bank to find Blood packages and cite the available source evidence."

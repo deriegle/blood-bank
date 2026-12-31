@@ -1,0 +1,135 @@
+namespace bank
+
+priv fn badge(official: bool) -> html.Html {
+    if official { return html"<span class='origin official'>Official</span>" }
+    html"<span class='origin third-party'>Third-party</span>"
+}
+
+test "badges compose as HTML" {
+    let label = badge(true)
+    let item = html"<div>$label</div>"
+    assert item.as_str().contains("<span")
+}
+
+priv struct Card {
+    href: html.Url
+    name: str
+    version: str
+    description: str
+    repo: str
+    official: bool
+}
+
+priv fn package_card(p: Card) -> html.Html {
+    let icon = glyph(p.name,24)
+    let arrow = glyph("arrow",18)
+    let origin = badge(p.official)
+    html"""
+        <a class='package' href='${p.href}'>
+          <span class='tile'>$icon</span>
+          <div><h3>${p.name} <small>${p.version}</small></h3>
+            <p>${p.description}</p>
+            <small class='byline'>$origin ${p.repo}</small>
+          </div>$arrow
+        </a>
+        """
+}
+
+priv fn featured_card(p: Card) -> html.Html {
+    html"""
+        <a class='card' href='${p.href}'>
+          <h3><span>${p.name}</span><small class='label'>${p.version}</small><svg><use href='#chevron'/></svg></h3>
+          <p>${p.description}</p>
+        </a>
+        """
+}
+
+priv fn author_card(name: str, url: html.Url, packages: u64, repos: u64) -> html.Html {
+    let packs = if packages == 1 { "package" } else { "packages" }
+    let unit = if repos == 1 { "repository" } else { "repositories" }
+    let arrow = glyph("arrow",18)
+    html"""
+        <a class='package author' href='$url'><div><h3>@$name</h3>
+          <small>$packages $packs · $repos $unit</small></div>$arrow</a>
+        """
+}
+
+priv fn search_form(path: html.Url, label: str, q: str, owner: str) -> html.Html {
+    let hidden = if owner.is_empty() { html"" } else { html"<input type='hidden' name='author' value='$owner'>" }
+    let glass = glyph("search",23)
+    let arrow = glyph("arrow",23)
+    html"""
+        <form id='filters' role='search' action='$path'>
+          $glass<input type='search' name='q' id='search' value='$q' placeholder='$label'
+            aria-label='$label' maxlength='160' autocomplete='off'>$hidden<kbd>/</kbd>
+          <button type='submit' aria-label='Search'>$arrow</button>
+        </form>
+        """
+}
+
+priv fn pagination(page: u64, count: u64, prev: html.Url, next: html.Url) -> html.Html {
+    let back = if page > 1 { html"<a href='$prev'>Previous</a>" } else { html"" }
+    let number = if count > 0 { html"Page $page of $count" } else { html"" }
+    let forward = if page < count { html"<a class='next' href='$next'>Next</a>" } else { html"" }
+    html"<div class='pages'>$back$number$forward</div>"
+}
+
+// Build option elements in select context so each label stays plain text.
+priv fn select_field(attrs: Vec<(str,str)>, choices: Vec<(str,str)>, active: str) -> html.Html {
+    let b = html.Buffer.new()
+    b.element_with("select", { tag =>
+        for (key,value) in attrs { tag.attr(key,value) }
+    }) { options =>
+        for (value,label) in choices {
+            let props: Vec<(str,str)> = [("value",value.clone())]
+            if value == active { props.push(("selected","")) }
+            options.element("option",props,label)
+        }
+    }
+    b.finish()
+}
+
+test "card markup escapes labels and preserves nested icons" {
+    let card = Card { href: html.Url.parse_local("/package/a")?, name: "<script>", version: "1", description: "a & b", repo: "a/b", official: false }
+    let value = package_card(card)
+    assert value.as_str().contains("&lt;script&gt;")
+    assert value.as_str().contains("<svg")
+    assert value.as_str().contains("Third-party")
+    assert featured_card(card).as_str().contains("a &amp; b")
+}
+
+test "filters and pagination keep values inside their HTML contexts" {
+    let url = html.Url.parse_local("/search")?
+    let form = search_form(url,"Search","'><img>","owner")
+    assert !form.as_str().contains("<img>")
+    let picker = select_field([("name","sort")],[("a","</option><img>")],"a")
+    assert picker.as_str().starts_with("<select ")
+    assert picker.as_str().ends_with("</select>")
+    assert picker.as_str().contains("&lt;img&gt;")
+    assert pagination(1,2,url,url).as_str().contains("Next")
+    assert author_card("a",url,1,1).as_str().contains("1 package · 1 repository")
+}
+
+priv struct Project {
+    name: str
+    url: str
+    category: str
+    description: str
+    icon: str
+}
+
+priv fn project_card(p: Project) -> html.Html {
+    let href = html.Url.parse(p.url) ?? html.Url.invalid()
+    let display_url = p.url.split("/?")[0].clone()
+    let label = std.text.replace(std.text.replace(display_url,"https://github.com/",""),"https://","")
+    html"""
+        <a class='package project-card' href='$href'>
+          <span class='tile' aria-hidden='true'>
+            <svg width='23' height='23' viewBox='0 0 24 24' fill='none' stroke='currentColor'
+              stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'><path d='${p.icon}'/></svg>
+          </span>
+          <h3>${p.name}</h3><span class='project-arrow' aria-hidden='true'></span>
+          <small>${p.category}</small><p>${p.description}</p><small class='project-repo'>$label</small>
+        </a>
+        """
+}

@@ -1,0 +1,196 @@
+namespace bank
+
+priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: bool = false, community_only: bool = false) fails { std.json.Bad, std.Malformed } {
+    let checks: Vec<records.CheckResult> = std.json.decode(raw)?
+    for check in checks {
+        let _ = std.time.parse_rfc3339(check.checked_at)?
+        let statuses: Vec<str> = ["passed","compiler_failed","resolution_failed","infrastructure_error","unchecked","timeout"]
+        if !statuses.contains(check.status) || !records.commit_id(check.sha) || check.platform != "linux-x86_64" || records.numeric_tag(check.compiler).is_empty() { fail std.Malformed { at: 0 } }
+        let matched = false
+        for p in mut catalog.packages {
+            if p.id != check.id { continue }
+            if official_only && (!p.official || p.repo != "anomalyco/blood") { fail std.Malformed { at: 0 } }
+            if community_only && (p.official || p.repo=="anomalyco/blood") { fail std.Malformed { at: 0 } }
+            for v in mut p.versions {
+                if v.sha != check.sha { continue }
+                if v.compatibility is .Some(prior) {
+                    // Preserve the legacy offline failure on the same SHA.
+                    if !community_only || prior.status!="resolution_failed" || prior.compiler!="0.0.25" ||
+                        check.compiler=="0.0.25" || !v.previous_checks.is_empty() { fail std.Malformed { at: 0 } }
+                    v.previous_checks.push(prior.clone())
+                }
+                v.compatibility = .Some(check.clone())
+                matched = true
+            }
+        }
+        if !matched { fail std.Malformed { at: 0 } }
+    }
+}
+
+// Cross-repository observations require an explicit .Blood source. The
+// consumer's compiler version is unknown, so these never become tagged edges.
+priv struct Consumers {
+    count: u64 = 0
+    repositories: u64 = 0
+    samples: Vec<Link> = []
+}
+
+priv fn consumers(catalog: records.Catalog) -> Map<str,Consumers> {
+    let result: Map<str,Consumers> = Map.new()
+    let seen: Map<str,bool> = Map.new()
+    for p in catalog.packages {
+        let .Some(m) = p.manifest else { continue }
+        if !listed(p) { continue }
+        for dep in m.blood_deps {
+            let item = result.get_cloned(dep) ?? Consumers {}
+            let key = "$dep/${std.text.lower(p.repo)}"
+            if !seen.contains(key) {
+                seen.insert(move key,true)
+                item.repositories += 1
+            }
+            item.count += 1
+            if item.samples.len() < 6 {
+                item.samples.push(Link { name: p.name.clone(), id: p.id.clone() })
+            }
+            result.insert(dep.clone(),move item)
+        }
+    }
+    result
+}
+
+@derive(std.Json)
+priv struct Context {
+    repositories: u64 = 0
+    consumers: u64 = 0
+    examples: Vec<Link> = []
+    similar: Vec<Link> = []
+}
+
+priv fn context_for(index: Index, p: records.Library) -> Context {
+    let result = Context {}
+    if p.official {
+        if index.consumers.get_cloned(p.name) is .Some(items) {
+            result.repositories = items.repositories
+            result.consumers = items.count
+            result.examples = items.samples.clone()
+        }
+    }
+    if p.category != "Uncategorized" {
+        for other in index.catalog.packages {
+            if other.category != p.category || other.id == p.id || !listed(other) { continue }
+            result.similar.push(Link { id: other.id.clone(), name: other.name.clone() })
+            if result.similar.len() == 4 { break }
+        }
+    }
+    result
+}
+
+priv fn linked_names(items: Vec<Link>) -> html.Html {
+    let links: Vec<html.Html> = []
+    for item in items {
+        let url = local_url("/package/${item.id}")
+        links.push(html"<a href='$url'>${item.name}</a>")
+    }
+    html.join(links,html" · ")
+}
+
+priv fn suggestions(index: Index, p: records.Library) -> html.Html {
+    let c = context_for(index,p)
+    let usage = if c.examples.is_empty() { html"" } else {
+        let names = linked_names(c.examples)
+        html"""
+          <h2>Community usage</h2>
+          <p>${c.consumers} indexed packages across ${c.repositories} repositories declare this Blood dependency. Their compiler versions may differ.</p>
+          <p>$names</p>
+          """
+    }
+    let similar = if c.similar.is_empty() { html"" } else {
+        let names = linked_names(c.similar)
+        html"<h2>More in ${p.category}</h2><p>$names</p>"
+    }
+    html"$usage$similar"
+}
+
+priv fn evidence_rows(p: records.Library, v: records.Revision) -> html.Html {
+    let check = if v.compatibility is .Some(c) {
+        let status = if c.status == "passed" { "Type check passed" }
+            else if c.status == "resolution_failed" { "Could not resolve dependencies offline" }
+            else if c.status == "compiler_failed" { "Type check failed" }
+            else if c.status == "unchecked" { "Unsupported fixture" }
+            else { std.text.replace(c.status,"_"," ") }
+        let date = c.checked_at.split("T")[0].clone()
+        let context = if c.status == "passed" { "Checked offline in an isolated Linux x86-64 sandbox." }
+            else { "Compatibility with Linux x86-64 is unconfirmed." }
+        let scope = if c.scope=="library" { "Library only. " } else { "" }
+        let extra = if c.with_tests_status=="compiler_failed" { "The separate type check including tests failed. " } else { "" }
+        html"<dd>$status · Blood ${c.compiler} · $date<br>$scope$extra$context Runtime behavior and safety are untested.</dd>"
+    } else { html"<dd>Unchecked for this revision</dd>" }
+    let license = html"<dd>Unknown</dd>"
+    if v.documentation is .Some(doc) {
+        if !doc.license_file.is_empty() && records.safe_path(doc.license_file) {
+            let url = html.Url.parse("https://github.com/${p.repo}/blob/${v.sha}/${doc.license_file}") ?? html.Url.invalid()
+            let label = if doc.license_heading.is_empty() { doc.license_file.clone() } else { doc.license_heading.clone() }
+            license = html"<dd><a href='$url'>$label<i class='out' aria-hidden='true'></i></a></dd>"
+        }
+    }
+    html"<dt>Compatibility</dt>$check<dt>License file</dt>$license"
+}
+
+priv fn docs_page(p: records.Library, v: records.Revision) -> html.Html {
+    let .Some(doc) = v.documentation else { return html"" }
+    let prefix = if p.path.is_empty() { "" } else { "${p.path}/" }
+    let readme = if doc.excerpt.is_empty() { html"" } else {
+        let url = html.Url.parse("https://github.com/${p.repo}/blob/${v.sha}/${prefix}README.md") ?? html.Url.invalid()
+        html"<h2>From the README</h2><p>${doc.excerpt}</p><a href='$url'>Read on GitHub<i class='out' aria-hidden='true'></i></a>"
+    }
+    let lines: Vec<html.Html> = []
+    for sig in doc.signatures { lines.push(html"<code>$sig</code>") }
+    let source = html.Url.parse("https://github.com/${p.repo}/tree/${v.sha}/${p.path}") ?? html.Url.invalid()
+    let exports = if lines.is_empty() { html"" } else {
+        let list = html.join(lines,html"")
+        html"<details class='exports'><summary>Public declarations · ${lines.len()} sampled</summary>$list<a href='$source'>Browse source<i class='out' aria-hidden='true'></i></a></details>"
+    }
+    html"$readme$exports"
+}
+
+test "a verdict follows the pinned revision and unsafe README text is escaped" {
+    let index = fixture()?
+    let v = index.catalog.packages[0].versions[0]
+    v.documentation = .Some(records.Documentation { excerpt: "<script>evil()</script>", signatures: ["pub fn <unsafe>"] })
+    let html_text = docs_page(index.catalog.packages[0],v).into_str()
+    assert !html_text.contains("<script>") && !html_text.contains("<unsafe>")
+    let record = records.CheckResult { id: "a", sha: v.sha.clone(), status: "passed", checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64", compiler: "0.0.25", lock_sha256: "", harness: "" }
+    attach_checks(mut index.catalog,"[${std.json.encode(record)}]")?
+    assert index.catalog.packages[0].versions[0].compatibility.is_some()
+    assert index.catalog.packages[1].versions[0].compatibility.is_none()
+}
+
+test "cycles and a different tree with a shared tag cannot manufacture grants" {
+    let index = fixture()?
+    index.catalog.packages[1].versions[0].dependencies = ["a"]
+    index.catalog.packages[1].versions[0].capabilities = ["Net"]
+    let p = index.catalog.packages[0].clone()
+    assert related(index.catalog,p,p.versions[0]).transitive.len() == 1
+    index.catalog.packages[1].versions[0].sha = "2222222222222222222222222222222222222222"
+    assert related(index.catalog,p,p.versions[0]).unresolved == ["b"]
+}
+
+test "a community pass preserves older resolution evidence and stays out of official-only search" {
+    let index = fixture()?
+    let catalog = std.json.encode(index.catalog)
+    let check = records.CheckResult { id: "c", sha: index.catalog.packages[2].versions[0].sha.clone(),
+        status: "resolution_failed", checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64",
+        compiler: "0.0.25", lock_sha256: "", harness: "" }
+    let old = "[${std.json.encode(check)}]"
+    check.compiler = "0.0.28"
+    check.status = "passed"
+    let data = IndexData { census: "", checks: old.clone(), community_checks: "[${std.json.encode(check)}]" }
+    let result = build_index(catalog,"{}",data)?
+    assert result.catalog.packages[2].versions[0].previous_checks[0].status=="resolution_failed"
+    assert find_packages(result,"verifiedFor=0.0.28")?.total==1
+    assert find_packages(result,"verifiedFor=0.0.28&includeThirdParty=false")?.total==0
+    check.id = "a"
+    data.community_checks = "[${std.json.encode(check)}]"
+    let bad: Option<Index> = try build_index(catalog,"{}",data)
+    assert bad is .None
+}

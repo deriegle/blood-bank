@@ -1,0 +1,204 @@
+namespace pilot
+
+@derive(Eq, Hash, Copy, Show)
+priv enum Step {
+    Hit, Plan, Blocked, Prepare, Reserve, Create, Verify, Isolate, Upload, Check,
+    Save, Delete, CleanupFailedRun, Done, Failed
+}
+
+priv fn first(hit: bool, plan: bool, pending: bool) -> Step {
+    if hit { .Hit } else if plan { .Plan } else if pending { .Blocked } else { .Prepare }
+}
+
+// No transition can issue a second create. Any failure after provisioning
+// goes through deletion, even if saving the result itself failed.
+priv fn advance(step: Step, success: bool, has_id: bool, more: bool) -> Step {
+    if !success {
+        if has_id && step != .Delete && step != .CleanupFailedRun { return .CleanupFailedRun }
+        return .Failed
+    }
+    match step {
+        .Prepare => .Reserve, .Reserve => .Create, .Create => .Verify, .Verify => .Isolate,
+        .Isolate => .Upload, .Upload => .Check, .Check => .Save, .Save => if more { .Check } else { .Delete },
+        .Delete => .Done, _ => .Failed
+    }
+}
+
+priv fn perform(mut c: Client, step: Step, group: Group)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let t = group.targets[0]
+    match step {
+        .Prepare => {
+            c.key_file = credential()?
+            if group.community is .Some(src) {
+                let sdk = target()
+                stage_inputs(c.work,sdk)?
+                for u in group.uploads {
+                    stage(Archive { path: "$STATE/community-${u.sha}.tgz", url: "https://codeload.github.com/${u.repo}/tar.gz/${u.sha}", digest: u.digest.clone() },c.work)?
+                }
+                stage(Archive { path: community_file(t), url: "https://codeload.github.com/${src.repo}/tar.gz/${t.sha}", digest: t.archive_sha256.clone() },c.work)?
+            } else { stage_inputs(c.work,t)? }
+        }
+        .Reserve => std.sys.Fs.write_atomic(PENDING,"creating")?,
+        .Create => create(mut c)?,
+        .Verify => ready(mut c)?,
+        .Isolate => guest(c,std.sys.Fs.read_text("isolation.sh")?,20)?,
+        .Upload => {
+            upload(c,"sdk.tgz",sdk_file(t))?
+            guest(c,"echo '${t.sdk_sha256}  sdk.tgz' | sha256sum -c - && mkdir sdk && tar -xzf sdk.tgz -C sdk",40)?
+            if group.community is .Some(src) {
+                for u in group.uploads { upload(c,"${u.sha}.tgz","$STATE/community-${u.sha}.tgz")? }
+                if src.verify || group.sdk_sources { upload(c,"official.tgz",source_file(target()))? }
+                upload(c,"blood.tgz",community_file(t))?
+            } else { upload(c,"blood.tgz",source_file(t))? }
+        }
+        .Check => {
+            let script = std.text.join([
+                std.sys.Fs.read_text("isolation.sh")?,
+                "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
+                "export PATH=/tmp/sdk:/usr/bin:/bin",
+                if !group.units.is_empty() { library_probe(group,std.sys.Fs.read_text("library.sh")?) } else if group.community is .Some(src) { community_probe(src,t) } else if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths,t) }
+            ],"\n")
+            if group.community is .Some(_) {
+                c.verdict = "passed"
+                let reply = guest_reply(c,script,100)?
+                let result = std.json.Cursor.new(reply)
+                if result.field("reason")?.as_str()?=="exited" && result.field("exitCode")?.as_u64()?==21 {
+                    c.verdict = "compiler_failed"
+                } else { check_exit(reply)? }
+            } else { guest(c,script,100)? }
+        }
+        .Save => {
+            save("daytona",group.targets,c.verdict)?
+            if group.community is .Some(src) { std.sys.Stdio.eprintln("${src.name}: ${c.verdict}") }
+        },
+        .Delete => {
+            destroy(c)?
+            std.sys.Fs.remove(PENDING)?
+        }
+        .CleanupFailedRun => destroy(c)?,
+        _ => fail std.Malformed { at: 0 }
+    }
+}
+
+// Leave 100 seconds for the guest and 25 seconds for teardown. The provider
+// independently enforces the hard 300-second limit, including uploads.
+priv fn admit_group(elapsed_ns: u64) -> Step {
+    if elapsed_ns < 175000000000 { .Check } else { .Delete }
+}
+
+priv fn live(work: str, initial: Step, plan: Vec<Group>, memory: u64) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let c = Client { work: work.clone(), memory: memory }
+    let started = std.sys.Clock.now()
+    let step = initial
+    let i: u64 = 0
+    let deferred = false
+    while step != .Done && step != .Failed {
+        std.sys.Stdio.eprintln("Daytona: $step")
+        let success = true
+        if step == .Create { started = std.sys.Clock.now() }
+        if step == .Check {
+            step = admit_group(std.sys.Clock.now() - started)
+            if step == .Delete { deferred = true; continue }
+            std.sys.Stdio.eprintln("Group ${i+1}/${plan.len()} starting with ${plan[i].targets[0].id}")
+        }
+        perform(mut c,step,plan[i]) catch { _ => {
+            std.sys.Stdio.eprintln("Failed at $step. Inspect Daytona before clearing the pending marker.")
+            success = false
+        } }
+        let more = i + 1 < plan.len()
+        if success && step == .Save && more { i += 1 }
+        step = advance(step,success,!c.id.is_empty(),more)
+    }
+    if step == .Done && deferred {
+        std.sys.Stdio.eprintln("Deleted sandbox before timeout. Review the plan for remaining work.")
+        return 3
+    }
+    if step == .Done { std.sys.Stdio.eprintln("Saved results and deleted sandbox."); return 0 }
+    1
+}
+
+priv fn dispatch(args: Vec<str>)
+    -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let action = if args.is_empty() { "plan" } else { args[0].clone() }
+    if args.len()>=2 && args[1]=="community" { return community(args)? }
+    if action == "update" { return update(args)? }
+    let official = args.len()>=2 && args[1]=="official" && (action=="plan" || action=="live")
+    let batch = official && action=="live" && args[args.len()-1]=="--batch-4g"
+    let large = official && action=="live" && args[args.len()-1]=="--terminal-4g"
+    let compiler = if official && args.len()>2 && args[2]!="--terminal-4g" && args[2]!="--batch-4g" { args[2].clone() } else { target().compiler }
+    if official {
+        let count = if large || batch { args.len()-1 } else { args.len() }
+        require(count==2 || (count==3 && args[2]==compiler))?
+    }
+    if action == "export" && args.len()==2 && args[1]=="official" {
+        std.sys.Stdio.write_out(official_report()?)?
+        return 0
+    }
+    let backend = if official || args.len()<2 { "daytona" } else { args[1].clone() }
+    require(backend == "docker" || backend == "daytona")?
+    std.sys.Fs.make_dir_all(results(backend))?
+    if action == "invalidate" { invalidate(backend,args)?; return 0 }
+    require((action == "plan" && (args.len()<=2 || official)) || (action == "live" && (args.len()==1 || official)) ||
+        (action == "docker-check" && args.len()==2 && backend=="docker"))?
+    let plan: Vec<Group> = []
+    if official {
+        plan = official_plan(compiler)?
+    } else {
+        let hit = lookup(backend,target())?
+        let label = if hit { "hit" } else { "miss" }
+        std.sys.Stdio.eprintln("$backend csv v0.0.28 on Blood 0.0.28: cache $label")
+        if !hit { plan.push(Group { targets: [target()] }) }
+    }
+    let step = first(plan.is_empty(),action=="plan",backend=="daytona" && std.sys.Fs.exists(PENDING)?)
+    if step == .Hit || step == .Plan { return 0 }
+    if step == .Blocked { std.sys.Stdio.eprintln("Review the pending Daytona attempt."); return 1 }
+    if large {
+        require(plan.len()==1 && plan[0].targets.len()==1 && plan[0].targets[0].id=="ui.terminal")?
+    }
+    return run_groups(plan,if large || batch { 4096 } else { 2048 },backend)?
+}
+
+priv fn run_groups(plan: Vec<Group>, memory: u64, backend: str = "daytona") -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let work = execute("mktemp",["-d","$STATE/work.XXXXXXXX"])?.trim().clone()
+    let prefix = "$STATE/work."
+    require(work.starts_with(prefix) && atom(work[prefix.len()..],false))?
+    defer std.sys.Fs.remove_tree(work) catch { _ => std.sys.Stdio.eprintln("Check private work directory") }
+    if backend == "docker" {
+        stage_inputs(work,target())?
+        docker()?
+        save(backend,[target()])?
+        return 0
+    }
+    live(work,.Prepare,plan,memory)
+}
+
+// Hold the same writer lock through publication. Plans, partial runs and
+// failures leave the last complete release intact.
+priv fn pilot(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let status = dispatch(args)?
+    if status == 0 && args.len() >= 2 && args[0] == "live" && args[1] == "official" {
+        std.sys.Fs.write_atomic("../../data/official-checks.json",official_report()?)?
+        std.sys.Stdio.eprintln("Published the complete official report to data/official-checks.json")
+    }
+    status
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    provide { std.sys.Host } {
+        std.sys.Fs.make_dir_all(STATE)?
+        let .Some(lock) = std.sys.Fs.try_lock_path("$STATE/pilot-run")? else {
+            std.sys.Stdio.eprintln("Another check is active.")
+            return 1
+        }
+        defer lock.release()
+        pilot(std.os.args())?
+    }
+}

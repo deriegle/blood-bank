@@ -1,0 +1,265 @@
+namespace bank
+
+priv struct Index {
+    catalog: records.Catalog
+    consumers: Map<str,Consumers> = Map.new()
+    docs: Vec<SearchDoc> = []
+    verified_compilers: Vec<str> = []
+    visible_count: u64 = 0
+    meta: str
+    categories: str
+    category_names: Vec<str> = []
+    endpoints: str
+    authors: Vec<Author> = []
+    by_id: Map<str,u64> = Map.new()
+}
+
+priv fn make_index(raw: str, endpoints: str) -> Index fails { std.json.Bad, std.Malformed } {
+    combined_index(raw,endpoints,"")?
+}
+
+priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fails { std.json.Bad, std.Malformed } {
+    build_index(raw,endpoints,IndexData { census: observations.clone(), checks: "[]" })?
+}
+
+priv struct IndexData { census: str, checks: str, official_checks: str = "[]", community_checks: str = "[]" }
+
+priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { std.json.Bad, std.Malformed } {
+    let catalog = records.decode_catalog(raw)?
+    attach_checks(mut catalog,data.checks)?
+    attach_checks(mut catalog,data.official_checks,true)?
+    attach_checks(mut catalog,data.community_checks,false,true)?
+    if !data.census.is_empty() {
+        let census: records.Census = std.json.decode(data.census)?
+        records.merge_manifests(mut catalog,census)
+    }
+    classify_catalog(mut catalog)
+    let docs: Vec<SearchDoc> = []
+    let compilers: Vec<str> = []
+    let count: u64 = 0
+    for item in catalog.packages {
+        if listed(item) { count += 1 }
+        docs.push(search_doc(item))
+        for v in item.versions {
+            let .Some(check) = v.compatibility else { continue }
+            if check.status != "passed" { continue }
+            let compiler = records.numeric_tag(check.compiler)
+            if !compilers.contains(compiler) { compilers.push(move compiler) }
+        }
+    }
+    let authors = group_authors(catalog.packages)
+    let by_id: Map<str,u64> = Map.new()
+    for i in 0..catalog.packages.len() {
+        let id = catalog.packages[i].id
+        if by_id.contains(id) { fail std.Malformed { at: i } }
+        by_id.insert(id.clone(),i)
+    }
+    let names: Vec<str> = []
+    for p in catalog.packages {
+        if !names.contains(p.category) { names.push(p.category.clone()) }
+    }
+    names.sort()
+    let hash = std.enc.hex_32(std.crypto.sha256(std.json.encode(catalog)))
+    let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
+    Index { verified_compilers: move compilers, consumers: consumers(catalog), docs: move docs, visible_count: count, authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
+}
+
+priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {
+    let params: Map<str,str> = Map.new()
+    for (key, value) in http.parse_query_pairs(raw)? {
+        if params.contains(key) { fail std.Malformed { at: 0 } }
+        params.insert(key.clone(), value.clone())
+    }
+    params
+}
+
+priv fn score(p: records.Library, sort: str, relevance: u64, revision: u64) -> u64 {
+    if sort == "stars" { return 9007199254740991 - p.stars }
+    if sort == "deps" {
+        if p.manifest is .Some(m) { return std.u64.MAX - m.dependencies.len() }
+        return std.u64.MAX - p.versions[revision].dependencies.len()
+    }
+    if sort != "featured" { return 0 }
+    if relevance > 0 { return relevance }
+    let featured = ["http","redis","ui","csv","grpc","image","pg","regex","git","svg","tui","bsqlite"]
+    for i in 0..featured.len() {
+        if p.official && p.name == featured[i] { return i }
+    }
+    featured.len()
+}
+
+@derive(std.Json)
+priv struct Summary {
+    id: str
+    name: str
+    repo: str
+    path: str
+    description: str
+    kind: str
+    category: str
+    official: bool
+    stars: u64
+    @std.Json(omit_empty)
+    early: Option<bool>
+    ffi: bool
+    latest: Option<str>
+    @std.Json(omit_empty)
+    verified_tag: Option<str> = .None
+}
+
+priv fn has_ffi(p: records.Library, revision: u64) -> bool {
+    if p.manifest is .Some(m) { return m.ffi }
+    p.versions[revision].ffi
+}
+
+@derive(Copy)
+priv struct Hit { at: u64, rank: u64, revision: u64 }
+
+// Catalog revisions are newest first. Every revision-scoped constraint
+// must hold on the same commit, even if a newer release is unchecked.
+priv fn verified_revision(p: records.Library, compiler: str, capability: str, ffi: str) -> Option<u64> {
+    for i in 0..p.versions.len() {
+        let v = p.versions[i]
+        let .Some(check) = v.compatibility else { continue }
+        if check.status != "passed" || records.numeric_tag(check.compiler) != compiler { continue }
+        if ffi != "any" && v.ffi != (ffi == "true") { continue }
+        if capability != "any" && !has_capability(v.capabilities,v.capabilities_declared,capability) { continue }
+        return .Some(i)
+    }
+    .None
+}
+
+priv struct Results { items: Vec<Summary>, total: u64, page: u64, limit: u64, pages: u64 }
+
+priv fn find_packages(index: Index, raw: str) -> Results fails { std.Malformed, http.QueryError } {
+    let params = parameters(raw)?
+    let allowed: Vec<str> = ["q","page","per_page","sort","repo","author","min_stars","category","includeThirdParty","early","ffi","capability","kind","verifiedFor"]
+    for key in params.keys() {
+        if !allowed.contains(key) { fail std.Malformed { at: 0 } }
+    }
+    for key in ["includeThirdParty","early","ffi"] {
+        let value = params.get(key) ?? "false"
+        if key == "ffi" && value == "any" { continue }
+        if value != "true" && value != "false" { fail std.Malformed { at: 0 } }
+    }
+    let sort = params.get("sort") ?? "featured"
+    let sorts: Vec<str> = ["featured","az","za","deps","stars"]
+    let q = params.get("q") ?? ""
+    let length: u64 = 0
+    for c in q.chars() { length += if c > 65535 { 2 } else { 1 } }
+    let repo = std.text.lower(params.get("repo") ?? "")
+    let author = std.text.lower(params.get("author") ?? "")
+    if params.contains("author") && (!records.slug(author) || author.contains(".")) { fail std.Malformed { at: 0 } }
+    let category = params.get("category") ?? ""
+    let page_text = params.get("page") ?? "1"
+    let size = params.get("per_page") ?? "12"
+    if !sorts.contains(sort) || length > 160 || page_text.starts_with("0") || size.starts_with("0") || (params.contains("repo") && (!records.valid(repo) || repo.split("/")[0].contains("."))) {
+        fail std.Malformed { at: 0 }
+    }
+    let stars = records.number(params.get("min_stars") ?? "0", 9007199254740991)?
+    let page = records.number(page_text, 360287970189639)?
+    let limit = records.number(size, 25)?
+    let term = std.text.lower(q.trim())
+    let words: Vec<str> = []
+    for word in std.text.split_whitespace(token_text(term)) { words.push(" $word") }
+    let owner = "$author/"
+    let kind = params.get("kind") ?? "default"
+    let kinds: Vec<str> = ["default","all","library","unknown","application","example","benchmark","internal","test"]
+    let capability = std.text.lower(params.get("capability") ?? "any")
+    if !kinds.contains(kind) || !records.slug(capability) || capability.len() > 48 { fail std.Malformed { at: 0 } }
+    let mixed = (params.get("includeThirdParty") ?? "true") == "true"
+    let early = params.get("early") ?? ""
+    let ffi = params.get("ffi") ?? "any"
+    let requested = params.get("verifiedFor") ?? ""
+    if requested.len() > 48 { fail std.Malformed { at: 0 } }
+    let compiler = records.numeric_tag(requested)
+    if !requested.is_empty() && compiler.is_empty() { fail std.Malformed { at: 0 } }
+    let hits: Vec<Hit> = []
+    let packages = index.catalog.packages
+    for i in 0..packages.len() {
+        let p = packages[i]
+        if (!mixed && !p.official) || p.stars < stars { continue }
+        if kind == "default" && !listed(p) { continue }
+        if kind != "default" && kind != "all" && p.kind != kind { continue }
+        let doc = index.docs[i]
+        if !author.is_empty() && !doc.repo.starts_with(owner) { continue }
+        if !repo.is_empty() && doc.repo != repo { continue }
+        if !category.is_empty() && p.category != category { continue }
+        if !early.is_empty() && p.early != .Some(early == "true") { continue }
+        let revision: u64 = 0
+        if compiler.is_empty() {
+            if ffi != "any" && has_ffi(p,0) != (ffi == "true") { continue }
+            if capability != "any" && !matches_capability(p,capability) { continue }
+        } else {
+            let .Some(at) = verified_revision(p,compiler,capability,ffi) else { continue }
+            revision = at
+        }
+        let relevance = match_rank(doc,term,words)
+        if relevance == std.u64.MAX { continue }
+        let rank = score(p,sort,relevance,revision)
+        if sort == "featured" {
+            rank *= 3
+            if !p.official { rank += if p.versions.is_empty() { 2 } else { 1 } }
+        }
+        hits.push(Hit { at: i, rank: rank, revision: revision })
+    }
+    hits.sort_by({ a,b =>
+        if a.rank < b.rank { Ordering.Less }
+        else if a.rank > b.rank { Ordering.Greater }
+        else if sort == "featured" && !term.is_empty() && packages[a.at].stars != packages[b.at].stars {
+            if packages[a.at].stars > packages[b.at].stars { Ordering.Less } else { Ordering.Greater }
+        }
+        else if sort == "za" { alphabetical(index,b.at,a.at) }
+        else { alphabetical(index,a.at,b.at) }
+    })
+    let start = (page - 1) * limit
+    let items: Vec<Summary> = []
+    for i in start..(start + limit) {
+        if i >= hits.len() { break }
+        let p = packages[hits[i].at]
+        let revision = hits[i].revision
+        let latest: Option<str> = if p.versions.is_empty() { .None } else { .Some(p.versions[0].tag.clone()) }
+        items.push(Summary {
+            id: p.id.clone(), name: p.name.clone(), repo: p.repo.clone(), path: p.path.clone(),
+            description: p.description.clone(), kind: p.kind.clone(), category: p.category.clone(), official: p.official,
+            stars: p.stars, early: p.early, ffi: has_ffi(p,revision), latest: move latest,
+            verified_tag: if compiler.is_empty() { .None } else { .Some(p.versions[revision].tag.clone()) }
+        })
+    }
+    let pages = (hits.len() + limit - 1) / limit
+    Results { items: move items, total: hits.len(), page: page, limit: limit, pages: pages }
+}
+
+priv fn search(index: Index, raw: str) -> str fails { std.Malformed, http.QueryError } {
+    let result = find_packages(index,raw)?
+    "\"items\":${std.json.encode(result.items)},\"total\":${result.total},\"page\":${result.page},\"per_page\":${result.limit},\"total_pages\":${result.pages},\"categories\":${index.categories}"
+}
+
+test "bounded numeric parameters" {
+    assert (records.number("25",25) ?? 0) == 25
+    assert (records.number("26",25) ?? 0) == 0
+    assert (records.number("-1",25) ?? 0) == 0
+    assert parameters("q=hello+world")?.get("q")? == "hello world"
+}
+
+test "compiler filter pins a passing revision before combining filters or paging" {
+    let index = fixture()?
+    let old = index.catalog.packages[0].versions[1].clone()
+    let check = records.CheckResult { id: "a", sha: old.sha.clone(), status: "passed", compiler: "0.0.25",
+        checked_at: "2026-01-01T00:00:00Z", platform: "linux-x86_64", lock_sha256: "", harness: "" }
+    old.compatibility = .Some(check.clone())
+    old.capabilities = ["Net"]
+    index.catalog.packages[0].versions[1] = move old
+    check.status = "compiler_failed"
+    index.catalog.packages[0].versions[0].compatibility = .Some(check.clone())
+    let results = find_packages(index,"verifiedFor=v0.0.25&capability=net&ffi=false&per_page=1")?
+    assert results.total == 1 && results.pages == 1
+    assert results.items[0].latest == .Some("v0.2.0")
+    assert results.items[0].verified_tag == .Some("v0.1.0")
+    assert !results.items[0].ffi
+    assert find_packages(index,"verifiedFor=0.0.25&ffi=true")?.total == 0
+    assert find_packages(index,"verifiedFor=0.0.26")?.total == 0
+    assert find_packages(index,"verifiedFor=")?.total == 3
+    assert api(index,"/api/v1/search","verifiedFor=latest").status == 400
+    assert api(index,"/api/v1/search","verifiedFor=0.0.25&verifiedFor=0.0.24").status == 400
+}
