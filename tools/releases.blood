@@ -1,0 +1,125 @@
+namespace tools
+
+priv fn latest_tag(refs: str) -> str fails { std.Malformed } {
+    let latest = ""
+    for line in std.text.lines(refs) {
+        let pair = line.split("\t")
+        if pair.len() != 2 || !pair[1].starts_with("refs/tags/v") { continue }
+        let tag = pair[1][10..pair[1].len()].clone()
+        if records.numeric_tag(tag).is_empty() { continue }
+        if latest.is_empty() || records.compare_tags(tag,latest) == .Less { latest = tag.clone() }
+    }
+    require(!latest.is_empty())?
+    latest
+}
+
+priv fn release_input(repo: str, tag: str) -> bool {
+    let parts = tag.split("/")
+    if !records.valid(repo) || !records.safe_path(repo) || parts.len() > 2 { return false }
+    if parts.len() == 2 && (!records.slug(parts[0]) || parts[0].starts_with("-")) { return false }
+    !records.numeric_tag(parts[parts.len()-1]).is_empty()
+}
+
+// Annotated tags have both a tag object and a peeled revision. Never rely
+// on the order in which a remote advertises them.
+priv fn resolve_tag(refs: str, tag: str) -> str fails { std.Malformed } {
+    let direct = ""
+    let peeled = ""
+    for line in std.text.lines(refs) {
+        let pair = line.split("\t")
+        require(pair.len() == 2 && records.commit_id(pair[0]))?
+        if pair[1] == "refs/tags/$tag" && direct.is_empty() { direct = pair[0].clone() }
+        else if pair[1] == "refs/tags/$tag^{}" && peeled.is_empty() { peeled = pair[0].clone() }
+        else { fail std.Malformed { at: 0 } }
+    }
+    require(!direct.is_empty())?
+    if peeled.is_empty() { direct } else { peeled }
+}
+
+priv fn stage_tag(repo: str, tag: str, refs: str) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    require(release_input(repo,tag))?
+    let sha = resolve_tag(refs,tag)?
+    let known = false
+    for p in catalog()?.packages {
+        if p.repo != repo { continue }
+        for v in p.versions {
+            if v.tag != tag { continue }
+            if v.sha != sha {
+                std.sys.Stdio.eprintln("Moved tag. Review required.")
+                fail std.Malformed { at: 0 }
+            }
+            known = true
+        }
+    }
+    if known && std.sys.Env.var("REINDEX") != .Some("1") { return "" }
+    if repo != "anomalyco/blood" {
+        let census: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
+        let eligible = false
+        for survey in census.repositories {
+            if survey.repo.full_name == repo && !survey.repo.fork && !survey.repo.private { eligible = true }
+        }
+        require(eligible)?
+    }
+    sha
+}
+
+priv fn metadata_blobs(tree: str) -> str fails { std.Malformed } {
+    let blobs = ""
+    let count: u64 = 0
+    for line in std.text.lines(tree) {
+        let pair = line.split("\t")
+        if pair.len() != 2 { continue }
+        let fields = std.text.split_whitespace(pair[0])
+        if fields.len() != 4 || fields[0] != "100644" || fields[1] != "blob" { continue }
+        let path = pair[1]
+        if !records.safe_path(path) { continue }
+        let parts = path.split("/")
+        let file = parts[parts.len()-1]
+        if file != "package.blood" && file != "README.md" && file != "LICENSE" && file != "LICENSE.md" && file != "LICENSE.txt" { continue }
+        if (std.num.parse_u64(fields[3]) ?? 262145) > 262144 { continue }
+        require(records.commit_id(fields[2]) && count < 2000)?
+        count += 1
+        blobs.push("${fields[2]} $path\n")
+    }
+    blobs
+}
+
+priv fn release_command(args: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    match args[0] {
+        "release-input" => require(args.len() == 3 && release_input(args[1],args[2]))?
+        "resolve" => {
+            require(args.len() == 4)?
+            print_line(stage_tag(args[1],args[2],std.sys.Fs.read_text(args[3])?)?)?
+        }
+        "blobs" => {
+            require(args.len() == 2)?
+            std.sys.Stdio.write_out(metadata_blobs(std.sys.Fs.read_text(args[1])?)?)?
+        }
+        _ => {
+            require(args.len() == 2)?
+            let raw = std.sys.Fs.read_text(args[1])?
+            let root = std.json.Cursor.new(raw)
+            require(!root.field("prerelease")?.as_bool()? && !root.field("draft")?.as_bool()?)?
+            let date = root.field("published_at")?.as_str()?
+            let _ = std.time.parse_rfc3339(date)?
+            print_line(date)?
+        }
+    }
+}
+
+test "release tags use stable numeric ordering and peeled revisions" {
+    let a = std.text.repeat("a",40)
+    let b = std.text.repeat("b",40)
+    assert latest_tag("$a\trefs/tags/v1.10.0\n$b\trefs/tags/v1.9.0\n$b\trefs/tags/v2.0.0-rc.1")? == "v1.10.0"
+    assert resolve_tag("$b\trefs/tags/v1.0.0^{}\n$a\trefs/tags/v1.0.0","v1.0.0")? == b
+    assert release_input("org/repo","lib/v1.2.3") && !release_input("org/..","v1.2.3")
+    assert !release_input("org/repo","../v1.2.3")
+}
+
+test "only bounded regular metadata blobs are staged" {
+    let sha = std.text.repeat("f",40)
+    let tree = "100644 blob $sha 262144\tpkg/package.blood\n120000 blob $sha 15\tREADME.md\n100644 blob $sha 262145\tLICENSE\n100644 blob $sha 1\t../README.md"
+    assert metadata_blobs(tree)? == "$sha pkg/package.blood\n"
+}

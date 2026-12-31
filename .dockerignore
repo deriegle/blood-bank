@@ -12,3 +12,4 @@
 !data/community-checks.json
 !records/*.blood
 !indexer/*.blood
+!tools/*.blood

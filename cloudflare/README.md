@@ -4,9 +4,11 @@ The request path is browser → Wrangler on 127.0.0.1:8787 → Worker → named 
 
 ## Try it locally
 
-Use Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
+Use Blood 0.0.28, curl, Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
 
 ```sh
+blood pkg fetch
+blood build tools.main -o bank-tools
 npm ci --ignore-scripts
 npx playwright install chromium
 npm run check:cloudflare
@@ -45,7 +47,7 @@ The [Wrangler config](../wrangler.jsonc) targets the existing `blood-bank` Worke
 3. Keep the original token available until the replacement passes a full deployment from the current main branch. Revoke it in Cloudflare immediately after verification. Avoid rerunning an older workflow that still manages the custom domain.
 4. To diagnose account access, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml) on main and select **Check Cloudflare access only**. This runs a read-only Containers account check, skips deployment even if both boxes are checked, and never prints API bodies. It does not verify write permissions.
 5. To deploy, open [CI](https://github.com/deriegle/blood-bank/actions/workflows/ci.yml), select **Run workflow** on **main**, check **Deploy to blood-bank.org**, and run. The default unchecked option only runs tests. Both checks must pass before deployment.
-6. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org node tests/cloudflare.mjs`.
+6. The final step checks the homepage, discovery, search, skill and private file restrictions over HTTPS. DNS and certificate provisioning can take time on the first deployment. A failed smoke test does not roll back a published Worker. Recheck with `BANK_URL=https://blood-bank.org ./bank-tools smoke`.
 
 ## One-time setup or domain recovery
 
@@ -63,7 +65,7 @@ See [custom domains](https://developers.cloudflare.com/workers/configuration/rou
 
 ## Local project submissions
 
-Use Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
+Use Blood 0.0.28, curl, Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
 
 ```sh
 npm run projects:dev

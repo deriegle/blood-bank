@@ -61,6 +61,10 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
+      - name: Install pinned Blood release
+        run: bash scripts/install-ci-blood.sh
+      - name: Build independent HTTP checks
+        run: blood pkg fetch && blood build tools.main -o bank-tools
       - run: node tests/submissions.mjs
       - run: bash tests/migrations.sh
       - name: Cache the pinned Chromium headless shell
@@ -97,7 +101,8 @@ jobs:
           for _ in {1..150}; do
             kill -0 "$server"
             if curl -fs --max-time 10 http://127.0.0.1:8787/api/discovery >/dev/null; then
-              npm run test:cloudflare
+              ./bank-tools smoke >> "$GITHUB_OUTPUT"
+              BANK_URL=http://127.0.0.1:8787 npm run test:browser
               exit 0
             fi
             sleep 2
@@ -129,6 +134,8 @@ jobs:
       - name: Build Cloudflare deployment tools
         working-directory: cloudflare
         run: blood build edge.main --offline -o "$RUNNER_TEMP/bank-cloudflare"
+      - name: Build independent HTTP checks
+        run: blood pkg fetch && blood build tools.main -o bank-tools
       - name: Configure production bindings
         run: '"$RUNNER_TEMP/bank-cloudflare" release'
         env:
@@ -164,7 +171,7 @@ jobs:
           EXPECTED_PROJECTS_DIGEST: ${{ needs.preview.outputs.projects_digest }}
         run: |
           for _ in {1..30}; do
-            if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then
+            if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org ./bank-tools smoke >/dev/null 2>&1; then
               exit 0
             fi
             sleep 10

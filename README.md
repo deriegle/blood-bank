@@ -100,13 +100,19 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main --entry indexer.main
+blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
 blood build bank.main -o bank
+blood build indexer.main -o bank-index
+blood build tools.main -o bank-tools
 ./bank verify
 ```
 
-Run `blood test --tag model` to isolate the five offline checks in [model_tests.blood](model_tests.blood), [indexer/model_tests.blood](indexer/model_tests.blood) and [indexer/recovery_tests.blood](indexer/recovery_tests.blood). All five also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
+[bank-tools](tools/main.blood) is a separate host executable for catalog publication, the offline compatibility pilot and independent HTTP checks. Only `bank` ships in the web container. Run the tools from the repository root. The HTTP checks use curl for transport and Blood for assertions.
 
+Run `blood test --tag model` to isolate the seven offline checks in [model_tests.blood](model_tests.blood), [indexer/model_tests.blood](indexer/model_tests.blood), [tools/model_tests.blood](tools/model_tests.blood) and [indexer/recovery_tests.blood](indexer/recovery_tests.blood). All seven also run in the normal CI test suites. Blood’s test-only `verify` dependency requires exhaustive exploration of these finite models. Each test pins its reachable state count so losing coverage fails the test.
+
+- **Publication (48 states).** Vary the visibility threshold, unresolved count, official count and release identity. A 5% drop is allowed only if every other safeguard passes.
+- **Publication recovery (5 states).** Interrupt the two-file update before or after each atomic write and journal removal. Verify that repeating recovery preserves either the old or the committed pair.
 - **Project submissions (288 states).** Cross six name cases, six description cases, four URLs and both preview and private storage modes. Check validation boundaries, normalized fields, preview privacy and the exact literal Discord message with mentions and embeds disabled.
 - **Crawler (202 states).** A three-request budget and a 65-second cooldown. Blood replays request attempts, throttles and clock ticks against the crawler’s reservation and deadline functions, including refused requests and the exact expiry second. HTTP, disk checkpoints and process restarts are outside this model.
 - **Search (144 states).** Three compiler settings, three FFI settings, two network capability settings, two third-party settings and four pages. Each state checks the real search function against expected IDs, revision tags, FFI, origin and counts on a three-package fixture. These checks cover the fixture and selected filters only.
@@ -117,15 +123,16 @@ Run `node tests/submissions.mjs` with Node 22.13+ to check the Worker separately
 
 The refresh tests run the production incremental crawler with stubbed HTTP, a fixed clock and an in-memory filesystem. They simulate recovery from saved files and assume individual atomic writes succeed.
 
-For website checks only, start `./bank serve` first, then use Node 22+ in a second terminal.
+After building `bank` and `bank-tools`, start `./bank serve` first, then run the website checks in a second terminal with Node 24 and curl.
 
 ```sh
 npm ci --ignore-scripts
 npx playwright install chromium
+BANK_URL=http://127.0.0.1:4173 ./bank-tools smoke
 npm run test:browser
 ```
 
-Set `BANK_URL` to override the browser target. Run `node tests/mobile-navigation.mjs` with Playwright WebKit and Chromium installed to check mobile navigation.
+Set `BANK_URL` to override the browser target. The smoke check includes package evidence unless `EXPECT_LIVE_PROJECTS=true`. Run `./bank-tools evidence` or `./bank-tools search` to isolate those checks. Run `node tests/search-scale.mjs` to benchmark the real and synthetic censuses. Run `node tests/mobile-navigation.mjs` with Playwright WebKit and Chromium installed to check mobile navigation.
 
 For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome installed. The script reports individual runs and medians for desktop and simulated mobile (390 × 844, 4× CPU slowdown, 150 ms latency and 1.6 Mbps download). Timings are milliseconds. The scene time marks the first live canvas. Navigation measures the first animation frame with the expected markup. Transfer sizes are compressed KiB in the main document context and exclude worker imports.
 
@@ -133,7 +140,7 @@ For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome insta
 
 [CI](.github/workflows/ci.yml) runs on pull requests, merge queue checks, pushes to main and manual runs. One job checks the locked dependencies, runs Blood tests in development and guarded release modes, checks types and ownership, lints for dead code, compiles the server and verifies the snapshot. The other builds the container with Wrangler and exercises the local Worker and site in Chromium. Both jobs must pass before deployment from main.
 
-[Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and catalog workflow in sync.
+[Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and `scripts/install-ci-blood.sh` in sync.
 
 The [refresh workflow](.github/workflows/refresh.yml) supports manual checks and an optional six-hour schedule. The [review guide](CATALOG_REVIEW.md) explains the separate opt-in for data PRs.
 
@@ -142,8 +149,8 @@ See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter i
 ### Incremental tagged releases
 
 Run `scripts/index-release.sh anomalyco/blood v0.0.26` or
-`scripts/index-release.sh orhun/batatui v0.1.1` after building `./bank-index`.
-Requires Git, curl, Bash and jq. The script compares an advertised tag (including
+`scripts/index-release.sh orhun/batatui v0.1.1` after building `./bank-index` and `./bank-tools`.
+Requires Git, curl and Bash. Blood compares an advertised tag (including
 peeled annotated tags) with the saved SHA before downloading a shallow bare
 tree. Moved tags fail. Set `REINDEX=1` to rebuild documentation for an existing
 tag. Nothing checks out or executes the package. Review the data diff and run

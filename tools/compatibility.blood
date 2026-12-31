@@ -1,0 +1,205 @@
+namespace tools
+
+// This is the original single-type pilot, independent of the Daytona matrix.
+priv struct Fixture {
+    id: str
+    symbol: str
+    repo: str
+    sha: str
+    path: str
+    archive: str
+    checksum: str
+}
+
+priv fn letters(text: str, lower: bool) -> bool {
+    for c in text.chars() {
+        if !(c >= 'a' && c <= 'z') && (lower || c < 'A' || c > 'Z') { return false }
+    }
+    !text.is_empty()
+}
+
+priv fn fixture(id: str, symbol: str) -> Fixture fails { std.Malformed } {
+    require(letters(id,true) && id.len() <= 32 && id != "prepare" && id != "isolation")?
+    require(symbol == "-" || letters(symbol,false))?
+    if id == "eventemitter" {
+        return Fixture { id: id.clone(), symbol: symbol.clone(), repo: "R3DIANCE/blood-eventemitter",
+            path: "eventemitter", archive: "emitter", sha: "c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170",
+            checksum: "7635ea3920dcfad1f67db9467dfd142edda29df691b598c80fe413a3f17fbf43" }
+    }
+    Fixture { id: id.clone(), symbol: symbol.clone(), repo: "anomalyco/blood", path: "pkg/$id",
+        archive: "blood", sha: "427981f4d5a53da52eaa1f70b75170bd23c2de46",
+        checksum: "dfb8e56d2ba0c6db691c971b5eaff9f90c2eaffb21c30b80cf037b14817ba0a6" }
+}
+
+priv fn pinned(f: Fixture, data: records.Catalog) -> bool {
+    for p in data.packages {
+        if p.id != f.id || p.name != f.id || p.repo != f.repo || p.path != f.path { continue }
+        for v in p.versions { if v.sha == f.sha { return true } }
+    }
+    false
+}
+
+priv fn fixtures(data: records.Catalog) -> Vec<Fixture> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let items: Vec<Fixture> = []
+    let ids: Vec<str> = []
+    for line in std.text.lines(std.sys.Fs.read_text("checks/fixtures.tsv")?) {
+        let fields = std.text.split_whitespace(line)
+        require(fields.len() == 2 && !ids.contains(fields[0]))?
+        let f = fixture(fields[0],fields[1])?
+        require(pinned(f,data))?
+        ids.push(f.id.clone())
+        items.push(move f)
+    }
+    require(items.len() == 25)?
+    items
+}
+
+priv fn lookup(items: Vec<Fixture>, id: str) -> Fixture fails { std.Malformed } {
+    for f in items { if f.id == id { return f.clone() } }
+    fail std.Malformed { at: 0 }
+}
+
+priv fn harness_hash() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let text = ""
+    for path in ["checks/Dockerfile","checks/probe.sh","checks/run.sh","tools/compatibility.blood"] {
+        text.push(std.sys.Fs.read_text(path)?)
+    }
+    digest(text)
+}
+
+priv fn fixture_lock(f: Fixture) -> str {
+    digest("${f.repo}\n${f.sha}\n${f.path}\n${f.checksum}\n${f.id}\n${f.symbol}\nLock{deps:[]}\n")
+}
+
+priv fn matches(f: Fixture, r: records.CheckResult, harness: str) -> bool {
+    r.id == f.id && r.sha == f.sha && r.compiler == "0.0.25" && r.platform == "linux-x86_64" &&
+        r.harness == harness && r.lock_sha256 == fixture_lock(f)
+}
+
+priv fn scheduled(f: Fixture, rows: Vec<records.CheckResult>, harness: str) -> bool {
+    if f.symbol == "-" { return false }
+    for r in rows {
+        if matches(f,r,harness) && (r.status == "passed" || r.status == "compiler_failed") { return false }
+    }
+    true
+}
+
+priv fn verdict(code: u64) -> str {
+    match code {
+        0 => "passed"
+        20 => "resolution_failed"
+        21 => "compiler_failed"
+        22 => "unchecked"
+        124 => "timeout"
+        _ => "infrastructure_error"
+    }
+}
+
+priv fn valid_digest(value: str) -> bool {
+    if value.len() != 64 { return false }
+    for c in value.chars() {
+        if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+priv fn validate_rows(rows: Vec<records.CheckResult>, now: std.time.Timestamp) fails { std.Malformed } {
+    require(rows.len() <= 25)?
+    let ids: Vec<str> = []
+    for r in rows {
+        require(letters(r.id,true) && r.id.len() <= 32 && !ids.contains(r.id))?
+        ids.push(r.id.clone())
+        require(records.commit_id(r.sha) && valid_digest(r.lock_sha256) && valid_digest(r.harness))?
+        require(r.compiler == "0.0.25" && r.platform == "linux-x86_64")?
+        let at = std.time.parse_rfc3339(r.checked_at)?
+        require(r.checked_at.len() == 20 && r.checked_at.ends_with("Z") && at.ns > 0 && at.ns < now.ns + 300000000000)?
+        let statuses: Vec<str> = ["passed","resolution_failed","compiler_failed","unchecked","timeout","infrastructure_error"]
+        require(statuses.contains(r.status))?
+    }
+}
+
+// Only the eight required fields are allowed. Reject even empty extra fields.
+priv fn reports(raw: str, single: bool) -> Vec<records.CheckResult> needs { std.sys.Clock } fails { std.json.Bad, std.Malformed } {
+    let text = if single && raw.trim().starts_with("{") { "[$raw]" } else { raw.clone() }
+    let doc = std.json.Doc.parse(text)?
+    let root = doc.root()
+    require(root.is_array() && root.len() <= 25 && (!single || root.len() == 1))?
+    let elems = root.elems()
+    while elems.next(root) is .Some(row) { require(row.is_object() && row.len() == 8)? }
+    let rows: Vec<records.CheckResult> = std.json.decode(text)?
+    validate_rows(rows,std.sys.Clock.wall())?
+    rows
+}
+
+priv fn reviewed(args: Vec<str>, items: Vec<Fixture>, harness: str) -> Vec<records.CheckResult>
+    needs { std.sys.Clock, std.sys.Fs } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    require(args.len() >= 2 && args.len() <= 26)?
+    let rows = reports(std.sys.Fs.read_text("data/checks.json")?,false)?
+    let updates: Vec<records.CheckResult> = []
+    for i in 1..args.len() {
+        let input = std.sys.Fs.read_regular_bounded_nofollow(args[i],2048)?.to_str()?
+        let row = reports(input,true)?[0].clone()
+        let f = lookup(items,row.id)?
+        require(matches(f,row,harness) && (f.symbol != "-" || row.status == "unchecked"))?
+        updates.push(move row)
+    }
+    validate_rows(updates,std.sys.Clock.wall())?
+    for old in rows {
+        let replaced = false
+        for update in updates { if update.id == old.id { replaced = true } }
+        if !replaced { updates.push(old.clone()) }
+    }
+    validate_rows(updates,std.sys.Clock.wall())?
+    updates.sort_by({ a,b => if a.id < b.id { .Less } else if a.id > b.id { .Greater } else { .Equal } })
+    updates
+}
+
+priv fn compatibility(args: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    require(args.len() >= 2)?
+    if args[0] == "validate" {
+        let raw = std.sys.Fs.read_regular_bounded_nofollow(args[1],65536)?.to_str()?
+        print_line(std.json.encode(reports(raw,args.len() == 3)?))?
+        return
+    }
+    let items = fixtures(catalog()?)?
+    let harness = harness_hash()?
+    if args[0] == "plan" {
+        let rows: Vec<records.CheckResult> = std.json.decode(std.sys.Fs.read_text("data/checks.json")?)?
+        let ids: Vec<str> = []
+        for f in items {
+            if args[1] == "full" || scheduled(f,rows,harness) { ids.push(f.id.clone()) }
+        }
+        if args[1] == "full" || args[1] == "changed" { print_line(std.json.encode(ids))? }
+        else {
+            let f = lookup(items,args[1])?
+            if ids.contains(f.id) { print_line(f.id)? }
+        }
+        return
+    }
+    if args[0] == "review" {
+        print_line(std.json.encode_pretty(reviewed(args,items,harness)?))?
+        return
+    }
+    let f = lookup(items,args[1])?
+    if args[0] == "probe" {
+        let repo = f.repo.split("/")[1].clone()
+        print_line("${f.symbol} ${f.archive} ${f.checksum} ${f.repo} ${f.sha} $repo-${f.sha}/${f.path}")?
+        return
+    }
+    require(args.len() == 3)?
+    let status = verdict(records.number(args[2],255)?)
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+    let row = records.CheckResult { id: f.id.clone(), sha: f.sha.clone(), status: status.clone(),
+        checked_at: "${now[0..19]}Z", platform: "linux-x86_64", compiler: "0.0.25",
+        lock_sha256: fixture_lock(f), harness: move harness }
+    std.sys.Fs.write_atomic(".wrangler/checks/results/${f.id}.json",std.json.encode(row))?
+    print_line("${f.id} $status")?
+    require(status != "infrastructure_error")?
+}
+
+test "compatibility exit statuses distinguish unsupported fixtures and host failures" {
+    assert verdict(20) == "resolution_failed" && verdict(21) == "compiler_failed"
+    assert verdict(22) == "unchecked" && verdict(124) == "timeout"
+    assert verdict(0) == "passed" && verdict(137) == "infrastructure_error"
+}

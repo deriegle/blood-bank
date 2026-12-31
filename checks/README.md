@@ -6,9 +6,11 @@ The pilot checks one exported type from each eligible package in a clean workspa
 
 ## Reproduce
 
-Use Bash, Docker with Linux amd64 support, jq 1.6 or newer, curl and shasum. Run from the repository root.
+Use Blood 0.0.28 on the host, Bash, Docker with Linux amd64 support, jq 1.6 or newer, curl and shasum. Run from the repository root.
 
 ```sh
+blood pkg fetch
+blood build tools.main -o bank-tools
 bash tests/compatibility.sh
 checks/plan.sh changed
 checks/run.sh prepare
@@ -35,7 +37,7 @@ checks/review.sh .wrangler/checks/results/*.json > .wrangler/checks/candidate.js
 - The host validates the package ID, path, repository and commit against the catalog. It stages public, size-limited, digest-verified source archives and a checksum-pinned compiler. Archive bytes enter the container through stdin. A changed archive digest stops the job for review.
 - A non-root process extracts the selected directory into empty scratch space. Its original path is important for package-relative source batches. The generated app imports the type via a path dependency with zero grants. The fixture runs `blood pkg lock --offline` and `blood check`. No packages are installed globally. No tests, hooks, binaries or examples run.
 - A resolution failure can mean a missing test-only dependency in the isolated workspace. A compiler failure can mean that the fixture selected an unavailable symbol. Neither failure establishes that a library is broken. Report a timeout or infrastructure error separately and treat unavailable evidence as unchecked.
-- Blood omits local workspace sources from its package lock. The pilot requires an empty external dependency list. The fixture lock digest covers the repository, SHA, path, archive digest, package name, public symbol and normalized empty external lock. The harness digest covers the Dockerfile, host runner and in-container probe. The planner skips identical passes and compiler failures. Resolution failures, timeouts and infrastructure issues can be retried manually. No result carries forward to a different commit.
+- Blood omits local workspace sources from its package lock. The pilot requires an empty external dependency list. The fixture lock digest covers the repository, SHA, path, archive digest, package name, public symbol and normalized empty external lock. The harness digest covers the Dockerfile, shell runner, [Blood planner and classifier](../tools/compatibility.blood) and in-container probe. Changing any of them schedules previously cached eligible fixtures for a new run. The Docker guest still uses the pinned Blood 0.0.25 compiler. The planner skips identical passes and compiler failures. Resolution failures, timeouts and infrastructure issues can be retried manually. No result carries forward to a different commit.
 - Revisit the pins and review each symbol before adopting a new toolchain. Recompute the trusted baseline in a fresh VM after changing a pin. Preserve prior results separately when expanding beyond this one-target pilot.
 
 ## Hosted checks

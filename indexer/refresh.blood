@@ -24,15 +24,7 @@ priv fn guide(source: str) -> Map<str,Guide> {
 }
 
 priv fn newest(a: Tag, b: Tag) -> Ordering {
-    let x = records.numeric_tag(a.name).split(".")
-    let y = records.numeric_tag(b.name).split(".")
-    for i in 0..3 {
-        let left = std.num.parse_u64(x[i]) ?? 0
-        let right = std.num.parse_u64(y[i]) ?? 0
-        if left > right { return .Less }
-        if left < right { return .Greater }
-    }
-    .Equal
+    records.compare_tags(a.name,b.name)
 }
 
 priv fn revision(snapshot: Snapshot, tag: Tag, record: records.Manifest) -> records.Revision {

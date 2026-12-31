@@ -40,14 +40,15 @@ Run these checks from the checkout. Browser checks expect the server to be runni
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main --entry indexer.main
+blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
 blood build bank.main -o bank
 blood build indexer.main -o bank-index
+blood build tools.main -o bank-tools
 ./bank verify
 ./bank report
 bash tests/compatibility.sh
 bash tests/catalog-publication.sh
-BANK_URL=http://127.0.0.1:4173 node tests/cloudflare.mjs
+BANK_URL=http://127.0.0.1:4173 ./bank-tools smoke
 npm run test:browser
 node tests/mobile-navigation.mjs
 node tests/search-scale.mjs
@@ -61,7 +62,7 @@ node tests/performance.mjs 4173 5
 3. A live trial used all 25 calls, read 1.66 MB and completed four repository surveys in 57 seconds. The trial was separate from the reviewed snapshot. At that rate four runs per day would need about 77 days to revisit 1,233 repositories. Workspaces vary substantially. Track completed repositories, cache hits, pending work and retries before raising the cap. Large repositories resume across runs. The original unbounded backfill is manual.
 4. On main, run **Refresh package observations** with the refresh box checked. Leave `BANK_SCHEDULE_REFRESH` unset for manual runs. Setting this repository variable to `true` opts into four attempts per day. The trusted job persists parsed checkpoints, checks the base digest before resuming, handles rate-limit cooldowns and verifies the candidate. With publishing off, changed data is discarded. The next run can reuse immutable observations.
 5. **Optional data PRs** require a private repository, the `BANK_CATALOG_PR=true` repository variable and GitHub Actions permission to create pull requests. Only the publisher gets write permissions. A one-day private artifact transfers the two JSON files. The job refuses stale main, unexpected files outside its fixed copy list and duplicate pending updates. It never merges. GitHub may require a maintainer to [approve CI for a token-created PR](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow). Require passing checks and human review before merging. No additional Cloudflare token is needed.
-6. An unchanged run produces no proposal. Failed validation restores the previous files. Automatic proposals stop on lost tag pins, new unresolved paths or more than 5% fewer visible packages. Inspect identity, removals and any official change manually. Caches are disposable. If a sweep gets stuck, inspect upstream, keep the reviewed snapshot and restart the cursor after resolving the cause.
+6. An unchanged run produces no proposal. Blood validates the staged files before replacing either snapshot. If the process stops during publication, rerun the dry run to restore both files from `data/.publication-pending.json`. Recovery refuses to overwrite unrelated edits. The lock serializes local publishers. The two renames are individually atomic and a reader can see a mixed pair while publication is in progress. Automatic proposals stop on lost tag pins, new unresolved paths or more than 5% fewer visible packages. Inspect identity, removals and any official change manually. Caches are disposable. If a sweep gets stuck, inspect upstream, keep the reviewed snapshot and restart the cursor after resolving the cause.
 7. Main deploys through existing Cloudflare CI after checks. The deployment verifies the served snapshot ID. On a mismatch, check rollout status, revert the offending data change through review, then verify the previous ID and package URLs. The offline fixture tests exercise restoration. No live rollback was performed.
 
 Keep raw crawls, tokens and compiler logs private. Before opening the repository, review Git history for bulk data as well as credentials. The website omits a bulk endpoint, but the checked-in snapshots are visible to anyone who can read this repository.
