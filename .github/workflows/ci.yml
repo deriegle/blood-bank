@@ -47,6 +47,8 @@ jobs:
   preview:
     if: ${{ !inputs.check_access }}
     name: Wrangler and browser tests
+    outputs:
+      projects_digest: ${{ steps.integration.outputs.projects_digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -87,6 +89,7 @@ jobs:
           wait "$browser"
           trap - EXIT
       - name: Exercise the Worker and Blood container locally
+        id: integration
         run: |
           node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 &
           server=$!
@@ -153,6 +156,7 @@ jobs:
       - name: Check the public HTTPS site and API
         env:
           EXPECTED_SNAPSHOT: ${{ needs.blood.outputs.snapshot }}
+          EXPECTED_PROJECTS_DIGEST: ${{ needs.preview.outputs.projects_digest }}
         run: |
           for _ in {1..30}; do
             if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then
