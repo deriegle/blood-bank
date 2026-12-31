@@ -31,7 +31,7 @@ The Worker routes every request for a given Worker version to the same named Dur
 
 The Blood CLI writes the checked-out commit SHA to `web/release.txt` before Wrangler builds the image. The Blood server exposes it at [the release check](https://blood-bank.org/__release) through the same Durable Object as the site. The Worker adds its expected SHA and version ID as `X-Bank-Commit` and `X-Bank-Version` headers. Run `curl -i https://blood-bank.org/__release` to compare the image SHA in the body with the Worker header. The response is uncached.
 
-After three consecutive mismatches from a Worker expecting the current commit, CI runs Wrangler deploy once more. It leaves D1 migrations alone. A persistent mismatch fails the job. Old Worker versions, network errors and failed uploads cannot trigger redeployment. The existing public smoke checks still verify the actual catalog and pages after the release check passes. A failed check does not roll back traffic.
+After three consecutive mismatches from the same Worker version expecting the current commit, CI runs Wrangler deploy once more. Both uploads use the same commit, so CI ignores responses from the first version during the retry. If a replacement version never appears, the check times out. It leaves D1 migrations alone. A persistent mismatch fails the job. Old Worker versions, network errors and failed uploads cannot trigger redeployment. The existing public smoke checks still verify the actual catalog and pages after the release check passes. A failed check does not roll back traffic.
 
 ## Blood deployment tools
 
