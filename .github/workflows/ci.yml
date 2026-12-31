@@ -66,7 +66,9 @@ jobs:
       - name: Build independent HTTP checks
         run: blood pkg fetch && blood build tools.main -o bank-tools
       - run: node tests/submissions.mjs
-      - run: node tests/deploy.mjs
+      - name: Build release tools
+        working-directory: cloudflare
+        run: blood build edge.main --offline -o "$RUNNER_TEMP/bank-cloudflare"
       - run: bash tests/migrations.sh
       - name: Cache the pinned Chromium headless shell
         id: chromium
@@ -96,14 +98,14 @@ jobs:
       - name: Exercise the Worker and Blood container locally
         id: integration
         run: |
-          git rev-parse HEAD > web/release.txt
+          "$RUNNER_TEMP/bank-cloudflare" stamp
           node_modules/.bin/wrangler dev --var "RELEASE_SHA:$GITHUB_SHA" --local --ip 127.0.0.1 --port 8787 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in {1..150}; do
             kill -0 "$server"
             if curl -fs --max-time 10 http://127.0.0.1:8787/api/discovery >/dev/null; then
-              curl -fsS http://127.0.0.1:8787/__release | jq -e --arg sha "$GITHUB_SHA" '.worker == $sha and .image == $sha'
+              curl -fsS http://127.0.0.1:8787/__release | cmp - web/release.txt
               ./bank-tools smoke >> "$GITHUB_OUTPUT"
               BANK_URL=http://127.0.0.1:8787 npm run test:browser
               exit 0
@@ -159,7 +161,7 @@ jobs:
             exit 1
           fi
       - name: Deploy and verify the container release
-        run: node scripts/deploy.mjs
+        run: '"$RUNNER_TEMP/bank-cloudflare" deploy'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

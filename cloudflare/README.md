@@ -29,7 +29,7 @@ The Worker routes every request for a given Worker version to the same named Dur
 
 ### Release verification
 
-CI writes the checked-out commit SHA to `web/release.txt` before Wrangler builds the image. The Worker receives the expected SHA separately as `RELEASE_SHA`. A GET to [the release check](https://blood-bank.org/__release) reads the file through the same Durable Object as the site. The uncached response reports the Worker version, expected commit and observed image commit. HTTP 200 means they match. HTTP 409 means they differ or the image predates the file. An unavailable origin or malformed file returns 503.
+The Blood CLI writes the checked-out commit SHA to `web/release.txt` before Wrangler builds the image. The Blood server exposes it at [the release check](https://blood-bank.org/__release) through the same Durable Object as the site. The Worker adds its expected SHA and version ID as `X-Bank-Commit` and `X-Bank-Version` headers. Run `curl -i https://blood-bank.org/__release` to compare the image SHA in the body with the Worker header. The response is uncached.
 
 After three consecutive mismatches from a Worker expecting the current commit, CI runs Wrangler deploy once more. It leaves D1 migrations alone. A persistent mismatch fails the job. Old Worker versions, network errors and failed uploads cannot trigger redeployment. The existing public smoke checks still verify the actual catalog and pages after the release check passes. A failed check does not roll back traffic.
 
@@ -37,8 +37,10 @@ After three consecutive mismatches from a Worker expecting the current commit, C
 
 The standalone [Blood package](package.blood) in this directory builds a CLI for CI. It stays out of the website image. Run its tests from the repository root with `(cd cloudflare && blood test --offline)`. The tests use simulated Cloudflare API responses and read the checked-in Wrangler configuration.
 
-Build with `(cd cloudflare && blood build edge.main --offline -o ../bank-cloudflare)`. Run either command from the repository root.
+Build with `(cd cloudflare && blood build edge.main --offline -o ../bank-cloudflare)`. Run these commands from the repository root.
 
+- `./bank-cloudflare stamp` verifies that `GITHUB_SHA` matches the checkout and writes the image fingerprint for local CI integration checks.
+- `./bank-cloudflare deploy` stamps the image, runs Wrangler against the generated production configuration and verifies the release with curl. A 404 from the expected Worker counts as a missing fingerprint for images built before this endpoint existed.
 - `./bank-cloudflare release` reads `PROJECTS_DATABASE_ID` and `TURNSTILE_SITE_KEY`, removes local configuration and writes `wrangler.release.json`. This command does not deploy.
 - `./bank-cloudflare check-access` uses `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` for read-only API requests. Blood invokes curl 8.3+ for HTTPS with the token imported from the environment. Only fixed diagnostics and bounded numeric codes reach the log.
 
