@@ -54,6 +54,10 @@ priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { 
         if by_id.contains(id) { fail std.Malformed { at: i } }
         by_id.insert(id.clone(),i)
     }
+    // Keep links from before EventEmitter acquired its GitHub catalog ID working.
+    if by_id.get_cloned("gh-1511881673-23fe1c9bc122fc43") is .Some(i) {
+        if !by_id.contains("eventemitter") { by_id.insert("eventemitter",i) }
+    }
     let names: Vec<str> = []
     for p in catalog.packages {
         if !names.contains(p.category) { names.push(p.category.clone()) }

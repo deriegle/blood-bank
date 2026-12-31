@@ -3,14 +3,14 @@ import assert from 'node:assert/strict'
 // Reviewed tasks and acceptable IDs. Use identifiers, not counts, so new packages
 // can legitimately enter the results. Empty and ambiguous cases have separate tests.
 const tasks = [
-  ['Redis', 'redis'], ['queue', 'eventemitter'], ['WebSocket', 'http'],
+  ['Redis', 'redis'], ['queue', 'gh-1511881673-23fe1c9bc122fc43'], ['WebSocket', 'http'],
   ['JWT', 'jwt'], ['SQLite', 'bsqlite', 'sql.sqlite'], ['postgres', 'pg'],
   ['regular expression', 'regex'], ['HTTP/2', 'http'], ['json web token', 'jwt'],
   ['protocol buffers', 'proto'], ['OpenTelemetry', 'otel', 'log.otlp'], ['markdown', 'md'],
   ['zip', 'zip'], ['csv', 'csv'], ['svg', 'svg'], ['grpc', 'grpc'],
   ['time zones', 'time'], ['yaml', 'yaml'], ['semver', 'semver'],
   ['prometheus', 'metrics'], ['Redis client', 'redis'], ['graph', 'graph'],
-  ['pub/sub', 'eventemitter'], ['SQLite 3', 'bsqlite'],
+  ['pub/sub', 'gh-1511881673-23fe1c9bc122fc43'], ['SQLite 3', 'bsqlite'],
 ]
 
 export async function verifySearch(page, base) {

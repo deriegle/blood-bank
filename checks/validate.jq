@@ -3,7 +3,7 @@ def revision: type=="string" and test("^[0-9a-f]{40}$");
 def verdict:
   type=="object" and
   (keys == ["checked_at","compiler","harness","id","lock_sha256","platform","sha","status"]) and
-  (.id|type=="string" and test("^[a-z]{1,32}$")) and
+  (.id|type=="string" and test("^([a-z]{1,32}|gh-[0-9]+-[0-9a-f]{16})$")) and
   (.sha|revision) and
   (.checked_at|fromdateiso8601|. > 0 and . < now + 300) and
   (.platform=="linux-x86_64") and

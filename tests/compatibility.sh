@@ -3,6 +3,8 @@ set -euo pipefail
 jq -ef checks/validate.jq data/checks.json >/dev/null
 checks/plan.sh full | jq -e 'length == 25 and (unique|length)==25' >/dev/null
 if checks/run.sh '../unknown' plan >/dev/null; then exit 1; fi
+emitter=gh-1511881673-23fe1c9bc122fc43
+[[ "$(checks/run.sh "$emitter" plan)" == "$emitter" ]]
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/data"

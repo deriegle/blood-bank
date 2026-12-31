@@ -13,7 +13,7 @@ priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) 
     let t = target()
     let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
     if !src.symbol.is_empty() {
-        require(!src.verify && atom(src.symbol,false) && src.path==id)?
+        require(!src.verify && atom(src.symbol,false) && src.path==src.name)?
         deps = "library-batch-v1-${src.symbol}"
     }
     t.id = id.clone()

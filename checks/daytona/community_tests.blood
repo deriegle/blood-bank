@@ -54,17 +54,21 @@ test "community reviews bind the exact path and revision and skip other workspac
 }
 
 test "consumer probe checks the public type and keeps its cache separate from the test workspace" {
-    let src = Source { repo: "author/demo", path: "demo", verify: false, symbol: "Stats" }
-    let t = community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)?
+    let id = "gh-123-0123456789abcdef"
+    let src = Source { repo: "author/demo", path: "demo", name: "demo", verify: false, symbol: "Stats" }
+    let t = community_target(id,"v1.0.0",src,target().sha,target().archive_sha256)?
     let script = community_probe(src,t)
     assert script.contains("demo.Stats") && script.contains("demo/*_tests.blood") && script.contains("grep -Fq")
     assert !script.contains("pkg/verify") && !script.contains("blood test")
+    src.name = "different"
+    let mismatch: Option<Target> = try community_target(id,"v1.0.0",src,target().sha,target().archive_sha256)
+    assert mismatch is .None
     src.symbol = ""
     src.verify = true
-    assert key(t)!=key(community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)?)
+    assert key(t)!=key(community_target(id,"v1.0.0",src,target().sha,target().archive_sha256)?)
     src.verify = false
     src.symbol = "bad;exit"
-    let rejected: Option<Target> = try community_target("demo","v1.0.0",src,target().sha,target().archive_sha256)
+    let rejected: Option<Target> = try community_target(id,"v1.0.0",src,target().sha,target().archive_sha256)
     assert rejected is .None
 }
 

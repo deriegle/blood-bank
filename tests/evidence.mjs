@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
@@ -42,6 +43,16 @@ assert.match(redis.html, /Type check passed/)
 assert.ok(discovery.verified_compilers.includes('0.0.28'))
 assert.ok(discovery.verified_compilers.includes('0.0.25'))
 const catalog = JSON.parse(await readFile(new URL('../data/catalog.json', import.meta.url), 'utf8'))
+const allowed = JSON.parse(await readFile(new URL('../checks/daytona/allowlist.json', import.meta.url), 'utf8'))
+const census = JSON.parse(await readFile(new URL('../data/census.json', import.meta.url), 'utf8'))
+const repoIds = new Map(census.repositories.map(({ repo }) => [repo.full_name, repo.id]))
+for (const id of allowed) {
+  const pkg = catalog.packages.find(p => p.id === id)
+  assert.ok(pkg, id)
+  const manifest = [pkg.path, 'package.blood'].filter(Boolean).join('/')
+  const hash = createHash('sha256').update(manifest).digest('hex').slice(0, 16)
+  assert.equal(id, `gh-${repoIds.get(pkg.repo)}-${hash}`)
+}
 const pins = JSON.parse(await readFile(new URL('../checks/daytona/releases.json', import.meta.url), 'utf8'))
 for (const compiler of ['0.0.28', ...pins.map(pin => pin.compiler)]) {
   assert.ok(discovery.verified_compilers.includes(compiler))
@@ -67,7 +78,9 @@ for (const check of community) {
   const tag = pkg.versions.find(v => v.sha === check.sha).tag
   const { record, html } = await detail(pkg.id, tag)
   assert.deepEqual(record.compatibility, check)
-  if (pkg.id === 'eventemitter') {
+  if (pkg.name === 'eventemitter' && pkg.repository_id === 1511881673) {
+    assert.equal((await detail('eventemitter', tag)).data.package.id, pkg.id)
+    assert.equal((await (await get('/api/v1/versions/eventemitter.json')).json()).id, pkg.id)
     assert.equal(record.previous_checks[0].status, 'resolution_failed')
     assert.equal(check.scope, 'library')
     assert.equal(check.with_tests_status, 'compiler_failed')

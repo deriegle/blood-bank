@@ -24,7 +24,7 @@ The negative control succeeds only when an intentionally missing CSV type fails 
 To repeat the pilot locally, warm both immutable archives with a single run of `csv` and `eventemitter` before parallel work. Run only these reviewed fixtures. Use hosted VMs for additional untrusted sources.
 
 ```sh
-checks/run.sh eventemitter
+checks/run.sh gh-1511881673-23fe1c9bc122fc43
 checks/plan.sh full | jq -r '.[]' | xargs -n 1 -P 2 checks/run.sh
 checks/review.sh .wrangler/checks/results/*.json > .wrangler/checks/candidate.json
 ```

@@ -115,7 +115,7 @@ try {
   await page.locator('#field[hidden]').waitFor({ state: 'attached' })
   assert.ok(await page.locator('a[href^="https://blood-lang.org"]').count())
   assert.ok((await page.locator('a[href*="/package/"]').count()) >= 3)
-  assert.equal(await page.locator('a[href*="/package/eventemitter"]').count(), 0)
+  assert.equal(await page.locator('a[href*="/package/gh-1511881673-23fe1c9bc122fc43"]').count(), 0)
   await page.locator(copyButton).first().click()
   assert.ok(
     (await page.evaluate(() => navigator.clipboard.readText())).includes(base + '/SKILL.md'),
@@ -162,7 +162,7 @@ try {
   await page.waitForURL(url + 'search?q=eventemitter')
   await page.locator('#filter-trigger').waitFor()
   assert.ok(await check.isChecked())
-  await link('eventemitter').waitFor()
+  await link('gh-1511881673-23fe1c9bc122fc43').waitFor()
   await page.goto(url + 'search')
   await page.locator('a[rel="next"],a.next').first().click()
   await page.waitForURL(/page=2/)

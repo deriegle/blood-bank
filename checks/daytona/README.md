@@ -119,7 +119,7 @@ For every guest command, a fixed privileged launcher creates a new Linux network
 Run `checks/daytona/run.sh plan community` from the repository root to preview reviewed third-party checks offline. For a single package use
 
 ```sh
-checks/daytona/run.sh live community eventemitter --max-vms 0
+checks/daytona/run.sh live community gh-1511881673-23fe1c9bc122fc43 --max-vms 0
 ```
 
 A zero budget returns exit 3 on a miss. Changing 0 to 1 authorizes a single billable attempt for that selection. A hit requires no key and regenerates the public report. No CI job starts sandboxes. At [published hourly prices](https://www.daytona.com/pricing) of $0.0706 for Zen 3 and $0.0113 per GiB, five minutes costs about $0.0078 for 2 GiB or $0.0097 for 4 GiB before any other charges. The estimate is static and billing may change.
@@ -136,7 +136,7 @@ The original simple workspace probe accepts no runtime dependencies, FFI or capa
 
 The host verifies the archive digest without unpacking it. Each invocation uses at most one disposable guest with the same isolation checks as the official runner. The guest restricts extraction to the selected directory, rejects links, checks the offline lock and requires an intentionally invalid workspace to fail before checking the corrected workspace. No package tests or binaries run. A successful check or a compiler exit of 1 on the corrected workspace is cached. Other failures stop the run for inspection without a compatibility verdict.
 
-Review and commit the versioned results map and `data/community-checks.json` together. The site retains older resolution evidence in `previous_checks`. To remove a verdict, use `checks/daytona/run.sh invalidate daytona --package eventemitter --compiler 0.0.28` and regenerate the public report with `checks/daytona/run.sh export community` into a temporary file before replacing the published file. CI compares the export with the committed report.
+Review and commit the versioned results map and `data/community-checks.json` together. The site retains older resolution evidence in `previous_checks`. To remove a verdict, use `checks/daytona/run.sh invalidate daytona --package gh-1511881673-23fe1c9bc122fc43 --compiler 0.0.28` and regenerate the public report with `checks/daytona/run.sh export community` into a temporary file before replacing the published file. CI compares the export with the committed report.
 
 ### Library checks
 
