@@ -14,7 +14,7 @@ priv fn community_target(id: str, tag: str, src: Source, pin: Review) -> Target 
         src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
         stable(tag[1..]) && hex_value(pin.sha,40) && hex_value(pin.digest,64))?
     let t = target()
-    let deps = if pin.verify { "verify-${t.archive_sha256}" } else { "none" }
+    let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
     t.id = id.clone()
     t.version = tag.clone()
     t.sha = pin.sha.clone()
@@ -118,7 +118,15 @@ priv fn community_probe(src: Source, t: Target) -> str {
     if src.verify {
         let pin = target()
         members.push("pkg/verify")
+        // .Blood asks for a Git mirror even with a matching workspace member.
+        // Redirect only the reviewed test dependency in this disposable copy.
+        let manifest = "${src.path}/package.blood"
+        let original = r#"test_deps: [Dep { name: "verify", source: .Blood }]"#
+        let rewrite = r#"sed 's|name: "verify", source: [.]Blood|name: "verify", source: .Path { path: "../pkg/verify" }|' "#
         setup = "echo '${pin.archive_sha256}  /tmp/official.tgz' | sha256sum -c -\ntar -xzf /tmp/official.tgz --strip-components=1 blood-${pin.sha}/pkg/verify"
+        setup.push("\ngrep -Fq '$original' $manifest")
+        setup.push("\n$rewrite$manifest > ../resolved.blood")
+        setup.push("\nmv ../resolved.blood $manifest")
     }
     std.text.join([
         "umask 077", "ulimit -c 0", "ulimit -n 128", "ulimit -f 65536", "ulimit -u 64",

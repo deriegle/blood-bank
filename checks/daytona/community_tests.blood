@@ -12,6 +12,11 @@ test "community reviews bind the exact path and revision and skip other workspac
     let .Some(src) = groups[0].community else { assert false; return }
     let script = community_probe(src,t)
     assert script.contains("pkg/verify") && script.contains("blood check --offline")
+    assert script.contains("source: .Path") && script.contains("../pkg/verify") && script.contains("demo/package.blood > ../resolved.blood")
+    let standalone = src.clone()
+    standalone.verify = false
+    let plain = community_target("demo","v1.0.0",standalone,review)?
+    assert key(plain)!=key(t) && !community_probe(standalone,plain).contains("resolved.blood")
     assert !script.contains("blood test") && !script.contains("blood run")
     assert !cacheable(t,"timeout") && !cacheable(t,"infrastructure_error")
     assert cacheable(t,"compiler_failed") && !cacheable(target(),"compiler_failed")
