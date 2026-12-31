@@ -19,7 +19,7 @@ checks/daytona/run.sh update --max-vms 3 --pr
 ```
 
 - Blood processes new versions in numeric order. The existing metadata importer checks the Git tag and reads manifests without checking out or running upstream code. The runner binds the catalog commit to the source archive checksum it observes and the GitHub SDK digest. Review these pins in the PR. Upstream GitHub is trusted for initial discovery.
-- Official packages ship together in Blood releases. Each revision is checked with its matching compiler. Community release metadata continues through the existing catalog refresh. Community code is outside the verification scope.
+- Official packages ship together in Blood releases. Each revision is checked with its matching compiler. Community release metadata continues through the existing catalog refresh. The release update command checks official packages only.
 - A budget of 0 through 12 applies to the entire invocation. One VM runs at a time with one core, 4 GiB and a five-minute lifetime. Only a clean deadline deferral with progress allows continuation. Failures stop the command. A cache hit costs no VM. No scheduled job has the Daytona credential.
 - Omit `--pr` to keep edits local. With `--max-vms 0` the runner may import releases and regenerate the report but cannot start a VM. Exit 3 means more checks are needed. Review local edits and use `--resume-pr` in place of `--pr` on the same main checkout to allow previously generated changes. Each invocation gets its own explicit budget.
 - Once all pins have complete evidence, Blood updates the report and runs `./bank verify`. PR mode stages only the catalog, release pins, versioned result maps and public report. It creates a branch named from the main commit, pushes without force and opens a review PR. No changes means no branch or PR. Resolve Git or PR errors on the generated branch before running again.
@@ -38,7 +38,7 @@ After reviewing a plan, use `checks/daytona/run.sh live official 0.0.27` for one
 
 The plan checks the local result files before accessing credentials. A fully cached run spends nothing. A live miss uses at most one VM and uploads the SDK and archive once. Use the key and resource limits described below. Each group starts with a fresh home directory and workspace in a new network namespace. A failed group stops the run without labeling individual packages incompatible. Completed groups keep their results. After 175 seconds the runner defers any unstarted group, deletes the VM and returns exit code 3. Review the remaining plan before starting another VM. Inspect the pending marker and confirm deletion before resuming.
 
-The website and planner use [the same catalog](../../data/catalog.json). The planner selects `official: true` entries with the requested release tag. It checks repository, package name, path and exact release commit before building the dependency graph from that revision’s `dependencies` and `test_dependencies`. Test dependencies participate in workspace resolution only. Project popularity, user submissions and untagged observations never grant eligibility. No community source goes to this runner.
+The website and planner use [the same catalog](../../data/catalog.json). The planner selects `official: true` entries with the requested release tag. It checks repository, package name, path and exact release commit before building the dependency graph from that revision’s `dependencies` and `test_dependencies`. Test dependencies participate in workspace resolution only. Project popularity, user submissions and untagged observations never grant eligibility. Community checks use their own explicit selection below.
 
 The [release pins](releases.json) and [original 0.0.28 fixture](cache.blood) bind the trusted commit and source and compiler checksums independently of the catalog. Review new releases and their catalog metadata together. Each compiler has its own results map. A stock ephemeral VM is sufficient with the verified SDK and source archives uploaded at runtime.
 
@@ -113,3 +113,27 @@ The Blood host uses curl for authenticated HTTPS. The project key stays on the h
 Require the [Daytona network policy](https://www.daytona.com/docs/network-limits) to report the expected revision applied, all egress blocked, no proxy and empty allow lists. Also require an ephemeral VM with no exposed ports. A raw TCP probe had an unexpected result with the provider policy alone during development. Treat that policy as one layer.
 
 For every guest command, a fixed privileged launcher creates a new Linux network namespace and drops to UID/GID 65534 with no supplementary groups, no capabilities and no new privileges before starting Bash. Before uploading files and again inside the final namespace, require only loopback, no Docker socket, failed DNS and direct TCP probes and a working timeout. The compiler has a 100-second timeout. Keep this restricted to reviewed, pinned sources. These controls do not prove arbitrary code safe.
+
+## Community pilot
+
+Run `checks/daytona/run.sh plan community` from the repository root to preview reviewed third-party checks offline. For a single package use
+
+```sh
+checks/daytona/run.sh live community eventemitter --max-vms 0
+```
+
+A zero budget returns exit 3 on a miss. Changing 0 to 1 authorizes a single billable attempt for that package. A hit requires no key and regenerates the public report. No CI job starts sandboxes. At [published hourly prices](https://www.daytona.com/pricing) of $0.0706 for Zen 3 and $0.0113 per GiB, five minutes costs about $0.0078 before any other charges. The estimate is static and billing may change.
+
+The website, indexer and verification runner share [data/catalog.json](../../data/catalog.json). The [allowlist](allowlist.json) contains only exact community package IDs. An empty list disables community checks. A missing ID, duplicate ID, official package or missing review stops planning before provisioning. Author names never grant permission.
+
+To enable another package, review its tagged manifest and archive. Put the codeload tarball SHA-256 in the selected catalog revision’s `probe.archive_sha256` and add its package ID to the allowlist. The planner selects the newest revision with a probe. A new release stays unchecked until it has its own reviewed checksum. Refresh and reindex preserve the probe only for the same tag and commit.
+
+This pilot targets Blood 0.0.28 and supports simple single-directory packages with no runtime dependencies, FFI or capabilities. For workspace checks with `test_dependencies: ["verify"]`, the disposable copy points the test dependency at the matching official source because `.Blood` needs a Git mirror even offline. The check does not verify installation from GitHub.
+
+The host verifies the archive digest without unpacking it. Each package uses its own disposable guest with the same isolation checks as the official runner. The guest restricts extraction to the selected directory, rejects links, checks the offline lock and requires an intentionally invalid workspace to fail before checking the corrected workspace. No package tests or binaries run. A successful check or a compiler exit of 1 on the corrected workspace is cached. Other failures stop the run for inspection without a compatibility verdict.
+
+Review and commit the versioned results map and `data/community-checks.json` together. The site retains older resolution evidence in `previous_checks`. To remove a verdict, use `checks/daytona/run.sh invalidate daytona --package eventemitter --compiler 0.0.28` and regenerate the public report with `checks/daytona/run.sh export community` into a temporary file before replacing the published file. CI compares the export with the committed report.
+
+### Library checks
+
+For eventemitter v0.3.0, the workspace including tests failed to type-check on 0.0.28. The reviewed production batch excludes test and benchmark files. The catalog revision’s `probe.symbol` setting selects a separate library check. In a disposable workspace it confirms those exclusions, moves the excluded files aside, removes test-only manifest entries, and checks a consumer referring to `eventemitter.Stats`. Production source files stay unchanged. A library pass counts for verified search. Package details expose `scope: "library"` and the independent `with_tests_status` when cached. Both checks have distinct cache keys. To repeat the broader check after invalidation, temporarily omit `probe.symbol` from that catalog revision, then restore the library review for publication.

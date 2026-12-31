@@ -1,0 +1,3 @@
+[
+  {"id":"eventemitter","sha":"c27a099137a2a5d9fc6b245dfd5ef5e8ee96e170","status":"passed","checked_at":"2026-12-31T02:15:14.805691Z","platform":"linux-x86_64","compiler":"0.0.28","lock_sha256":"44487612747083f69a53962f5caccd0041156c3dcbb0d6eb9e8751c7329aa9b4","harness":"27803eae226ad7a4b65a45be7d08592245dbf825c3c82d32e216e4ef8849abc3","scope":"library","with_tests_status":"compiler_failed"}
+]

@@ -77,7 +77,7 @@ priv fn load_results(backend: str, compiler: str) -> Map<str,Record>
         let record: Record = field.value.decode()?
         let _ = std.time.parse_rfc3339(record.checked_at)?
         require(record.target.compiler == compiler && key(record.target) == hash &&
-            record.backend == backend && record.status == "passed")?
+            record.backend == backend && cacheable(record.target,record.status))?
         entries.insert(move hash,move record)
     }
     require(cursor.at_end())?
@@ -102,16 +102,20 @@ priv fn lookup(backend: str, t: Target) -> bool needs { std.sys.Fs } fails { std
     load_results(backend,t.compiler)?.contains(key(t))
 }
 
-priv fn save(backend: str, targets: Vec<Target>) needs { std.sys.Fs, std.sys.Clock }
+priv fn cacheable(t: Target, status: str) -> bool {
+    status=="passed" || (t.contract.starts_with("community-v1:") && status=="compiler_failed")
+}
+
+priv fn save(backend: str, targets: Vec<Target>, status: str = "passed") needs { std.sys.Fs, std.sys.Clock }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     require(!targets.is_empty())?
     let compiler = targets[0].compiler
     let entries = load_results(backend,compiler)?
     for t in targets {
-        require(t.compiler == compiler)?
+        require(t.compiler == compiler && cacheable(t,status))?
         let hash = key(t)
         if entries.contains(hash) { continue }
-        entries.insert(move hash,Record { target: t.clone(), backend: backend.clone(), status: "passed",
+        entries.insert(move hash,Record { target: t.clone(), backend: backend.clone(), status: status.clone(),
             checked_at: std.time.format_rfc3339(std.sys.Clock.wall()) })
     }
     write_results("${results(backend)}/$compiler$SUFFIX",entries)?

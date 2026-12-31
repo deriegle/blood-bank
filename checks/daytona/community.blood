@@ -1,0 +1,186 @@
+namespace pilot
+
+// Only package IDs are policy. Every target input comes from the same
+// immutable catalog revision that the website uses for this package.
+priv struct Source { repo: str, path: str, verify: bool, symbol: str = "" }
+
+priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) -> Target fails { std.Malformed } {
+    let names = src.repo.split("/")
+    require(names.len()==2 && atom(names[0],false) && atom(names[1],false) &&
+        src.repo!="anomalyco/blood" && atom(src.path,false) && !src.path.starts_with("-") &&
+        src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
+        stable(tag[1..]) && hex_value(sha,40) && hex_value(digest,64))?
+    let t = target()
+    let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
+    if !src.symbol.is_empty() {
+        require(!src.verify && atom(src.symbol,false) && src.path==id)?
+        deps = "library-batch-v1-${src.symbol}"
+    }
+    t.id = id.clone()
+    t.version = tag.clone()
+    t.sha = sha.clone()
+    t.archive_sha256 = digest.clone()
+    t.contract = "community-v1:${src.repo}/${src.path}:$deps:offline-empty-lock"
+    t
+}
+
+priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
+    let packages = std.json.Cursor.new(raw).field("packages")?
+    let out: Vec<Group> = []
+    let seen: Vec<str> = []
+    while true {
+        let .Some(item) = packages.next_elem()? else { break }
+        let id = item.field("id")?.as_str()?
+        if !allowed.contains(id) { continue }
+        require(!item.field("official")?.as_bool()? && !seen.contains(id))?
+        seen.push(id.clone())
+        let versions = item.field("versions")?
+        // Catalog order is newest first. Unreviewed releases never inherit
+        // the digest or consumer symbol of a previous release.
+        while true {
+            let .Some(v) = versions.next_elem()? else { fail std.Malformed { at: 0 } }
+            let .Some(probe) = v.opt_field("probe")? else { continue }
+            let symbol = if probe.opt_field("symbol")? is .Some(field) { field.as_str()? } else { "" }
+            let tests: Vec<str> = []
+            if v.opt_field("test_dependencies")? is .Some(field) { tests = field.decode()? }
+            require((tests.is_empty() || tests==["verify"]) && empty_array(v.field("dependencies")?)? &&
+                !v.field("ffi")?.as_bool()? && v.field("capabilities_declared")?.as_bool()? &&
+                empty_array(v.field("capabilities")?)?)?
+            let src = Source {
+                repo: item.field("repo")?.as_str()?, path: item.field("path")?.as_str()?,
+                verify: symbol.is_empty() && tests.contains("verify"), symbol: move symbol
+            }
+            let t = community_target(id,v.field("tag")?.as_str()?,src,v.field("sha")?.as_str()?,
+                probe.field("archive_sha256")?.as_str()?)?
+            out.push(Group { targets: [move t], community: .Some(move src) })
+            break
+        }
+    }
+    require(out.len()==allowed.len())?
+    out
+}
+
+priv fn community_file(t: Target) -> str { "$STATE/community-${t.sha}.tgz" }
+
+priv fn community_step(hit: bool, live_mode: bool, budget: u64, pending: bool) -> Step {
+    first(hit,!live_mode || budget!=1,pending)
+}
+
+priv fn community(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let run = args[0]=="live"
+    require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
+        (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
+    let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
+    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed)?
+    let entries = load_results("daytona",target().compiler)?
+    let missing: u64 = 0
+    let selected = false
+    let rows: Vec<str> = []
+    for group in groups {
+        let t = group.targets[0]
+        let hit = entries.contains(key(t))
+        if !hit { missing += 1 }
+        if args[0]=="plan" {
+            let label = if hit { "cached" } else { "1 VM, est. USD 0.0078 for 300s" }
+            std.sys.Stdio.eprintln("${t.id} ${t.version} / Blood ${t.compiler}: $label")
+        }
+        if run && args[2]==t.id {
+            require(!selected)?
+            selected = true
+            let budget: u64 = if args[4]=="1" { 1 } else { 0 }
+            let step = community_step(hit,true,budget,std.sys.Fs.exists(PENDING)?)
+            if step == .Blocked { return 1 }
+            if step == .Plan { return 3 }
+            if step == .Prepare {
+                let status = run_groups([group.clone()],2048)?
+                if status!=0 { return status }
+                entries = load_results("daytona",t.compiler)?
+            }
+        }
+        if args[0]!="plan" && (hit || (run && args[2]==t.id)) {
+            let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: 0 } }
+            let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+            let scope = if src.symbol.is_empty() { "workspace" } else { "library" }
+            let with_tests = ""
+            if scope=="library" {
+                let full = src.clone()
+                full.symbol = ""
+                full.verify = true
+                let workspace = community_target(t.id,t.version,full,t.sha,t.archive_sha256)?
+                if entries.lookup(key(workspace)) is .Some(previous) { with_tests = previous.status.clone() }
+            }
+            rows.push(public_row(t,record,scope,with_tests))
+        }
+    }
+    if args[0]=="plan" {
+        std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / 2 GiB. Plan spends nothing.")
+        return 0
+    }
+    let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
+    if run {
+        require(selected)?
+        std.sys.Fs.write_atomic("../../data/community-checks.json",report)?
+    } else { std.sys.Stdio.write_out(report)? }
+    0
+}
+
+// Only validated path atoms enter the guest script. Inspect the selected
+// subtree before extraction, reject links and bound the expanded tar stream.
+priv fn community_probe(src: Source, t: Target) -> str {
+    let root = "${src.repo.split("/")[1]}-${t.sha}/${src.path}"
+    let members: Vec<str> = [src.path.clone(),"control"]
+    let setup = ""
+    let control = r#"echo 'Package { name: "bank_control", caps: [] }' > control/package.blood"#
+    let imported = ""
+    if !src.symbol.is_empty() {
+        // The reviewed production batch explicitly excludes these two globs.
+        // Keep the production batch, source and runtime declarations intact.
+        let path = src.path
+        let exclude = "exclude: [\"$path/*_tests.blood\", \"$path/*_bench.blood\"]"
+        setup = std.text.join([
+            "grep -Fq '$exclude' $path/package.blood",
+            "mkdir ../excluded",
+            "mv $path/*_tests.blood $path/*_bench.blood ../excluded/",
+            "sed -i '/^ *test_deps:/d; /^ *test_caps:/d; /^ *Batch { name: \"tests\"/d' $path/package.blood"
+        ],"\n")
+        control = "echo 'Package { name: \"bank_control\", deps: [Dep { name: \"$path\", source: .Path { path: \"../$path\" }, caps: [] }] }' > control/package.blood"
+        imported = "echo 'pub fn imported(value: $path.${src.symbol}) -> bool { true }' >> control/main.blood"
+    }
+    if src.verify {
+        let pin = target()
+        members.push("pkg/verify")
+        // .Blood asks for a Git mirror even with a matching workspace member.
+        // Redirect only the reviewed test dependency in this disposable copy.
+        let manifest = "${src.path}/package.blood"
+        let original = r#"test_deps: [Dep { name: "verify", source: .Blood }]"#
+        let rewrite = r#"sed 's|name: "verify", source: [.]Blood|name: "verify", source: .Path { path: "../pkg/verify" }|' "#
+        setup = "echo '${pin.archive_sha256}  /tmp/official.tgz' | sha256sum -c -\ntar -xzf /tmp/official.tgz --strip-components=1 blood-${pin.sha}/pkg/verify"
+        setup.push("\ngrep -Fq '$original' $manifest")
+        setup.push("\n$rewrite$manifest > ../resolved.blood")
+        setup.push("\nmv ../resolved.blood $manifest")
+    }
+    std.text.join([
+        "umask 077", "ulimit -c 0", "ulimit -n 128", "ulimit -f 65536", "ulimit -u 64",
+        "export HOME", "HOME=$(mktemp -d)", "mkdir \"$$HOME/work\"", "cd \"$$HOME/work\"",
+        "[[ $(blood --version) == 'blood ${t.compiler} '* ]]",
+        "gzip -dc /tmp/blood.tgz > ../community.tar",
+        "tar -tvf ../community.tar '$root' | awk 'substr($$0,1,1) !~ /^[-d]$$/ {exit 1} END {if (NR>4096 || !NR) exit 1}'",
+        "tar -tf ../community.tar '$root' | awk '/[^a-zA-Z0-9_.\\/-]|(^|\\/)\\.\\.?(\\/|$$)|^\\// {exit 1}'",
+        "tar -xf ../community.tar --strip-components=1 --no-same-owner --no-same-permissions --keep-old-files '$root'",
+        "[[ -f ${src.path}/package.blood && -z $(find ${src.path} ! -type f ! -type d -print -quit) ]]",
+        "find ${src.path} -type f -name '*.blood' ! -name package.blood -print -quit | grep -q .",
+        setup, "mkdir control",
+        control,
+        "echo 'namespace bank_control' > control/main.blood",
+        "echo 'pub fn check_control(v: MissingType) -> bool { true }' >> control/main.blood", imported,
+        "echo 'Workspace { members: ${std.json.encode(members)} }' > workspace.blood",
+        "blood pkg lock --offline",
+        r#"[[ $(tr -d '[:space:]' < package.lock) == 'Lock{deps:[]}' ]]"#,
+        "status=0", "blood check --offline || status=$?", "[[ $$status == 1 ]]",
+        "sed -i 's/MissingType/u64/' control/main.blood",
+        "status=0", "blood check --offline || status=$?",
+        "if [[ $$status == 1 ]]; then exit 21; fi", "[[ $$status == 0 ]]"
+    ],"\n")
+}

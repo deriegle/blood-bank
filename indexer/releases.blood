@@ -84,7 +84,9 @@ priv fn add_revision(mut p: records.Library, v: records.Revision) fails { std.Ma
     for i in 0..p.versions.len() {
         if p.versions[i].tag != v.tag { continue }
         if p.versions[i].sha != v.sha { fail std.Malformed { at: i } }
-        p.versions[i] = v.clone()
+        let updated = v.clone()
+        updated.probe = p.versions[i].probe.clone()
+        p.versions[i] = move updated
         return
     }
     p.versions.push(v.clone())

@@ -8,6 +8,7 @@ priv struct Client {
     key_file: str = ""
     id: str = ""
     toolbox: str = ""
+    verdict: str = "passed"
 }
 
 // Only the short-lived access header goes in the private work directory. Neither bearer value
@@ -104,13 +105,18 @@ priv fn exited(reply: str) -> bool fails { std.json.Bad } {
 
 priv fn guest(c: Client, script: str, seconds: u64)
     needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
+    check_exit(guest_reply(c,script,seconds)?)?
+}
+
+priv fn guest_reply(c: Client, script: str, seconds: u64) -> str
+    needs { std.sys.Fs, std.sys.Process } fails { std.Malformed, std.sys.IoError, std.json.Bad } {
     let cmd = launcher(script,seconds)
     let reply = request(c,"POST","/processes?waitMs=${cmd.timeoutMs+2000}",.Json(std.json.encode(cmd)))?
     let result = std.json.Cursor.new(reply)
-    if result.field("state")?.as_str()? == "terminal" { check_exit(reply)?; return }
+    if result.field("state")?.as_str()? == "terminal" { return reply }
     let id = result.field("id")?.as_str()?
     require(atom(id,false))?
-    check_exit(request(c,"GET","/processes/$id/wait?timeoutMs=${cmd.timeoutMs}")?)?
+    request(c,"GET","/processes/$id/wait?timeoutMs=${cmd.timeoutMs}")?
 }
 
 priv fn upload(c: Client, name: str, file: str)

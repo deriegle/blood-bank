@@ -29,7 +29,7 @@
       "package.kind": "Heuristic, see kind_reason",
       "package.manifest": "Untagged. Optional revision SHA",
       "versions[].documentation": "Untrusted source samples at SHA",
-      "versions[].compatibility": "Offline Linux x86-64 type check per compiler and SHA. Missing means unchecked.",
+      "versions[].compatibility": "Offline Linux x86-64 type check per compiler and SHA. Missing means unchecked. A library scope excludes tests and benchmarks. with_tests_status reports a separate workspace check when available.",
       "relations": "Same revision direct, usedBy, unresolved and partial transitive permissions",
       "context": "Cross-version dependency counts, not downloads"
     }

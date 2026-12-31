@@ -1,11 +1,24 @@
 namespace indexer
 
 test "moved community tags fail before download" {
-    let entry: Pin = std.json.decode(r#"{"repo":"org/app","repository_id":1,"name":"c","path":"","description":"","category":"Events","tags":{"v1.0.0":"1111111111111111111111111111111111111111"}}"#)?
+    let entry: records.Library = std.json.decode(r#"{"repo":"org/app","repository_id":1,"name":"c","path":"","description":"","category":"Events","id":"c","stars":0,"official":false,"versions":[{"tag":"v1.0.0","sha":"1111111111111111111111111111111111111111","release_url":"","dependencies":[],"capabilities":[],"capabilities_declared":true,"ffi":false}]}"#)?
     let tag = Tag { name: "v1.0.0", sha: "2222222222222222222222222222222222222222" }
     let snapshot = Snapshot { id: 1, repo: "org/app", stars: 0, manifests: [], tags: [move tag], releases: [] }
     let result = pins(entry,snapshot) ?? []
     assert result.is_empty()
+    snapshot.tags[0].sha = entry.versions[0].sha.clone()
+    assert pins(entry,snapshot)?.len()==1
+    snapshot.id = 2
+    assert (pins(entry,snapshot) ?? []).is_empty()
+    entry.versions[0].probe = .Some(records.Probe { archive_sha256: "pinned", symbol: "Stats" })
+    let next = entry.versions[0].clone()
+    next.probe = .None
+    add_revision(mut entry,next)?
+    assert entry.versions[0].probe.is_some()
+    next.tag = "v1.0.1"
+    next.sha = "3333333333333333333333333333333333333333"
+    add_revision(mut entry,next)?
+    assert entry.versions[0].probe.is_none() && entry.versions[1].probe.is_some()
 }
 
 test "tag history skips examples and reuses unchanged manifests" {

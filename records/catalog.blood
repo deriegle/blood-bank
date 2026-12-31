@@ -1,6 +1,13 @@
 namespace records
 
 @derive(std.Json)
+pub struct Probe {
+    archive_sha256: str
+    @std.Json(omit_empty)
+    symbol: str = ""
+}
+
+@derive(std.Json)
 pub struct Revision {
     tag: str
     sha: str
@@ -10,6 +17,8 @@ pub struct Revision {
     dependencies: Vec<str>
     @std.Json(omit_empty)
     test_dependencies: Vec<str> = []
+    @std.Json(omit_empty)
+    probe: Option<Probe> = .None
     capabilities: Vec<str>
     capabilities_declared: bool
     ffi: bool
@@ -17,6 +26,8 @@ pub struct Revision {
     documentation: Option<Documentation> = .None
     @std.Json(omit_empty)
     compatibility: Option<CheckResult> = .None
+    @std.Json(omit_empty)
+    previous_checks: Vec<CheckResult> = []
 }
 
 @derive(std.Json)
@@ -27,6 +38,8 @@ pub struct Library {
     path: str
     stars: u64
     official: bool
+    @std.Json(omit_empty)
+    repository_id: Option<u64> = .None
     versions: Vec<Revision>
     @std.Json(omit_empty)
     manifest: Option<Manifest> = .None
@@ -139,6 +152,10 @@ pub struct CheckResult {
     compiler: str
     lock_sha256: str
     harness: str
+    @std.Json(omit_empty)
+    scope: str = ""
+    @std.Json(omit_empty)
+    with_tests_status: str = ""
 }
 
 @derive(std.Json)

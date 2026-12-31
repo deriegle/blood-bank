@@ -9,5 +9,6 @@
 !data/endpoints.json
 !data/checks.json
 !data/official-checks.json
+!data/community-checks.json
 !records/*.blood
 !indexer/*.blood
