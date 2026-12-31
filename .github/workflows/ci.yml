@@ -47,6 +47,8 @@ jobs:
   preview:
     if: ${{ !inputs.check_access }}
     name: Wrangler and browser tests
+    outputs:
+      projects_digest: ${{ steps.integration.outputs.projects_digest }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -57,13 +59,37 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps chromium
       - run: node tests/check-access.mjs
       - run: node tests/submissions.mjs
       - run: node tests/release.mjs
       - run: bash tests/migrations.sh
-      - run: npm run check:cloudflare
+      - name: Cache the pinned Chromium headless shell
+        id: chromium
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: chromium-shell-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('node_modules/playwright-core/browsers.json') }}
+      - name: Prepare headless Chromium alongside the Cloudflare dry run
+        shell: bash
+        env:
+          CHROMIUM_CACHED: ${{ steps.chromium.outputs.cache-hit }}
+        run: |
+          (
+            if [[ "$CHROMIUM_CACHED" != true ]]; then
+              node_modules/.bin/playwright install --only-shell chromium
+            fi
+            # Avoid an apt update when the runner already has the shared libraries.
+            if ! node -e 'require("playwright").chromium.launch().then(browser => browser.close())'; then
+              node_modules/.bin/playwright install-deps chromium
+            fi
+          ) &
+          browser=$!
+          trap 'kill "$browser" 2>/dev/null || true' EXIT
+          npm run check:cloudflare
+          wait "$browser"
+          trap - EXIT
       - name: Exercise the Worker and Blood container locally
+        id: integration
         run: |
           node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 &
           server=$!
@@ -130,6 +156,7 @@ jobs:
       - name: Check the public HTTPS site and API
         env:
           EXPECTED_SNAPSHOT: ${{ needs.blood.outputs.snapshot }}
+          EXPECTED_PROJECTS_DIGEST: ${{ needs.preview.outputs.projects_digest }}
         run: |
           for _ in {1..30}; do
             if EXPECT_LIVE_PROJECTS=true BANK_URL=https://blood-bank.org node tests/cloudflare.mjs >/dev/null 2>&1; then

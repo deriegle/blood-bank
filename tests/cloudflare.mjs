@@ -1,10 +1,25 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { appendFileSync } from 'node:fs'
 
 const base = process.env.BANK_URL || 'http://127.0.0.1:8787'
-async function get(path, status = 200) {
-  const response = await fetch(base + path, { signal: AbortSignal.timeout(30000) })
+async function get(path, status = 200, headers = {}) {
+  const response = await fetch(base + path, { headers, signal: AbortSignal.timeout(30000) })
   assert.equal(response.status, status, path)
   return response
+}
+
+// Editorial changes don't affect the catalog snapshot. Compare the rendered
+// fragment with the tested container, excluding injected scripts in the shell.
+const projects = await (await get('/projects', 200, { 'HX-Request': 'true' })).text()
+assert.match(projects, /\bproject-card\b/)
+const digest = createHash('sha256').update(projects).digest('hex')
+if (process.env.EXPECT_LIVE_PROJECTS === 'true') {
+  if ('EXPECTED_PROJECTS_DIGEST' in process.env) {
+    assert.equal(digest, process.env.EXPECTED_PROJECTS_DIGEST, 'Stale Projects page')
+  }
+} else if (process.env.GITHUB_OUTPUT) {
+  appendFileSync(process.env.GITHUB_OUTPUT, `projects_digest=${digest}\n`)
 }
 
 const home = await (await get('/')).text()
