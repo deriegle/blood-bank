@@ -57,12 +57,25 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps chromium
       - run: node tests/check-access.mjs
       - run: node tests/submissions.mjs
       - run: node tests/release.mjs
       - run: bash tests/migrations.sh
-      - run: npm run check:cloudflare
+      - name: Prepare headless Chromium alongside the Cloudflare dry run
+        shell: bash
+        run: |
+          (
+            node_modules/.bin/playwright install --only-shell chromium
+            # Avoid an apt update when the runner already has the shared libraries.
+            if ! node -e 'require("playwright").chromium.launch().then(browser => browser.close())'; then
+              node_modules/.bin/playwright install-deps chromium
+            fi
+          ) &
+          browser=$!
+          trap 'kill "$browser" 2>/dev/null || true' EXIT
+          npm run check:cloudflare
+          wait "$browser"
+          trap - EXIT
       - name: Exercise the Worker and Blood container locally
         run: |
           node_modules/.bin/wrangler dev --local --ip 127.0.0.1 --port 8787 &
