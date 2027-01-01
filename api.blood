@@ -2,6 +2,7 @@ namespace bank
 
 priv struct Index {
     catalog: records.Catalog
+    excluded_projects: Vec<str> = []
     consumers: Map<str,Consumers> = Map.new()
     docs: Vec<SearchDoc> = []
     verified_compilers: Vec<str> = []
@@ -22,7 +23,7 @@ priv fn combined_index(raw: str, endpoints: str, observations: str) -> Index fai
     build_index(raw,endpoints,IndexData { census: observations.clone(), checks: "[]" })?
 }
 
-priv struct IndexData { census: str, checks: str, official_checks: str = "[]", community_checks: str = "[]" }
+priv struct IndexData { reviews: str = "{}", audit: bool = false, census: str, checks: str, official_checks: str = "[]", community_checks: str = "[]" }
 
 priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { std.json.Bad, std.Malformed } {
     let catalog = records.decode_catalog(raw)?
@@ -34,6 +35,7 @@ priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { 
         records.merge_manifests(mut catalog,census)
     }
     classify_catalog(mut catalog)
+    let excluded = review_catalog(mut catalog,data.reviews,data.audit)?
     let docs: Vec<SearchDoc> = []
     let compilers: Vec<str> = []
     let count: u64 = 0
@@ -65,7 +67,7 @@ priv fn build_index(raw: str, endpoints: str, data: IndexData) -> Index fails { 
     names.sort()
     let hash = std.enc.hex_32(std.crypto.sha256(std.json.encode(catalog)))
     let meta = "\"schema_version\":1,\"snapshot_id\":\"$hash\",\"generated_at\":${std.json.encode(catalog.generated_at)}"
-    Index { verified_compilers: move compilers, consumers: consumers(catalog), docs: move docs, visible_count: count, authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
+    Index { excluded_projects: move excluded, verified_compilers: move compilers, consumers: consumers(catalog), docs: move docs, visible_count: count, authors: move authors, by_id: move by_id, catalog: move catalog, meta: move meta, categories: std.json.encode(names), category_names: move names, endpoints: endpoints.clone() }
 }
 
 priv fn parameters(raw: str) -> Map<str,str> fails { http.QueryError, std.Malformed } {

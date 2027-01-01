@@ -16,6 +16,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net,
         std.sys.Stdio.write_out("${std.json.encode(coverage(load_index()?.catalog))}\n")?
         return 0
     }
+    if args.len() == 1 && args[0] == "review" {
+        std.sys.Stdio.write_out(review_dump(load_index(true)?))?
+        return 0
+    }
     if args.len() == 1 && args[0] == "report" {
         let index = load_index()?
         let data: records.Census = std.json.decode(std.sys.Fs.read_text("data/census.json")?)?
@@ -30,6 +34,6 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net,
         verify()?
         return 0
     }
-    std.sys.Stdio.eprintln("Usage: bank serve [PORT] | container | verify | report | census-coverage")
+    std.sys.Stdio.eprintln("Usage: bank serve [PORT] | container | verify | review | report | census-coverage")
     2
 }

@@ -69,8 +69,10 @@ grep -qx 'Index Blood releases starting with v0.0.30' "$work/request"
 [[ $(git diff --name-only "$BASE" origin/catalog/automatic-blood-123-1) == data/catalog.json ]] || exit 1
 git switch -q main
 export MODE=refresh RELEASE=''
+echo 42 > "$work/candidate/pending-count"
 echo '{"changed":true}' > "$work/candidate/census.json"
 publish
+grep -q '42 projects await editorial review' "$work/request"
 grep -qx 'Refresh package observations' "$work/request"
 [[ $(git diff --name-only "$BASE" origin/catalog/automatic-refresh-123-1) == $'data/catalog.json\ndata/census.json' ]] || exit 1
 echo 'Verified independent refresh plans, publication guards and data-only PRs.'

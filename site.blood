@@ -14,7 +14,7 @@ priv fn site(index: Index) -> Site needs { std.sys.Fs } fails { std.sys.IoError,
     let .Some(packages) = listing else { fail std.Malformed { at: 0 } }
     Site {
         shell: move shell, home: std.text.replace(home,"<!--cards-->",html.Html.concat(cards).into_str()),
-        projects: project_directory(std.sys.Fs.read_text("web/projects.part")?),
+        projects: project_directory(std.sys.Fs.read_text("web/projects.part")?,index.excluded_projects),
         packages: move packages
     }
 }
@@ -27,7 +27,7 @@ priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
     if path == "/" || path == "/index.html" { return Page { title: "Package discovery", body: site.home.clone(), home: true } }
     if path == "/projects" { return Page { title: "Projects", body: site.projects.clone(), description: "Find official and community projects built with Blood." } }
     if path.starts_with("/projects/") {
-        for p in projects() {
+        for p in public_projects(index.excluded_projects) {
             if path == project_path(p) { return project_page(p) }
         }
         return Page { status: 404, title: "Project not found", body: "<article><h1>Project not found</h1><a href='/projects'>All projects</a></article>" }

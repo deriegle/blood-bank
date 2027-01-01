@@ -5,7 +5,52 @@ priv fn listed(p: records.Library) -> bool {
     p.kind == "library" || p.kind == "unknown"
 }
 
-priv fn classify(p: records.Library, entry: str) -> (str,str) {
+priv const CONSUMER_CONFLICT: str = "Executable also referenced by a workspace member"
+priv const DESCRIPTION_CONFLICT: str = "Executable with library signals in the description"
+
+// Infer the primary role. A runnable target can still export public helpers.
+priv fn classify(p: records.Library, entry: str, referenced: bool = false) -> (str,str) {
+    let (kind,reason) = original_kind(p,entry)
+    if kind != "unknown" && kind != "application" { return (kind,reason) }
+    if referenced {
+        if !entry.is_empty() { return ("unknown",CONSUMER_CONFLICT) }
+        return ("library","Unique same-repository dependency name without an entry point")
+    }
+    if kind == "application" { return (kind,reason) }
+    let text = " ${std.text.lower(p.description)} "
+    if entry.is_empty() {
+        if !p.path.is_empty() { return (kind,reason) }
+        for signal in ["blood library ","library for blood","library written in blood","blood bindings for ","blood port of part of the python library ","dependency in ","as a git dependency","declare it in package.blood","add via blood package manager"] {
+            if text.contains(signal) { return ("library","Library or dependency usage described without an entry point") }
+        }
+        // Empty caps alone says nothing about importability. Require a version
+        // and a description of a reusable component as independent evidence.
+        if p.manifest is .Some(m) {
+            if m.capabilities_declared && m.capabilities.is_empty() && !m.version.is_empty() {
+                for signal in [" library "," parser"," encoder"," decoder"," codec","validator"," tokenizer"," lexer"," bindings","reader and writer","pure blood ","pure-blood "] {
+                    if text.contains(signal) { return ("library","Versioned component description, empty capabilities and no entry point") }
+                }
+            }
+        }
+        return (kind,reason)
+    }
+    for hint in ["library","bindings","sdk","framework","reusable","toolkit"," engine ","with a cli","reference application","as a dependency"," modules and "," parser","no capabilities","no ffi","layer for blood"] {
+        if text.contains(hint) { return ("unknown",DESCRIPTION_CONFLICT) }
+    }
+    // Some libraries ship a runnable example as their default entry.
+    if text.contains("pure blood") || text.contains("pure-blood") {
+        if !text.contains(" cli ") && !text.contains("command-line") && !text.contains(" server ") {
+            return ("unknown",DESCRIPTION_CONFLICT)
+        }
+    }
+    if entry != "main" && !entry.ends_with(".main") { return (kind,reason) }
+    if entry == "${p.name}.main" || entry == "main" || !p.path.is_empty() {
+        return ("application","Declared main entry without a matching workspace consumer")
+    }
+    (kind,reason)
+}
+
+priv fn original_kind(p: records.Library, entry: str) -> (str,str) {
     // Narrow exceptions use the immutable repository ID and exact path.
     if p.id.starts_with("gh-1509451114-") && p.path == "oath.testing" && p.name == "oath.testing" {
         return ("library","Reviewed workspace testing helpers")
@@ -40,10 +85,71 @@ priv fn classify(p: records.Library, entry: str) -> (str,str) {
     ("unknown","No clear package type")
 }
 
+// A tool distributed alongside a library is weak evidence of the repo's purpose.
+priv fn primary_executable(path: str) -> bool {
+    for part in std.text.lower(path).split("/") {
+        for helper in ["docs","doc","tools","tool","pkg","lib","libs","packages","examples","example","demo","demos","tests","test","bench","benches","benchmark","benchmarks","conformance","proofs","checks","stress","speed","gallery"] {
+            if part == helper { return false }
+        }
+    }
+    true
+}
+
+// Apply this after kind overrides and before removing excluded records. Hiding
+// the executable must never accidentally publish its implementation packages.
+priv fn classify_app_members(mut catalog: records.Catalog, reviewed: Map<str,bool>) {
+    let apps: Map<str,bool> = Map.new()
+    for project in projects() {
+        let repo = project_repo(project)
+        if !repo.is_empty() { apps.insert(std.text.lower(repo),true) }
+    }
+    for p in catalog.packages {
+        if p.official { continue }
+        if p.kind == "application" && (reviewed.get_cloned(p.id) ?? primary_executable(p.path)) {
+            apps.insert(std.text.lower(p.repo),true)
+        }
+        if p.path.is_empty() && p.kind_reason == CONSUMER_CONFLICT {
+            apps.insert(std.text.lower(p.repo),true)
+        }
+    }
+    for p in mut catalog.packages {
+        if p.official || !p.versions.is_empty() || reviewed.contains(p.id) { continue }
+        if p.kind != "library" && p.kind != "unknown" { continue }
+        if !apps.contains(std.text.lower(p.repo)) { continue }
+        if p.path.is_empty() {
+            // Preserve a root library that ships a companion executable.
+            if p.manifest.clone() is .Some(m) {
+                if !m.entry.is_empty() {
+                    p.kind = "application"
+                    p.kind_reason = "Root executable in an application repository"
+                }
+            }
+            continue
+        }
+        p.kind = "internal"
+        p.kind_reason = "Application component without an independently indexed package release"
+    }
+}
+
 priv fn classify_catalog(mut catalog: records.Catalog) {
+    // Repository-local matches are evidence, not resolved imports. Ignore
+    // test dependencies, bundled .Blood packages, self references and collisions.
+    let imported: Map<str,bool> = Map.new()
+    let names: Map<str,u64> = Map.new()
+    for p in catalog.packages {
+        let key = "${p.repo}/${p.name}"
+        names.insert(key.clone(),(names.get_cloned(key) ?? 0)+1)
+        if p.manifest is .Some(m) {
+            for dep in m.dependencies {
+                if dep != p.name && !m.blood_deps.contains(dep) { imported.insert("${p.repo}/$dep",true) }
+            }
+        }
+    }
     for p in mut catalog.packages {
         let entry = if p.manifest is .Some(m) { m.entry.clone() } else { "" }
-        let (kind,reason) = classify(p,entry)
+        let key = "${p.repo}/${p.name}"
+        let referenced = imported.contains(key) && names.get_cloned(key) == .Some(1)
+        let (kind,reason) = classify(p,entry,referenced)
         p.kind = move kind
         p.kind_reason = move reason
     }
@@ -87,4 +193,86 @@ test "search, authors and direct links agree on excluded workspace entries" {
     assert find_packages(index,"kind=example")?.items[0].id == "sample"
     assert api(index,"/api/v1/packages/sample.json","").fields.contains("\"kind\":\"example\"")
     assert api(index,"/api/v1/search","kind=guess").status == 400
+}
+
+test "only unambiguous same-repository runtime references suggest library use" {
+    let c = fixture()?.catalog
+    let p = c.packages[2].clone()
+    p.name = "core"
+    p.path = "core"
+    p.versions = []
+    p.manifest = .Some(records.parse_manifest(r#"Package { name: "core" }"#))
+    let client = p.clone()
+    client.name = "other"
+    client.path = "client"
+    client.manifest = .Some(records.parse_manifest(r#"Package { name: "other" deps: [Dep { name: "core" }] }"#))
+    c.packages = [p.clone(),client.clone()]
+    classify_catalog(mut c)
+    assert c.packages[0].kind == "library"
+    c.packages.push(p.clone())
+    classify_catalog(mut c)
+    assert c.packages[0].kind == "unknown"
+    client.repo = "other/repo"
+    c.packages = [p.clone(),client.clone()]
+    classify_catalog(mut c)
+    assert c.packages[0].kind == "unknown"
+    client.repo = p.repo.clone()
+    client.manifest = .Some(records.parse_manifest(r#"Package { name: "other" deps: [Dep { name: "core" source: .Blood }] test_deps: [Dep { name: "core" }] }"#))
+    c.packages = [move p,move client]
+    classify_catalog(mut c)
+    assert c.packages[0].kind == "unknown"
+}
+
+test "app dependencies need their own release or an exact review to appear as libraries" {
+    let catalog = fixture()?.catalog
+    let published = catalog.packages[2].clone()
+    published.path = "packages/released"
+    let app = published.clone()
+    app.id = "app"
+    app.name = "editor"
+    app.path = "apps/editor"
+    app.versions = []
+    app.manifest = .Some(records.parse_manifest(r#"Package { name: "editor" entry: "editor.main" deps: [Dep { name: "core" }] }"#))
+    let core = app.clone()
+    core.id = "core"
+    core.name = "core"
+    core.path = "pkg/core"
+    core.manifest = .Some(records.parse_manifest(r#"Package { name: "core" version: "1.0.0" }"#))
+    let helper = core.clone()
+    helper.name = "helper"
+    helper.id = "helper"
+    helper.path = "helper"
+    helper.manifest = .Some(records.parse_manifest(r#"Package { name: "helper" }"#))
+    catalog.packages = [app.clone(),core.clone(),move published,move helper]
+    classify_catalog(mut catalog)
+    let baseline = catalog.clone()
+    let _ = review_catalog(mut catalog,"{}",false)?
+    assert catalog.packages[0].kind == "application"
+    assert catalog.packages[1].kind == "internal"
+    assert catalog.packages[2].kind == "library"
+    assert catalog.packages[3].kind == "internal"
+    let r = Review { id: "core", repo: core.repo.clone(), revision: revision_of(core),
+        kind:"library", visibility:"default", project:"pending" }
+    catalog = baseline.clone()
+    let _ = review_catalog(mut catalog,std.json.encode(Overrides { decisions:[r.clone()] }),false)?
+    assert catalog.packages[1].kind == "library"
+    assert catalog.packages[3].kind == "internal"
+    r.revision = "stale"
+    catalog = baseline.clone()
+    let _ = review_catalog(mut catalog,std.json.encode(Overrides { decisions:[r.clone()] }),false)?
+    assert catalog.packages[1].kind == "internal"
+    let compact = Overrides { components:[app.id.clone(),catalog.packages[2].id.clone()], ignored:["helper"] }
+    catalog = baseline.clone()
+    let _ = review_catalog(mut catalog,std.json.encode(compact),false)?
+    assert catalog.packages.len() == 3
+    assert catalog.packages[0].kind == "application"
+    assert catalog.packages[1].kind == "library"
+    assert catalog.packages[2].kind == "library"
+    for path in ["tools/cli","pkg/cli","docs/site","examples/editor"] {
+        app.path = path.clone()
+        catalog.packages = [app.clone(),core.clone()]
+        classify_catalog(mut catalog)
+        let _ = review_catalog(mut catalog,"{}",false)?
+        assert catalog.packages[1].kind == "library"
+    }
 }

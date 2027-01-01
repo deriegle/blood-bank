@@ -35,6 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && '0' || '1' }}
       - name: Install pinned Blood release
         run: bash scripts/install-ci-blood.sh
       - name: Fetch locked dependencies
@@ -56,6 +57,11 @@ jobs:
           blood build indexer.main -o bank-index
           blood build tools.main -o bank-tools
           bash tests/package-boundary.sh
+      - name: Reject new unknown packages on proposed merges
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: npm run catalog:check -- --base "$BASE_SHA"
       - name: Test publication safeguards and compatibility planner offline
         run: |
           bash tests/blood-releases.sh
@@ -107,6 +113,21 @@ jobs:
         with:
           path: data/census-cache
           key: census-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Audit classifications and prepare the editorial queue
+        run: |
+          node tests/new-unknowns.mjs
+          node tests/project-candidates.mjs
+          node scripts/catalog/main.mjs
+          jq -r '.summary.all | "Catalog audit · \(.changed) changed · \(.stale) stale reviews"' dist/catalog-audit.json >> "$GITHUB_STEP_SUMMARY"
+          jq '[.[] | select(.state=="pending")] | length' dist/project-candidates.json > data/pending-count
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: inputs.update == 'refresh'
+        with:
+          name: project-review-${{ github.run_attempt }}
+          retention-days: 7
+          path: |
+            dist/project-candidates.*
+            dist/catalog-audit.md
       - name: Transfer reviewed-input candidate to publisher
         if: steps.candidate.outputs.changed == 'true' && vars.BANK_CATALOG_PR != 'false'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -117,6 +138,7 @@ jobs:
           path: |
             data/catalog.json
             data/census.json
+            data/pending-count
       - name: Verify the catalog, API and assets
         id: verify
         run: |

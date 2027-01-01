@@ -152,7 +152,7 @@ priv fn evidence(base: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
     require(older.revision.compatibility.is_none() && !older.html.contains("Type check passed"))?
     let batatui = detail(site,"gh-1508632847-8872893bfa0e2851","v0.1.1")?
     require(batatui.html.contains("github:orhun/batatui@${batatui.revision.sha}"))?
-    for path in ["/data/checks.json","/data/official-checks.json","/data/community-checks.json","/data/census-cache/cursor.json"] {
+    for path in ["/data/catalog-overrides.json","/data/checks.json","/data/official-checks.json","/data/community-checks.json","/data/census-cache/cursor.json"] {
         let _ = get(base,path,404)?
     }
     std.sys.Stdio.eprintln("Verified package evidence, compiler and author filters, install targets and private paths.")
