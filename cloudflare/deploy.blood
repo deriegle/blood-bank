@@ -38,7 +38,7 @@ priv layer Wrangler: Rollout needs { std.sys.Process, std.sys.Clock, std.sys.Std
 
     fn probe(_attempt: u64, _poll: u64) -> str {
         let cmd = std.sys.command("curl")
-        cmd.args = ["-q","--silent","--max-time","15","--max-filesize","4096","--header","Cache-Control: no-cache",
+        cmd.args = ["-q","--user-agent","BloodBank-Smoke/1.0","--silent","--max-time","15","--max-filesize","4096","--header","Cache-Control: no-cache",
             "--write-out","\n%{http_code}\n%header{x-bank-commit}\n%header{x-bank-version}","https://blood-bank.org/__release"]
         cmd.timeout_ns = 20000000000
         let output = std.sys.Process.run_status(cmd) ?? { return "" }
