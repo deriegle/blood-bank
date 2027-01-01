@@ -323,6 +323,7 @@ try {
   const links = await plain.locator('.project-row .project-info').evaluateAll(items => items.map(a => a.href))
   assert.equal(new Set(links).size, 16)
   const announcements = new Map([
+    ['transfuse', '_skris/status/2137915490198814955'],
     ['bleed', 'ryanvogel/status/2137905928234029294'],
     ['switchblade', 'kitlangton/status/2137776063476601055'],
     ['blood-hex', 'kitlangton/status/2136945302687113225'],
@@ -350,6 +351,7 @@ try {
   const launch = await browser.newPage()
   const post = launch.locator('.project-post')
   for (const [slug, author, message, poster] of [
+    ['transfuse', 'Sai Krishna ⚡️ Superblog.ai', /Postman is 479 MB.*Meet Transfuse/s, '/transfuse.jpg'],
     ['bleed', 'vogel', /i made a design app/, '/bleed.jpg'],
     ['switchblade', 'Kit Langton', /cross-platform launcher.*dogfooded blood.*very open-source/s, '/switchblade.jpg'],
     ['blood-hex', 'Kit Langton', /Blood Hex beta/, '/blood-hex.jpg'],
