@@ -60,7 +60,7 @@ The public lock digest covers the pinned source archive hash, commit, member ID 
 
 ## Review without spending
 
-Use Blood 0.0.29, Bash, shasum, split and curl 8.3 or newer. Run from the repository root.
+Use Blood 0.0.30, Bash, shasum, split and curl 8.3 or newer. Run from the repository root.
 
 ```sh
 (cd checks/daytona && blood pkg fetch && blood test)

@@ -4,7 +4,7 @@ The request path is browser → Wrangler on 127.0.0.1:8787 → Worker → named 
 
 ## Try it locally
 
-Use Blood 0.0.29, curl, Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
+Use Blood 0.0.30, curl, Node 24, Docker with Buildx, and Linux AMD64 support. On Apple silicon, enable AMD64 emulation in your Docker engine. From the repository root run these commands.
 
 ```sh
 blood pkg fetch
@@ -73,7 +73,7 @@ See [custom domains](https://developers.cloudflare.com/workers/configuration/rou
 
 ## Local project submissions
 
-Use Blood 0.0.29, curl, Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
+Use Blood 0.0.30, curl, Node 24, Docker and the dependencies in **Try it locally**. On the original Mac run `source .wrangler/local-env.sh` first. From the repository root start the isolated environment.
 
 ```sh
 npm run projects:dev

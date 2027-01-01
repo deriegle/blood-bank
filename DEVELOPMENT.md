@@ -55,7 +55,7 @@ Run `./bank-index refresh` to rebuild the catalog from GitHub. For a dry run, pa
 
 The [Cloudflare guide](cloudflare/README.md) covers local Wrangler testing and production configuration. The main branch deploys through [GitHub Actions](.github/workflows/ci.yml) after CI passes.
 
-The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests from the indexer. Avoid production credentials. The website reads the saved snapshot locally.
+The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.30/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests from the indexer. Avoid production credentials. The website reads the saved snapshot locally.
 
 For a standalone staging run, build on the target OS and architecture. Include the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Run `./bank verify`, then supervise `./bank serve 4173` on loopback behind an HTTPS proxy.
 
