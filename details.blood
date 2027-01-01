@@ -102,17 +102,27 @@ priv fn api(index: Index, path: str, raw: str) -> Answer {
         return Answer { status: 200, fields: move fields }
     }
     let parts = path.split("/")
-    if parts.len() == 5 && parts[1] == "api" && parts[2] == "v1" && parts[4].ends_with(".json") {
+    if parts.len() == 5 && parts[1] == "api" && parts[2] == "v1" &&
+        (parts[3] == "packages" || parts[3] == "versions") && parts[4].ends_with(".json") {
         let id = parts[4][0..parts[4].len() - 5].clone()
-        if index.by_id.get_cloned(id) is .Some(i) {
-            let p = index.catalog.packages[i]
-            if parts[3] == "packages" { return details(index,p,raw) }
-            if parts[3] == "versions" {
-                return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"official\":${p.official},\"versions\":${std.json.encode(p.versions)}" }
-            }
-        }
+        let .Some(i) = index.by_id.get_cloned(id) else { return error_response(404,"Package not found.") }
+        let p = index.catalog.packages[i]
+        if parts[3] == "packages" { return details(index,p,raw) }
+        return Answer { status: 200, fields: "\"id\":${std.json.encode(p.id)},\"official\":${p.official},\"versions\":${std.json.encode(p.versions)}" }
     }
-    error_response(404,"Unknown endpoint or package")
+    error_response(404,"Unknown endpoint. See /api/discovery for available endpoints and parameters.")
+}
+
+test "unknown API routes point to discovery and missing packages have a separate error" {
+    let index = fixture()?
+    for path in ["/api/search","/api/q/stroke","/api/search/stroke","/api/v1/other/missing.json"] {
+        let answer = api(index,path,"")
+        assert answer.status == 404 && answer.fields.contains("/api/discovery")
+    }
+    for path in ["/api/v1/packages/missing.json","/api/v1/versions/missing.json"] {
+        let answer = api(index,path,"")
+        assert answer.status == 404 && answer.fields.contains("Package not found.")
+    }
 }
 
 test "API rejects unbounded access" {
