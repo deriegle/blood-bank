@@ -134,7 +134,7 @@ For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome insta
 
 [Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and `scripts/install-ci-blood.sh` in sync.
 
-The [refresh workflow](.github/workflows/refresh.yml) supports manual checks and an optional six-hour schedule. The [review guide](CATALOG_REVIEW.md) explains the separate opt-in for data PRs.
+The [Blood release watcher](.github/workflows/blood-releases.yml) checks twice an hour. The [community refresh](.github/workflows/community-refresh.yml) runs hourly. The [review guide](CATALOG_REVIEW.md#refresh-and-publication) covers manual runs, data PRs and pause controls.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).
 

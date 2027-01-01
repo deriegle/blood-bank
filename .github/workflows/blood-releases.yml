@@ -1,0 +1,53 @@
+name: Watch Blood releases
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-releases
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'deriegle/blood-bank' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'schedule' || vars.BANK_SCHEDULE_REFRESH != 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      proceed: ${{ steps.plan.outputs.proceed }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/catalog-plan.sh blood
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.proceed == 'true'
+    uses: ./.github/workflows/catalog.yml
+    with:
+      update: blood
+
+  propose:
+    needs: [plan, build]
+    if: needs.build.outputs.publish == 'true' && vars.BANK_CATALOG_PR != 'false'
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: ./.github/workflows/catalog-pr.yml
+    with:
+      update: blood
+      release: ${{ needs.plan.outputs.release }}

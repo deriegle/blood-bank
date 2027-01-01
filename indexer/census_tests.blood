@@ -197,3 +197,26 @@ test "crawler honors the later of the minimum delay, Retry-After and reset" {
     assert crawl_deadline(1000,.Some("invalid"),.None) == 4600
     assert crawl_deadline(1000,.Some("90000"),.None) == 87400
 }
+
+test "recent activity bypasses the full sweep cursor and older pages cannot undo it" {
+    provide { http.Client.Stub(.empty()), std.sys.MemFs(), std.sys.Clock.Fixed } {
+        empty_census()?
+        let page = census_fixture().replace("\"id\":17","\"pushed_at\":\"2026-12-26T00:00:00Z\",\"id\":17")
+        http.ClientStubCtrl.on_get("/search/repositories",200,page)
+        assert incremental(1)?.calls == 1
+        let cursor = std.sys.Fs.read_text("data/census-cache/cursor.json")?
+        http.ClientStubCtrl.clear_routes()
+        let fresh = page.replace("2026-12-26","2026-12-27").replace("\"total_count\":1","\"total_count\":2000")
+        http.ClientStubCtrl.on_get("/search/repositories",200,fresh)
+        let sha = "0123456789012345678901234567890123456789"
+        http.ClientStubCtrl.on_get("/repos/owner/name/commits/HEAD",200,"{\"sha\":\"$sha\"}")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/package.blood",404,"")
+        http.ClientStubCtrl.on_get("/owner/name/$sha/workspace.blood",404,"")
+        let run = incremental(10,true)?
+        assert run.updated==1 && run.calls==4
+        assert std.sys.Fs.read_text("data/census-cache/cursor.json")?==cursor
+        http.ClientStubCtrl.clear_routes()
+        assert incremental(10)?.skipped==1
+        assert std.sys.Fs.read_text("data/census.json")?.contains("2026-12-27")
+    }
+}

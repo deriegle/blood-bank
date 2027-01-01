@@ -93,10 +93,10 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         census()?
         return 0
     }
-    if args.len() >= 1 && args.len() <= 2 && args[0] == "census-incremental" {
+    if args.len() >= 1 && args.len() <= 2 && (args[0] == "census-incremental" || args[0] == "census-recent") {
         let limit = if args.len() == 2 { records.number(args[1],50) ?? 0 } else { 25 }
         if limit == 0 { return 2 }
-        std.sys.Stdio.write_out("${std.json.encode(incremental(limit)?)}\n")?
+        std.sys.Stdio.write_out("${std.json.encode(incremental(limit,args[0]=="census-recent")?)}\n")?
         return 0
     }
     if args.len() >= 1 && args.len() <= 2 && args[0] == "census-audit" {
@@ -147,7 +147,7 @@ priv fn run() -> u8 needs { http.Client, std.sys.Env, std.sys.Stdio, std.sys.Fs,
         return 0
     }
     if args.len() != 1 || !records.valid(args[0]) {
-        std.sys.Stdio.eprintln("Usage: bank-index census | census-audit [DISCOVERY.json] | census-incremental [BUDGET] | import-release REPO TAG SHA DIR | census-reparse | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
+        std.sys.Stdio.eprintln("Usage: bank-index census | census-audit [DISCOVERY.json] | census-incremental [BUDGET] | census-recent [BUDGET] | import-release REPO TAG SHA DIR | census-reparse | refresh [OUTPUT] | discover [PAGES] | OWNER/REPO | --parse MANIFESTS.json")
         return 2
     }
     let data = std.json.encode(scan(args[0])?)

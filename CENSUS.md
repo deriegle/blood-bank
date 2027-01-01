@@ -7,7 +7,8 @@ blood build bank.main -o bank
 blood build indexer.main -o bank-index
 ./bank census-coverage
 ./bank-index census-audit
-./bank-index census-incremental 25
+./bank-index census-recent 15
+./bank-index census-incremental 10
 ./bank verify
 ./bank census-coverage
 git diff --stat -- data/census.json
@@ -15,6 +16,7 @@ git diff --stat -- data/census.json
 
 - **Coverage** counts official and community descriptions and tagged releases separately, after the catalog merge. A declared manifest version alone does not establish a release.
 - **Audit** lists unresolved workspace members by repository ID. Optionally pass a local JSON file produced by the separate discovery command, e.g. `./bank-index census-audit leads.json`. The report distinguishes aliases, unobserved paths, repositories outside the census, excluded candidates, unavailable files and successful observations. Review leads against GitHub before including them. An observed manifest may still be filtered from the website.
+- **Recent** starts from the first 100 repositories sorted by recent activity on every invocation. It shares the survey cache and cooldown with the full sweep and leaves its cursor alone. The sweep skips older push timestamps when resuming a saved page. Both modes keep the last complete survey until the replacement is ready.
 - **Incremental** uses anonymous public GET requests with an explicit budget of 1–50 (default 25), including search, commit resolution, file reads and optional workspace tree lookups. It reports successful body bytes, calls, cache hits, changed and unchanged repository counts, elapsed milliseconds and the earliest retry time in Unix seconds. A successful command may have updated zero repositories. Re-run to continue. A nonzero retry time means wait for the cooldown before resuming.
 - **Reparse** runs offline using `./bank-index census-reparse`. This upgrades legacy HEAD records only when cached raw observations match their original file timestamp and identity. Optional public repository search pages in `data/census-cache/metadata/*.json` supply repository descriptions by stable ID. Keep these raw legacy files local. A clean checkout already includes the extracted data.
 
