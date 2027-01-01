@@ -5,6 +5,7 @@ priv fn attach_checks(mut catalog: records.Catalog, raw: str, official_only: boo
     for check in checks {
         let _ = std.time.parse_rfc3339(check.checked_at)?
         let statuses: Vec<str> = ["passed","compiler_failed","resolution_failed","infrastructure_error","unchecked","timeout"]
+        if community_only && check.scope=="library" { statuses.push("dependency_failed") }
         if !statuses.contains(check.status) || !records.commit_id(check.sha) || check.platform != "linux-x86_64" || records.numeric_tag(check.compiler).is_empty() { fail std.Malformed { at: 0 } }
         let matched = false
         for p in mut catalog.packages {
@@ -115,6 +116,7 @@ priv fn evidence_rows(p: records.Library, v: records.Revision) -> html.Html {
     let check = if v.compatibility is .Some(c) {
         let status = if c.status == "passed" { "Type check passed" }
             else if c.status == "resolution_failed" { "Could not resolve dependencies offline" }
+            else if c.status == "dependency_failed" { "Dependency failed to type-check" }
             else if c.status == "compiler_failed" { "Type check failed" }
             else if c.status == "unchecked" { "Unsupported fixture" }
             else { std.text.replace(c.status,"_"," ") }
@@ -189,6 +191,11 @@ test "a community pass preserves older resolution evidence and stays out of offi
     assert result.catalog.packages[2].versions[0].previous_checks[0].status=="resolution_failed"
     assert find_packages(result,"verifiedFor=0.0.28")?.total==1
     assert find_packages(result,"verifiedFor=0.0.28&includeThirdParty=false")?.total==0
+    check.status = "dependency_failed"
+    check.scope = "library"
+    data.community_checks = "[${std.json.encode(check)}]"
+    assert find_packages(build_index(catalog,"{}",data)?,"verifiedFor=0.0.28")?.total==0
+    check.status = "passed"
     check.id = "a"
     data.community_checks = "[${std.json.encode(check)}]"
     let bad: Option<Index> = try build_index(catalog,"{}",data)

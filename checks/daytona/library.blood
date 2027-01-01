@@ -13,7 +13,7 @@ priv struct Unit {
 
 // Only reviewed catalog members can supply source. Workspace dependencies
 // must share a commit. Cross-repository Git pins are checked in the guest.
-priv fn libraries(raw: str, mut groups: Vec<Group>) fails { std.Malformed, std.json.Bad } {
+priv fn libraries(raw: str, mut groups: Vec<Group>, sdk: Target) fails { std.Malformed, std.json.Bad } {
     let units: Map<str,Unit> = Map.new()
     let active = false
     for group in groups {
@@ -26,7 +26,6 @@ priv fn libraries(raw: str, mut groups: Vec<Group>) fails { std.Malformed, std.j
             sha: t.sha.clone(), digest: t.archive_sha256.clone(), tag: t.version.clone(), deps: src.deps.clone() })
     }
     if !active { return }
-    let sdk = target()
     let graph = catalog_graph(raw,sdk)?
     for group in mut groups {
         let .Some(src) = group.community.clone() else { fail std.Malformed { at: 0 } }
@@ -52,11 +51,10 @@ priv fn libraries(raw: str, mut groups: Vec<Group>) fails { std.Malformed, std.j
     }
 }
 
-priv fn library_probe(group: Group, script: str) -> str {
+priv fn library_probe(group: Group, script: str, sdk: Target = target()) -> str {
     let members = group.paths.clone()
-    let lines: Vec<str> = [script.clone()]
+    let lines: Vec<str> = ["[[ $(blood --version) == 'blood ${sdk.compiler} '* ]]",script.clone()]
     if !members.is_empty() {
-        let sdk = target()
         lines.push("echo '${sdk.archive_sha256}  /tmp/official.tgz' | sha256sum -c -")
         lines.push("tar -xzf /tmp/official.tgz --strip-components=1 blood-${sdk.sha}/pkg")
     }

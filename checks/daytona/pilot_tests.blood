@@ -305,7 +305,7 @@ test "the pilot only covers exact passes on the matching compiler, revision and 
 
 test "0.0.25 keeps offline resolution and both controls with the older check CLI" {
     let t = target()
-    for v in ["0.0.25","0.0.26","0.0.27","0.0.28"] {
+    for v in ["0.0.25","0.0.26","0.0.27","0.0.28","0.0.29"] {
         t.compiler = v.clone()
         let script = workspace_probe(["pkg/csv"],t)
         assert script.contains("blood pkg lock --offline") && script.contains("Lock{deps:[]}")
