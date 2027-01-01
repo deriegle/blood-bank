@@ -14,7 +14,9 @@
     "projects:list": "wrangler d1 execute SUBMISSIONS --env local --local --command \"SELECT id, name, url, description, status, submitted_at FROM project_submissions ORDER BY id DESC LIMIT 50\"",
     "dev:cloudflare": "wrangler dev --local --ip 127.0.0.1 --port 8787",
     "check:cloudflare": "wrangler deploy --dry-run --outdir dist/cloudflare",
-    "test:cloudflare": "./bank-tools smoke && BANK_URL=http://127.0.0.1:8787 npm run test:browser"
+    "test:cloudflare": "./bank-tools smoke && BANK_URL=http://127.0.0.1:8787 npm run test:browser",
+    "catalog:audit": "node scripts/catalog/main.mjs",
+    "catalog:check": "node scripts/catalog/main.mjs check"
   },
   "devDependencies": {
     "playwright": "1.66.1",

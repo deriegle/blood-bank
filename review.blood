@@ -1,0 +1,142 @@
+namespace bank
+
+@derive(std.Json)
+priv struct Overrides {
+    components: Vec<str> = []
+    ignored: Vec<str> = []
+    decisions: Vec<Review> = []
+}
+
+@derive(std.Json)
+priv struct Review {
+    id: str, repo: str, revision: str, kind: str, visibility: str = "default", project: str = "pending"
+}
+
+priv fn revision_of(p: records.Library) -> str {
+    if p.manifest is .Some(m) {
+        if !m.revision.is_empty() { return m.revision.clone() }
+        return std.enc.hex_32(std.crypto.sha256(std.json.encode(m)))
+    }
+    if !p.versions.is_empty() { return p.versions[0].sha.clone() }
+    ""
+}
+
+priv fn repo_key(id: str) -> str {
+    let parts = id.split("-")
+    if parts.len() == 3 && parts[0] == "gh" { return parts[1].clone() }
+    id.clone()
+}
+
+priv fn review_catalog(mut catalog: records.Catalog, raw: str, audit: bool) -> Vec<str> fails { std.json.Bad, std.Malformed } {
+    let overrides: Overrides = std.json.decode(raw)?
+    let reviews = overrides.decisions.clone()
+    let blocked: Vec<str> = []
+    let excluded: Vec<str> = []
+    let kinds: Vec<str> = ["auto","library","application","example","internal","test","benchmark","unknown"]
+    let visibility_options: Vec<str> = ["default","exclude","block"]
+    let projects: Vec<str> = ["pending","component","accepted","deferred","declined"]
+    let seen: Vec<str> = []
+    for r in reviews {
+        if r.id.is_empty() || seen.contains(r.id) || overrides.ignored.contains(r.id) ||
+            !kinds.contains(r.kind) ||
+            !visibility_options.contains(r.visibility) ||
+            (!projects.contains(r.project) || (r.project=="component" && r.kind!="application")) { fail std.Malformed { at: 0 } }
+        seen.push(r.id.clone())
+        if r.visibility == "block" {
+            blocked.push(repo_key(r.id))
+            excluded.push(std.text.lower(r.repo))
+        }
+    }
+    let reviewed: Map<str,bool> = Map.new()
+    let hidden: Map<str,bool> = Map.new()
+    for p in mut catalog.packages {
+        let component = overrides.components.contains(p.id)
+        let ignored = overrides.ignored.contains(p.id)
+        if (component || ignored) && p.official { fail std.Malformed { at: 0 } }
+        let remove = ignored || (!p.official && blocked.contains(repo_key(p.id)))
+        if component && p.versions.is_empty() {
+            reviewed.insert(p.id.clone(),false)
+            p.kind = "application"
+            p.kind_reason = "Bundled application component"
+        }
+        if remove { excluded.push(std.text.lower(p.repo)) }
+        for r in reviews {
+            if p.id != r.id { continue }
+            if p.official || component { fail std.Malformed { at: 0 } }
+            if r.visibility == "exclude" { remove = true }
+            if r.kind != "auto" && r.revision == revision_of(p) && r.repo == p.repo {
+                // Component decisions override this manifest without changing siblings.
+                reviewed.insert(p.id.clone(),r.project != "component")
+                p.kind = r.kind.clone()
+                p.kind_reason = "Reviewed classification"
+            }
+        }
+        if remove { hidden.insert(p.id.clone(),true) }
+    }
+    classify_app_members(mut catalog,reviewed)
+    if !audit && !hidden.is_empty() {
+        catalog.packages = catalog.packages.filter { p => !hidden.contains(p.id) }
+    }
+    excluded
+}
+
+priv fn public_projects(excluded: Vec<str>) -> Vec<Project> {
+    projects().filter { p => !excluded.contains(std.text.lower(project_repo(p))) }
+}
+
+// The local audit receives the same merged manifests as the website, including excluded records.
+priv fn review_dump(index: Index) -> str {
+    let rows: Vec<str> = []
+    for p in index.catalog.packages {
+        let entry = if p.manifest is .Some(m) { m.entry.clone() } else { "" }
+        let (before,_) = original_kind(p,entry)
+        let mixed = p.kind_reason == CONSUMER_CONFLICT || p.kind_reason == DESCRIPTION_CONFLICT
+        rows.push("{\"mixed\":$mixed,\"revision\":${std.json.encode(revision_of(p))},\"before\":\"$before\",\"package\":${std.json.encode(p)}}")
+    }
+    let featured: Vec<str> = []
+    for p in projects() { featured.push(project_repo(p)) }
+    "{${index.meta},\"featured\":${std.json.encode(featured)},\"rows\":[${std.text.join(rows,",")}]}"
+}
+
+test "root executables need evidence and do not hide library siblings" {
+    let p = fixture()?.catalog.packages[2].clone()
+    p.path = ""
+    p.versions = []
+    p.name = "bloodmc"
+    p.description = "BloodMC is a rewrite of Minecraft server software in"
+    assert classify(p,"bloodmc.main").0 == "application"
+    assert classify(p,"other.main").0 == "unknown"
+    p.path = "lib/core"
+    assert classify(p,"").0 == "library"
+    p.path = ""
+    p.description = "A server library with a companion CLI"
+    assert classify(p,"bloodmc.main").0 == "unknown"
+    assert classify(p,"").0 == "unknown"
+    p.description = "A Blood library for parsing JSON"
+    assert classify(p,"").0 == "library"
+    p.description = ""
+    assert classify(p,"bloodmc.main").0 == "application"
+    assert classify(p,"bloodmc.main",true).0 == "unknown"
+}
+
+test "classification expires on revision change but a repository block survives" {
+    let c = fixture()?.catalog
+    let p = c.packages[2].clone()
+    p.id = "gh-42-abc"
+    p.official = false
+    let r = Review { id:p.id.clone(), repo:p.repo.clone(), revision:revision_of(p),
+        kind:"application", visibility:"default", project:"declined" }
+    let sibling = p.clone()
+    sibling.id = "gh-42-def"
+    c.packages = [move p,move sibling]
+    classify_catalog(mut c)
+    let _ = review_catalog(mut c,std.json.encode(Overrides { decisions:[r.clone()] }),false)?
+    assert c.packages[0].kind == "application"
+    r.revision = "stale"
+    r.kind = "library"
+    let _ = review_catalog(mut c,std.json.encode(Overrides { decisions:[r.clone()] }),false)?
+    assert c.packages[0].kind == "application"
+    r.visibility = "block"
+    let _ = review_catalog(mut c,std.json.encode(Overrides { decisions:[r.clone()] }),false)?
+    assert c.packages.is_empty()
+}

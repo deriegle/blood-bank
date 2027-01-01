@@ -7,7 +7,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/data"
 for name in bank bank-tools bank-index scripts skills web; do ln -s "$PWD/$name" "$stage/$name"; done
-cp data/{endpoints,checks,official-checks,community-checks}.json "$stage/data/"
+cp data/{endpoints,checks,official-checks,community-checks,catalog-overrides}.json "$stage/data/"
 if [[ $mode == refresh ]]; then
   mkdir -p data/census-cache
   ln -s "$PWD/data/census-cache" "$stage/data/census-cache"

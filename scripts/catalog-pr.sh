@@ -5,6 +5,11 @@ set -euo pipefail
 branch="catalog/automatic-$MODE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 title='Refresh package observations'
 body='Review repository identities, removals and search results.'
+if [[ "$MODE" == refresh && -f "$RUNNER_TEMP/candidate/pending-count" ]]; then
+  count=$(cat "$RUNNER_TEMP/candidate/pending-count")
+  [[ $count =~ ^[0-9]{1,8}$ ]] || exit 1
+  body="$body $count projects await editorial review in the source run’s project-review artifact."
+fi
 if [[ "$MODE" == blood ]]; then
   [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
   title="Index Blood releases starting with $RELEASE"
@@ -26,4 +31,4 @@ git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bo
 gh auth setup-git
 git push origin "HEAD:refs/heads/$branch"
 gh pr create --base main --head "$branch" --title "$title" \
-  --body "$body Require CI before merging. Source run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+  --body "$body If classification fails, follow the [local review instructions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/DEVELOPMENT.md#resolving-a-failed-classification-check) on this branch. Require CI before merging. Source run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

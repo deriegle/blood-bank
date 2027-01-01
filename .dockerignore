@@ -10,6 +10,7 @@
 !data/checks.json
 !data/official-checks.json
 !data/community-checks.json
+!data/catalog-overrides.json
 !records/*.blood
 !indexer/*.blood
 !tools/*.blood

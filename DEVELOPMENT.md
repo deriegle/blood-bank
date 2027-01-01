@@ -10,6 +10,29 @@ Open [the landing page](http://127.0.0.1:4173/), [Redis](http://127.0.0.1:4173/p
 
 The copy button creates a setup prompt using the current site origin. A loopback URL works for agents on the same host while the preview is running. For hosted agents, use a reachable deployment or provide the files directly. For manual setup, copy [the skill folder](skills/blood-bank) into your project’s `.claude/skills/` or `.agents/skills/` directory. The site itself never installs anything.
 
+### Resolving a failed classification check
+
+The required Blood build compares the candidate merge with the PR or merge group base by package ID. Existing visible unknowns can remain. New unknown IDs, formerly classified packages that become unknown and previously excluded unknowns returning to search fail the check. Removing another unknown cannot offset a new one. The refresh workflow still opens its PR for review.
+
+On the PR branch, fetch the base, integrate current main if needed, then run these commands from the repository root with the pinned Blood toolchain and Node 22+.
+
+```sh
+git fetch origin main
+blood pkg fetch
+blood build bank.main -o bank
+npm run catalog:check
+```
+
+The check prints each failing package ID, repository, manifest path and name. Look up the ID in `dist/catalog-audit.json` and inspect its source. For a recurring pattern, update the classifier and add a regression test. For individual exceptions, edit `data/catalog-overrides.json`.
+
+- Add the package ID to `components` for a bundled application or CLI. It stays accessible by direct link without nominating the repository for the showcase. An indexed release ends this override.
+- Add the package ID to `ignored` to exclude it entirely from the public catalog.
+- For an explicit classification, add an object to `decisions` with the audit row's `id`, `repo`, `revision` and the chosen `kind`, such as `library` or `application`. Kind overrides expire when the revision changes. Use `visibility` of `block` to exclude an entire repository. Blocks persist across revisions.
+
+Rebuild after code changes, rerun `npm run catalog:check` and commit the fix on the PR branch. To match a specific base, run `npm run catalog:check -- --base <trusted-ref>`. The check builds that base in a temporary directory with cached dependencies.
+
+Use `npm run catalog:audit` for reproducible JSON and Markdown in `dist/catalog-audit.*` and `dist/project-candidates.*`. The audit compares the original classifier and current decisions over one merged snapshot. Catalog refresh runs attach the editorial report for seven days. Reports are generated locally and never automatically featured.
+
 ### Website
 
 Blood renders full pages for direct links and HTML fragments for [HTMX](web/vendor/htmx-license.txt) navigation. The shared shell lives in `web/index.html`. Edit the typed views in `components.blood`, `pages.blood`, `package_page.blood` and `site.blood`. Restart the server after changing web assets. The server reads them at startup.
@@ -71,7 +94,7 @@ The [Cloudflare guide](cloudflare/README.md) covers local Wrangler testing and p
 
 The [Blood HTTP package](https://github.com/anomalyco/blood/blob/HEAD/pkg/http/README.md) pinned in [package.lock](package.lock) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests from the indexer. Avoid production credentials. The website reads the saved snapshot locally.
 
-For a standalone staging run, build on the target OS and architecture. Include the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Run `./bank verify`, then supervise `./bank serve 4173` on loopback behind an HTTPS proxy.
+For a standalone staging run, build on the target OS and architecture. Include the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/catalog-overrides.json`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Run `./bank verify`, then supervise `./bank serve 4173` on loopback behind an HTTPS proxy.
 
 ## API
 

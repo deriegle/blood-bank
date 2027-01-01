@@ -180,8 +180,8 @@ priv fn project_entry(p: Project, featured: bool) -> html.Html {
         """
 }
 
-priv fn project_directory(template: str) -> str {
-    let items = projects()
+priv fn project_directory(template: str, excluded: Vec<str>) -> str {
+    let items = public_projects(excluded)
     let featured: Vec<html.Html> = []
     let rows: Vec<html.Html> = []
     for name in ["Bloodshot","Blood Hex","Bleed"] {
