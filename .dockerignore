@@ -13,3 +13,5 @@
 !records/*.blood
 !indexer/*.blood
 !tools/*.blood
+!scripts/install-ci-blood.sh
+!scripts/blood-linux.sha256

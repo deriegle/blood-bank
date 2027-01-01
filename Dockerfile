@@ -1,9 +1,9 @@
 FROM ubuntu:26.04 AS build
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev
 WORKDIR /sdk
-RUN curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.29/blood-0.0.29-linux-x86_64.tar.gz -o blood.tar.gz \
- && echo '9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083  blood.tar.gz' | sha256sum -c - \
- && tar -xzf blood.tar.gz && ./blood --version
+COPY workspace.blood ./
+COPY scripts/install-ci-blood.sh scripts/blood-linux.sha256 scripts/
+RUN bash scripts/install-ci-blood.sh /sdk && ./blood --version
 ENV PATH="/sdk:${PATH}"
 WORKDIR /app
 COPY workspace.blood package.blood package.lock ./

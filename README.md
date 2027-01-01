@@ -16,11 +16,12 @@ Looking for inspiration? [Spin the centrifuge](https://blood-bank.org/) to draw 
 
 ## Preview
 
-Use [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) and its native build tools. If you already have the Blood CLI, install the pinned version with `blood toolchain install 0.0.29`. The repository includes a catalog snapshot, so you can run the site without GitHub credentials, Cloudflare, Docker, or a sandbox account.
+Use the [Blood release](https://github.com/anomalyco/blood/releases) pinned in [workspace.blood](workspace.blood) and its native build tools. On macOS and Linux arm64, use Apple Clang 17+ or upstream Clang 18+. The repository includes a catalog snapshot, so you can run the site without GitHub credentials, Cloudflare, Docker, or a sandbox account.
 
 ```sh
 git clone https://github.com/deriegle/blood-bank.git
 cd blood-bank
+blood toolchain install "$(awk -F'"' '/toolchain:/ {print $2}' workspace.blood)"
 blood pkg fetch
 blood build bank.main -o bank
 ./bank verify

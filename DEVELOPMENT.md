@@ -55,7 +55,7 @@ Run `./bank-index refresh` to rebuild the catalog from GitHub. For a dry run, pa
 
 The [Cloudflare guide](cloudflare/README.md) covers local Wrangler testing and production configuration. The main branch deploys through [GitHub Actions](.github/workflows/ci.yml) after CI passes.
 
-The pinned [Blood HTTP package](https://github.com/anomalyco/blood/blob/v0.0.29/pkg/http/README.md) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests from the indexer. Avoid production credentials. The website reads the saved snapshot locally.
+The [Blood HTTP package](https://github.com/anomalyco/blood/blob/HEAD/pkg/http/README.md) pinned in [package.lock](package.lock) warns against production use of its pre-alpha TLS and cryptography. This affects outbound GitHub requests from the indexer. Avoid production credentials. The website reads the saved snapshot locally.
 
 For a standalone staging run, build on the target OS and architecture. Include the executable, `web/`, `skills/blood-bank/SKILL.md`, `data/endpoints.json`, `data/census.json`, `data/checks.json`, `data/official-checks.json`, `data/community-checks.json` and `data/catalog.json`. Run `./bank verify`, then supervise `./bank serve 4173` on loopback behind an HTTPS proxy.
 
@@ -132,11 +132,17 @@ For a local benchmark, run `node tests/performance.mjs 4173 3` with Chrome insta
 
 [CI](.github/workflows/ci.yml) runs on pull requests, merge queue checks, pushes to main and manual runs. One job checks the locked dependencies, runs Blood tests in development and guarded release modes, checks types and ownership, lints for dead code, compiles the server and verifies the snapshot. The other builds the container with Wrangler and exercises the local Worker and site in Chromium. Both jobs must pass before deployment from main.
 
-[Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly. Update the Blood SDK, archive checksum and Blood package lock manually. Keep the SDK version and checksum in the Dockerfile and `scripts/install-ci-blood.sh` in sync.
+[Dependabot](.github/dependabot.yml) checks GitHub Actions, npm and Docker weekly.
 
 The [Blood release watcher](.github/workflows/blood-releases.yml) checks twice an hour. The [community refresh](.github/workflows/community-refresh.yml) runs hourly. The [review guide](CATALOG_REVIEW.md#refresh-and-publication) covers manual runs, data PRs and pause controls.
 
 See [the project plan](PROJECT_PLAN.md) for costs and future milestones. Inter is served locally under its [font license](web/inter-license.txt).
+
+### Upgrade Blood
+
+Run `scripts/upgrade-blood.sh` for the latest stable release or `scripts/upgrade-blood.sh X.Y.Z` for a specific version. The command needs the Blood CLI, curl and jq. It installs the compiler, updates the workspace and standalone package pins, records the Linux archive checksum from GitHub and refreshes both lockfiles.
+
+CI and Docker use the same [installer](scripts/install-ci-blood.sh) and read the version from [workspace.blood](workspace.blood). Review the diff and upstream migration guide, then run the [verification steps](#verification). Catalog imports and compatibility checks have their own release targets.
 
 ### Incremental tagged releases
 
