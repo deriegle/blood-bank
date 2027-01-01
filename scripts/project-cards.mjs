@@ -5,10 +5,13 @@ import { chromium } from 'playwright'
 const base = process.env.BANK_URL || 'http://127.0.0.1:4173'
 // Keep the launch videos' own posters on the detail pages.
 const artwork = {
+  bloodpdf: '/bloodpdf-brand.jpg', // https://x.com/ashnwor/status/2138834099657748636
+  'llama.blood': '/llama.blood-brand.png',
+  retina: '/retina-brand.jpg', // https://x.com/BenGFly_/status/2135835819906924793
   'blood-browser': '/blood-browser-brand.png', // https://bloodbrowser.context.dev/brand/og.png
   bloodshot: '/bloodshot-brand.jpg', // https://x.com/kitlangton/status/2136585473699258802
 }
-const frames = { bleed: 45, 'blood-hex': 22 }
+const frames = { bleed: 45, blooddb: 6, 'blood-hex': 22 }
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 630 } })

@@ -42,7 +42,7 @@ try {
   }, await sitemap.text())
   assert.equal(new Set(locations).size, locations.length)
   assert.ok(locations.every(loc => loc.startsWith(origin + '/') && !loc.includes('?')))
-  for (const path of ['/', '/search', '/authors', '/projects', '/projects/bleed', '/package/redis']) {
+  for (const path of ['/', '/search', '/authors', '/projects', '/projects/bleed', '/projects/bloodpdf', '/package/redis']) {
     assert.ok(locations.includes(origin + path))
   }
   const checkMetadata = async (tab, path) => {
@@ -257,8 +257,9 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 16)
+  assert.equal(await cards.count(), 17)
   for (const [name, url] of Object.entries({
+    Bloodpdf: 'https://ilyasakin.dev/bloodpdf/',
     Dracua: 'https://github.com/georgesamuelson/dracua',
     Transfuse: 'https://github.com/s-kris/transfuse',
     Bleed: 'https://bleed.build/',
@@ -349,10 +350,14 @@ try {
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 16)
+  assert.equal(await plain.locator('.project-card').count(), 17)
   const links = await plain.locator('.project-row .project-info').evaluateAll(items => items.map(a => a.href))
-  assert.equal(new Set(links).size, 16)
+  assert.equal(new Set(links).size, 17)
   const announcements = new Map([
+    ['bloodpdf', 'ashnwor/status/2137454326553379095'],
+    ['blooddb', 'kernveil/status/2135651888108310578'],
+    ['llama.blood', 'heman10x/status/2136434933052908026'],
+    ['retina', 'BenGFly_/status/2135835810184228875'],
     ['bloodwright', 'raihankhan_rk/status/2136919372174372968'],
     ['blood-native', 'erkamyaman_ng/status/2135994546345374146'],
     ['blood-browser', 'mynameisyahia/status/2136600291478798415'],
@@ -392,6 +397,10 @@ try {
   const launch = await browser.newPage()
   const post = launch.locator('.project-post')
   for (const [slug, author, message, poster] of [
+    ['bloodpdf', 'ilyas akın', /bloodpdf compiles HTML.*npm i bloodpdf/s, '/bloodpdf.jpg'],
+    ['blooddb', 'kernveil', /I built BloodDB.*Branch[.] Diff[.] Merge[.] Restore[.]/s, '/blooddb.jpg'],
+    ['llama.blood', 'Hemant', /I built blood[.]cpp from scratch.*Apple Metal/s, '/llama.blood.jpg'],
+    ['retina', 'BenGFly', /Meet Retina.*GPU path tracer/s, '/retina.jpg'],
     ['bloodwright', 'Raihan Khan', /I built Bloodwright.*Fully open source/s, '/bloodwright.jpg'],
     ['blood-native', 'erKam 🩸🦀', /Introducing Blood native.*@expo/s, '/blood-native.jpg'],
     ['blood-browser', 'Yahia Bakour', /We built a browser from scratch.*Fully open source/s, '/blood-browser.jpg'],
@@ -407,6 +416,9 @@ try {
     assert.doesNotMatch(await post.innerText(), /Launch post/i)
     if (['bleed', 'switchblade', 'blood-hex'].includes(slug)) {
       assert.equal(await post.locator('blockquote a').getAttribute('href'), await launch.locator('.visit').getAttribute('href'))
+    }
+    if (slug === 'bloodpdf') {
+      assert.equal(await launch.locator('.project-actions a').last().getAttribute('href'), 'https://github.com/ilyasakin/bloodpdf')
     }
     if (slug === 'bloodbath') {
       assert.equal(await post.getByRole('link', { name: '@blood_lang' }).getAttribute('href'), 'https://x.com/blood_lang')

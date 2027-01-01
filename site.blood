@@ -144,16 +144,34 @@ priv fn projects() -> Vec<Project> {
     })
     items.push(Project {
         name: "BloodDB", url: "https://github.com/0xkernveil/BloodDB", category: "Databases",
+        launch: .Some(Launch {
+            url: "https://x.com/kernveil/status/2135651888108310578",
+            author: "kernveil", handle: "@kernveil", avatar: "/blooddb-avatar.jpg", date: "Dec 23, 2026",
+            message: html"What if AI agents could branch their memory like developers branch their code?\n\nI built BloodDB 🩸\n\nA single-file database with Git-style versioning, written from scratch in <a href='https://x.com/anomalyco'>@anomalyco</a>'s Blood.\n\nBranch. Diff. Merge. Restore.\nOne .bdb file. Zero servers.\n\n<a href='https://github.com/0xkernveil/BloodDB'>https://github.com/0xkernveil/BloodDB</a>",
+            image: "/blooddb.jpg", video: "/blooddb.webm", alt: "BloodDB launch demo"
+        }),
         description: "Branch and merge local data, compare snapshots and search vectors in a single database file.",
         icon: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0Zm0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"
     })
     items.push(Project {
         name: "llama.blood", url: "https://github.com/Heman10x-NGU/llama.blood", category: "Local AI",
+        launch: .Some(Launch {
+            url: "https://x.com/heman10x/status/2136434933052908026",
+            author: "Hemant", handle: "@heman10x", avatar: "/llama.blood-avatar.jpg", date: "Dec 25, 2026",
+            message: html"-> We just killed llama.cpp and its 8x KV reads on Apple Silicon. The murder weapon is 491 KB.\n\nI built blood.cpp from scratch in Blood-lang + Apple Metal to run up to 16 local agents on one shared prompt without re-reading the same KV cache on every step.\n\nblood.cpp vs llama.cpp on an M4 MacBook Air (Llama-3.2-3B Q4_0):\n\n-> 44.5x smaller binary (21.3 MB -> 491 KB)\n-> 8.9x faster shared-prefix attention (42 ms -> 4.71 ms)\n-> 5.6x faster warm startup (1.43 s -> 254 ms)\n-> 2.7x faster 16-agent decode (112 -> 305 tok/s)\n\nFully open-source repo link in comments. Zero C++. Zero network access (enforced by the Blood compiler).",
+            image: "/llama.blood.jpg", video: "/llama.blood.webm", alt: "llama.blood launch demo"
+        }),
         description: "Run language models from GGUF files using Apple Metal or NVIDIA CUDA.",
         icon: "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"
     })
     items.push(Project {
         name: "Retina", url: "https://github.com/BenGFly/retina", category: "Rendering",
+        launch: .Some(Launch {
+            url: "https://x.com/BenGFly_/status/2135835810184228875",
+            author: "BenGFly", handle: "@BenGFly_", avatar: "/retina-avatar.jpg", date: "Dec 23, 2026",
+            message: html"Meet Retina 👁️\n\nThe first GPU path tracer written in Blood, as far as we know.\n\nFur, glass, skin, smoke, on RTX hardware.\n4.7× to 17× faster than Blender's Cycles in our tests, at the same noise.\n\nBuilt for AI agents to make films. Open source 👇\n\ncc <a href='https://x.com/anomalyco'>@anomalyco</a> <a href='https://x.com/kitlangton'>@kitlangton</a>",
+            image: "/retina.jpg", video: "/retina.webm", alt: "Retina launch demo"
+        }),
         description: "Describe models, lighting and camera moves in Blood and render films with a GPU path tracer.",
         icon: "M12 3 3 8v9l9 5 9-5V8zM3 8l9 5 9-5m-9 5v9M7.5 5.5l9 5"
     })
@@ -248,6 +266,17 @@ priv fn projects() -> Vec<Project> {
         name: "Dracua", url: "https://github.com/georgesamuelson/dracua", category: "Desktop automation",
         description: "Let AI agents control macOS apps and isolated browser tabs in the background.",
         icon: "M9 17H3V4h18v7M8 21h5m-2-4v4m2-11 3 10 2-4 4-2zM18 16l4 5"
+    })
+    items.push(Project {
+        name: "Bloodpdf", repo: "ilyasakin/bloodpdf", url: "https://ilyasakin.dev/bloodpdf/", category: "PDF generation",
+        launch: .Some(Launch {
+            url: "https://x.com/ashnwor/status/2137454326553379095",
+            author: "ilyas akın", handle: "@ashnwor", avatar: "/bloodpdf-avatar.jpg", date: "Dec 28, 2026",
+            message: html"Still spinning up 600 MB Headless Chrome pods just to export an invoice?\n\nI killed the browser pool.\n\nbloodpdf compiles HTML + CSS straight to PDF 1.7 inside a 945 KB Wasm module written in Blood: few MiB RAM. 9 ms renders. 0 imports (SSRF-impossible). 99.89% Chrome match.\n\nScale it in Cloudflare Workers, Lambda, Node, Python, .NET — or skip the server and run it in the browser.\n\nnpm i bloodpdf\n\nCan't stop cooking with Blood. Thank you <a href='https://x.com/thdxr'>@thdxr</a> <a href='https://x.com/kitlangton'>@kitlangton</a> & the Anomaly team for creating this amazing language (and Bloodshot, which rendered this whole film in code).",
+            image: "/bloodpdf.jpg", video: "/bloodpdf.webm", alt: "Bloodpdf HTML and CSS to PDF demo"
+        }),
+        description: "Convert HTML and CSS to PDF in a browser or on a server with a WebAssembly engine written in Blood.",
+        icon: "M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 12h8M8 16h6"
     })
     items.sort_by_key({ p => std.text.lower(p.name) })
     items
