@@ -1,11 +1,21 @@
 import { mountHome } from './spin/root.js'
 import { projects } from './projects.js'
 
+const pageMetadata = () => document.head.querySelectorAll(
+  'link[rel="canonical"], meta[name="description"], meta[name="robots"], meta[property^="og:"], meta[name^="twitter:"]'
+)
+
 let main, controller
 function mount() {
   const next = document.querySelector('main')
   if (next === main) return
   main = next
+  const head = main.querySelector('template[data-head]')
+  if (head) {
+    pageMetadata().forEach(node => node.remove())
+    document.head.append(head.content)
+    head.remove()
+  }
   document.querySelector('#status').textContent = ''
   controller?.abort()
   controller = new AbortController()
@@ -211,7 +221,11 @@ for (const template of document.querySelectorAll('template[data-page]')) {
   template.remove()
 }
 if (!location.search && ['/', '/search', '/projects'].includes(location.pathname)) {
-  screens.set(location.pathname, document.querySelector('title').outerHTML + document.querySelector('main').outerHTML)
+  const initial = document.querySelector('main').cloneNode(true)
+  const head = document.createElement('template')
+  pageMetadata().forEach(node => head.content.append(node.cloneNode(true)))
+  initial.append(head)
+  screens.set(location.pathname, document.querySelector('title').outerHTML + initial.outerHTML)
 }
 function showScreen(event, path, push) {
   const html = screens.get(path)

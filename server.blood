@@ -69,7 +69,7 @@ priv layer Web(move site: Site, move index: Index, move files: Map<str,Asset>, c
             let fragment = (req.header("HX-Request") ?? "") == "true" && !restore
             let raw = std.text.from_utf8_slice(req.query()) ?? "%"
             let templates = if fragment || restore { "" } else { navigation(index,site,path,raw) }
-            return page_response(site,page_for(index,site,path,raw),fragment,templates)
+            return page_response(site,page_for(index,site,path,raw),fragment,restore,templates)
         }
         let .Some(file) = files.get_cloned(path) else { return http.Response.text(404,"Not found") }
         http.Response.bytes(200,move file.body).with_content_type(file.mime)
@@ -99,6 +99,8 @@ priv fn load_assets() -> Map<str,Asset> needs { std.sys.Fs } fails { std.sys.IoE
 priv fn serve(port: u16, container: bool) needs { std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.Malformed, std.json.Bad, http.RouteConflict } {
     let index = load_index()?
     let files = load_assets()?
+    files.insert("/robots.txt",Asset { mime: mime("/robots.txt"), body: std.bytes.of_str("User-agent: *\nAllow: /\n\nSitemap: $ORIGIN/sitemap.xml\n") })
+    files.insert("/sitemap.xml",Asset { mime: "application/xml; charset=utf-8", body: std.bytes.of_str(sitemap(index)) })
     let host = if container { "0.0.0.0" } else { "127.0.0.1" }
     std.sys.Stdio.eprintln("Serving ${index.catalog.packages.len()} packages at http://$host:$port")
     let templates = site(index)?

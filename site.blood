@@ -1,7 +1,17 @@
 namespace bank
 
 priv struct Site { shell: str, home: str, projects: str, packages: str }
-priv struct Page { title: str, body: str, status: u16 = 200, home: bool = false, description: str = "" }
+priv struct Page {
+    title: str
+    body: str
+    status: u16 = 200
+    home: bool = false
+    description: str = ""
+    path: str = ""
+    noindex: bool = false
+    image: str = "/social.jpg"
+    alt: str = "Blood Bank — Packages for Blood"
+}
 
 priv fn site(index: Index) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let shell = std.sys.Fs.read_text("web/index.html")?
@@ -24,20 +34,23 @@ priv fn problem(status: u16, title: str) -> Page {
 }
 
 priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
-    if path == "/" || path == "/index.html" { return Page { title: "Package discovery", body: site.home.clone(), home: true } }
-    if path == "/projects" { return Page { title: "Projects", body: site.projects.clone(), description: "Find official and community projects built with Blood." } }
+    if path == "/" || path == "/index.html" { return Page { title: "Packages for the Blood programming language", path: "/", description: "Find libraries for the Blood programming language, check compiler compatibility and explore projects built with Blood.", body: site.home.clone(), home: true } }
+    if path == "/projects" { return Page { title: "Projects", path: "/projects", body: site.projects.clone(), description: "Find official and community projects built with Blood." } }
     if path.starts_with("/projects/") {
         for p in projects() {
             if path == project_path(p) { return project_page(p) }
         }
         return Page { status: 404, title: "Project not found", body: "<article><h1>Project not found</h1><a href='/projects'>All projects</a></article>" }
     }
-    if path == "/search" && raw.is_empty() { return Page { title: "Packages", body: site.packages.clone() } }
+    let packages = "Browse Blood packages by category, compiler version and capabilities. Compare dependencies and find installation instructions."
+    if path == "/search" && raw.is_empty() { return Page { title: "Packages", path: "/search", description: packages, body: site.packages.clone() } }
     if path == "/search" || path == "/authors" {
         let owners = path == "/authors"
         let body = if owners { author_page(index,raw) ?? "" } else { search_page(index,raw) ?? "" }
         if body.is_empty() { return problem(400,"Invalid filters") }
-        return Page { title: if owners { "Authors" } else { "Packages" }, body: move body }
+        return Page { title: if owners { "Authors" } else { "Packages" }, body: move body,
+            path: if raw.is_empty() { path.clone() } else { "" },
+            description: if owners { "Explore Blood package authors and their repositories and libraries." } else { packages } }
     }
     let id = path[9..path.len()].clone()
     if index.by_id.get_cloned(id) is .Some(i) {
@@ -45,7 +58,11 @@ priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
         let params = parameters(raw) ?? Map.new()
         if !raw.is_empty() && (params.len() != 1 || (params.get("version") ?? "").is_empty()) { return problem(400,"Invalid version") }
         if package_page(index,item,params.get("version") ?? "") is .Some(body) {
-            return Page { title: html.escape_text(item.name), body: move body }
+            let description = if item.description.is_empty() {
+                "Explore the ${item.name} Blood package from ${item.repo}, its manifest, dependencies and declared capabilities."
+            } else { "${item.name} for Blood — ${item.description}" }
+            return Page { title: "${item.name} · Blood package", body: move body,
+                path: "/package/${item.id}", noindex: !indexable_package(item), description: move description }
         }
     }
     problem(404,"Package or version not found")
@@ -58,30 +75,27 @@ priv fn navigation(index: Index, site: Site, current: str, raw: str) -> str {
     for path in ["/","/search","/projects"] {
         if current == path && raw.is_empty() { continue }
         let page = page_for(index,site,path,"")
-        templates.push("<template data-page='$path'><title>${page_title(page)}</title>${page_main(page)}</template>")
+        templates.push("<template data-page='$path'><title>${html.escape_text(page_title(page))}</title>${page_main(page,true)}</template>")
     }
     templates
 }
 
 priv fn page_title(page: Page) -> str {
-    if page.home { "Blood Bank — Package discovery" } else { "${page.title} — Blood Bank" }
+    if page.home { "Blood Bank — ${page.title}" } else { "${page.title} — Blood Bank" }
 }
 
-priv fn page_main(page: Page) -> str {
-    "<main class='wrap' tabindex='-1'>${page.body}</main>"
+priv fn page_main(page: Page, fragment: bool) -> str {
+    let head = if fragment { "<template data-head>${metadata(page)}</template>" } else { "" }
+    "<main class='wrap' tabindex='-1'>${page.body}$head</main>"
 }
 
-priv fn page_response(site: Site, page: Page, fragment: bool, templates: str) -> http.Response {
-    let title = page_title(page)
-    let main = page_main(page)
+priv fn page_response(site: Site, page: Page, fragment: bool, restore: bool, templates: str) -> http.Response {
+    let title = html.escape_text(page_title(page))
+    let main = page_main(page,fragment || restore)
     let body = if fragment { "<title>$title</title>$main" } else {
         let poster = if page.home { r#"<link rel="preload" href="/spin/rotor.webp" as="image" fetchpriority="high">"# } else { "" }
         let head = std.text.replace(site.shell,"<!--poster-->",poster)
-        let description = if page.description.is_empty() {
-            "Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
-        } else { page.description.clone() }
-        let meta = html"<meta name='description' content='$description' />"
-        let described = std.text.replace(head,"<!--description-->",meta.as_str())
+        let described = std.text.replace(head,"<!--metadata-->",metadata(page))
         let shell = std.text.replace(described,"<!--title-->",title)
         let layout = std.text.replace(shell,"<!--navigation-->",templates)
         std.text.replace(layout,"<!--page-->",main)
@@ -97,16 +111,34 @@ priv fn projects() -> Vec<Project> {
     let items: Vec<Project> = []
     items.push(Project {
         name: "Bloodshot", url: "https://github.com/anomalyco/bloodshot", category: "Film production",
+        launch: .Some(Launch {
+            url: "https://x.com/kitlangton/status/2136585468942893119",
+            author: "Kit Langton", handle: "@kitlangton", avatar: "/kitlangton.jpg", date: "Dec 25, 2026",
+            message: html"BLOODSHOT",
+            image: "/bloodshot.jpg", video: "/bloodshot.webm", alt: "Bloodshot launch film"
+        }),
         description: "Build 3D scenes, animate graphics, edit footage and mix sound in Blood.",
         icon: "M3 10h18v10H3zM3 10V6l17-3 1 4-18 3Zm4-5 3 4m3-5 3 4"
     })
     items.push(Project {
         name: "Blood Browser", url: "https://github.com/context-dot-dev/blood-browser", category: "Web automation",
+        launch: .Some(Launch {
+            url: "https://x.com/mynameisyahia/status/2136600291478798415",
+            author: "Yahia Bakour", handle: "@mynameisyahia", avatar: "/mynameisyahia.jpg", date: "Dec 25, 2026",
+            message: html"We built a browser from scratch in blood.\n\n> 26 MB\n> Zero Chromium\n> Works with screenshots\n> Custom JavaScript engine\n> Playwright, Puppeteer & Selenium support\n> Fully open source (MIT)\n\nCompared to lightweight headless chromium:\n> ~4x faster\n> 97% less memory\n> 94% less CPU time\n\nInsane.",
+            image: "/blood-browser.jpg", video: "/blood-browser.webm", alt: "Blood Browser launch demo"
+        }),
         description: "Run a headless browser to capture screenshots or turn web pages into Markdown.",
         icon: "M3 4h18v16H3zM3 9h18M6 6.5h.1m2.9 0h.1M7 12l3 2.5L7 17m6 0h4"
     })
     items.push(Project {
         name: "Blood Native", url: "https://github.com/erkamyaman/blood-native", category: "Mobile apps",
+        launch: .Some(Launch {
+            url: "https://x.com/erkamyaman_ng/status/2135994546345374146",
+            author: "erKam 🩸🦀", handle: "@erkamyaman_ng", avatar: "/erkamyaman_ng.jpg", date: "Dec 24, 2026",
+            message: html"Introducing Blood native 🩸\n\nWhat if you could build truly native mobile apps with <a href='https://x.com/blood_lang'>@blood_lang</a>?\n\nBlood native is built with <a href='https://x.com/expo'>@expo</a>\n\n<a href='https://github.com/erkamyaman/blood-native'>https://github.com/erkamyaman/blood-native</a>",
+            image: "/blood-native.jpg", video: "/blood-native.webm", alt: "Blood Native launch demo"
+        }),
         description: "Write native iOS and Android apps in Blood and preview them with Expo.",
         icon: "M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2Zm3 3h4m-3 14h2"
     })
@@ -149,6 +181,12 @@ priv fn projects() -> Vec<Project> {
     })
     items.push(Project {
         name: "Bloodwright", url: "https://github.com/raihankhan-rk/bloodwright", category: "Browser automation",
+        launch: .Some(Launch {
+            url: "https://x.com/raihankhan_rk/status/2136919372174372968",
+            author: "Raihan Khan", handle: "@raihankhan_rk", avatar: "/raihankhan_rk.jpg", date: "Dec 26, 2026",
+            message: html"I built Bloodwright: an ultra-low-resource, browser-agnostic drop-in alternative to Playwright.\n\n> 1-line import swap (JS/TS & Python)\n> Works with Blood Browser, Chrome, Chromium, Edge, Brave, or any CDP endpoint\n> Zero-driver Direct CDP mode + native Blood 0.0.23 driver foundation\n> 19/19 Playwright parity & computer-use evals passing on Chromium & Blood Browser\n> Fully open source (Apache-2.0)",
+            image: "/bloodwright.jpg", video: "/bloodwright.webm", alt: "Bloodwright launch demo"
+        }),
         description: "Give AI agents control of a browser through a lightweight Playwright alternative.",
         icon: "M4 3l6 16 2-7 7-2zM13 13l7 7M15 5l2-2m1 4h3"
     })

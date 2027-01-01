@@ -211,7 +211,12 @@ priv fn project_page(p: Project) -> Page {
           $post
         </article>
         """
-    Page { title: html.escape_text("${p.name} · ${p.category}"), body: body.into_str(), description: p.description.clone() }
+    let path = project_path(p)
+    let image = std.text.replace(path,"/projects/","/og/")
+    Page {
+        title: "${p.name} · ${p.category}", body: body.into_str(), description: p.description.clone(),
+        path: move path, image: "$image.jpg", alt: "${p.name} · ${p.category} — Blood Bank"
+    }
 }
 
 priv fn launch_card(post: Launch) -> html.Html {
