@@ -203,24 +203,25 @@ priv fn pinned_survey(repo: records.CensusRepo, mut cost: CrawlBudget) -> Option
     .Some(records.Survey { repo: repo.clone(), head: rev.clone(), files: move files, unresolved: move unresolved })
 }
 
-priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget) -> bool
+priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget, recent: bool) -> bool
     needs { http.Client, std.sys.Clock, std.sys.Fs }
     fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let range = sweep.ranges[sweep.ranges.len() - 1].clone()
-    let query = "topic%3Ablood-lang+fork%3Afalse+created%3A${range.first}..${range.last}"
-    let url = "https://api.github.com/search/repositories?q=$query&sort=stars&order=desc&per_page=100&page=${range.page}"
+    let query = if recent { "topic%3Ablood-lang+fork%3Afalse&sort=updated" }
+        else { "topic%3Ablood-lang+fork%3Afalse+created%3A${range.first}..${range.last}&sort=stars" }
+    let url = "https://api.github.com/search/repositories?q=$query&order=desc&per_page=100&page=${range.page}"
     let .Some(result) = crawl_get(url,8388608,true,mut cost)? else { return false }
     let page: CensusPage = std.json.decode(result.text)?
     if page.incomplete_results || page.items.len() > 100 { fail std.Malformed { at: range.page } }
     let _ = sweep.ranges.pop() ?? SweepRange { first: "", last: "" }
-    if page.total_count > 1000 {
+    if !recent && page.total_count > 1000 {
         let mid = boundary(range.first,range.last,page.items)?
         let start = std.time.format_date(std.time.add_days(std.time.parse_date(mid)?,1))
         sweep.ranges.push(SweepRange { first: range.first.clone(), last: mid.clone() })
         sweep.ranges.push(SweepRange { first: move start, last: range.last.clone() })
         return true
     }
-    if range.page * 100 < page.total_count {
+    if !recent && range.page * 100 < page.total_count {
         sweep.ranges.push(SweepRange { first: range.first.clone(), last: range.last.clone(), page: range.page + 1 })
     }
     sweep.pending = []
@@ -237,7 +238,7 @@ priv fn next_page(mut sweep: Sweep, mut cost: CrawlBudget) -> bool
     true
 }
 
-priv fn incremental(limit: u64) -> CrawlBudget
+priv fn incremental(limit: u64, recent: bool = false) -> CrawlBudget
     needs { http.Client, std.sys.Clock, std.sys.Fs }
     fails { http.ClientError, http.InvalidHeader, std.sys.IoError, std.Malformed, std.json.Bad } {
     let started = std.sys.Clock.now()
@@ -250,7 +251,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
     }
     let path = "data/census.json"
     let cursor = "data/census-cache/cursor.json"
-    let sweep: Sweep = if std.sys.Fs.exists(cursor)? {
+    let sweep: Sweep = if !recent && std.sys.Fs.exists(cursor)? {
         std.json.decode(std.sys.Fs.read_text(cursor)?)?
     } else { Sweep {} }
     if sweep.position >= sweep.pending.len() && sweep.ranges.is_empty() {
@@ -262,10 +263,10 @@ priv fn incremental(limit: u64) -> CrawlBudget
     while cost.calls < limit && cost.retry_at == 0 {
         if sweep.position >= sweep.pending.len() {
             if sweep.ranges.is_empty() { break }
-            if !next_page(mut sweep,mut cost)? { break }
+            if !next_page(mut sweep,mut cost,recent)? { break }
             // Persist cursor only after saving the records preceding this page.
             if cost.updated > 0 { std.sys.Fs.write_atomic(path,"${std.json.encode(data)}\n")? }
-            std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))?
+            if !recent { std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))? }
             continue
         }
         let repo = sweep.pending[sweep.position]
@@ -277,6 +278,12 @@ priv fn incremental(limit: u64) -> CrawlBudget
         let index = positions.get(repo.id) ?? data.repositories.len()
         if index < data.repositories.len() {
             let old = data.repositories[index].repo
+            // A resumed search page can predate a recent-activity survey.
+            if old.pushed_at is .Some(previous) && repo.pushed_at is .Some(current) && previous > current {
+                cost.skipped += 1
+                sweep.position += 1
+                continue
+            }
             if records.commit_id(data.repositories[index].head) && old.pushed_at.is_some() &&
                 old.pushed_at == repo.pushed_at && old.default_branch == repo.default_branch {
                 if old.full_name != repo.full_name || old.stargazers_count != repo.stargazers_count || old.description != repo.description {
@@ -284,7 +291,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
                     repository_summary(mut data.repositories[index].files,fallback)
                     data.repositories[index].repo = repo.clone()
                     data.observed_at = std.time.format_rfc3339(std.sys.Clock.wall())
-        cost.updated += 1
+                    cost.updated += 1
                 } else { cost.unchanged += 1 }
                 sweep.position += 1
                 continue
@@ -307,7 +314,7 @@ priv fn incremental(limit: u64) -> CrawlBudget
         sweep.position += 1
     }
     if cost.updated > 0 { std.sys.Fs.write_atomic(path,"${std.json.encode(data)}\n")? }
-    std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))?
+    if !recent { std.sys.Fs.write_atomic(cursor,std.json.encode(sweep))? }
     cost.elapsed_ms = (std.sys.Clock.now() - started) / 1000000
     cost
 }

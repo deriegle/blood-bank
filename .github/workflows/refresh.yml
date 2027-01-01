@@ -2,33 +2,77 @@ name: Refresh package observations
 on:
   workflow_dispatch:
     inputs:
-      refresh:
-        description: Run a bounded upstream refresh
-        type: boolean
-        default: false
+      mode:
+        description: Choose a check or a data update
+        type: choice
+        options: [check, blood, refresh]
+        default: check
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '7,37 * * * *'
+    - cron: '17 * * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: catalog-refresh-main
+  group: catalog-refresh-${{ inputs.mode || (github.event.schedule == '7,37 * * * *' && 'blood' || 'refresh') }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    if: >-
+      github.repository == 'deriegle/blood-bank' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'schedule' || vars.BANK_SCHEDULE_REFRESH != 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode || (github.event.schedule == '7,37 * * * *' && 'blood' || 'refresh') }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == blood ]]; then
+            bash scripts/blood-releases.sh > "$RUNNER_TEMP/releases"
+            if [[ ! -s "$RUNNER_TEMP/releases" ]]; then
+              echo 'Blood releases are up to date.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "release=$(head -1 "$RUNNER_TEMP/releases")" >> "$GITHUB_OUTPUT"
+            echo "Missing Blood releases: $(paste -sd, "$RUNNER_TEMP/releases")" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$MODE" != check ]]; then
+            pending=$(gh pr list --state open --base main --limit 100 --json isCrossRepository,headRefName,url \
+              --jq ".[] | select(.isCrossRepository == false and (.headRefName | startswith(\"catalog/automatic-$MODE-\"))) | .url")
+            if [[ -n "$pending" ]]; then
+              echo "Review pending $MODE update $pending" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
   build:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'schedule' || vars.BANK_SCHEDULE_REFRESH == 'true')
+    needs: plan
+    if: needs.plan.outputs.mode != ''
     uses: ./.github/workflows/catalog.yml
     with:
-      refresh: ${{ github.event_name == 'schedule' || inputs.refresh }}
+      refresh: ${{ needs.plan.outputs.mode == 'refresh' }}
+      blood: ${{ needs.plan.outputs.mode == 'blood' }}
 
   propose:
-    needs: build
+    needs: [plan, build]
     if: >-
-      github.ref == 'refs/heads/main' && github.event.repository.private &&
-      (github.event_name == 'schedule' || inputs.refresh) &&
-      vars.BANK_CATALOG_PR == 'true' && needs.build.outputs.publish == 'true'
+      github.ref == 'refs/heads/main' && vars.BANK_CATALOG_PR != 'false' &&
+      needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
@@ -42,25 +86,36 @@ jobs:
         with:
           name: candidate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/candidate
-      - name: Propose two data files only
+      - name: Propose verified snapshot files
         env:
           GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          RELEASE: ${{ needs.plan.outputs.release }}
         run: |
           set -euo pipefail
-          branch="catalog/automatic-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          pending=$(gh pr list --state open --base main --json headRefName --jq '[.[]|select(.headRefName|startswith("catalog/automatic-"))]|length')
-          if [[ "$pending" != 0 ]]; then echo 'Review the pending catalog PR first.'; exit 0; fi
           [[ $(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) == "$GITHUB_SHA" ]]
+          branch="catalog/automatic-$MODE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          title='Refresh package observations'
+          body='Review repository identities, removals and search results.'
+          if [[ "$MODE" == blood ]]; then
+            [[ "$RELEASE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            title="Index Blood releases starting with $RELEASE"
+            body="Review [Blood $RELEASE](https://github.com/anomalyco/blood/releases/tag/$RELEASE) and the imported package revisions. The compiler pin and compatibility evidence are unchanged. Follow up with the toolchain upgrade and Daytona checks."
+          fi
           for name in catalog census; do
             file="$RUNNER_TEMP/candidate/$name.json"
             [[ -f "$file" && ! -L "$file" && $(wc -c < "$file") -lt 16777216 ]]
             jq -es 'length==1 and (.[0]|type=="object")' "$file" >/dev/null
             install -m 644 "$file" "data/$name.json"
           done
+          if [[ "$MODE" == blood ]]; then
+            git diff --exit-code -- data/census.json
+            jq -e --arg tag "$RELEASE" 'any(.packages[]; .official and any(.versions[]; .tag==$tag))' data/catalog.json >/dev/null
+          fi
           git switch -c "$branch"
           git add -- data/catalog.json data/census.json
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh package observations'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
           gh auth setup-git
           git push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --title 'Refresh package observations' \
-            --body "Review package identity, removals, official releases and search results. Require CI before merging. Source run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh pr create --base main --head "$branch" --title "$title" \
+            --body "$body Require CI before merging. Source run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

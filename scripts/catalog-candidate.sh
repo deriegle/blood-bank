@@ -11,6 +11,14 @@ cp data/{endpoints,checks,official-checks,community-checks}.json "$stage/data/"
 if [[ $mode == refresh ]]; then
   mkdir -p data/census-cache
   ln -s "$PWD/data/census-cache" "$stage/data/census-cache"
+elif [[ $mode == blood ]]; then
+  cp data/{catalog,census}.json "$stage/data/"
+  bash scripts/blood-releases.sh > "$stage/tags"
+  while IFS= read -r tag; do
+    echo "Indexing Blood $tag"
+    (cd "$stage" && scripts/index-release.sh anomalyco/blood "$tag")
+  done < "$stage/tags"
+  mode=fixture
 elif [[ $mode == fixture ]]; then
   cp "${2:?fixture directory}"/{catalog,census}.json "$stage/data/"
 fi

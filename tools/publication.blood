@@ -91,11 +91,15 @@ priv fn refresh(stage: str, census: str) needs { std.sys.Fs, std.sys.Process, st
     if base.trim() != "${digest(census)}  data/census.json" && std.sys.Fs.exists("$cache/cursor.json")? {
         std.sys.Fs.remove("$cache/cursor.json")?
     }
-    let raw = execute("./bank-index",["census-incremental","25"],stage)?
+    // Reserve part of each run for the full sweep even during busy periods.
+    let recent = execute("./bank-index",["census-recent","15"],stage)?
+    std.sys.Stdio.write_out(recent)?
+    let activity: Budget = std.json.decode(recent)?
+    let raw = execute("./bank-index",["census-incremental","10"],stage)?
     std.sys.Stdio.write_out(raw)?
     let cost: Budget = std.json.decode(raw)?
     let now = std.sys.Clock.wall()
-    if cost.updated > 0 {
+    if activity.updated > 0 || cost.updated > 0 {
         let path = "$stage/data/catalog.json"
         let doc = std.json.Doc.parse(std.sys.Fs.read_text(path)?)?
         let root = doc.root()
@@ -107,14 +111,13 @@ priv fn refresh(stage: str, census: str) needs { std.sys.Fs, std.sys.Process, st
         }
         std.sys.Fs.write_atomic(path,std.json.ObjectBuilder.finish(move output).encode())?
     }
-    if cost.retry_at != 0 { return }
+    if activity.retry_at != 0 || cost.retry_at != 0 { return }
     let choices = ["butttons/dora","orhun/batatui","ilyasakin/bloodpdf","baronunread/blood-oath"]
     let slot = (now.ns / 21600000000000).to_u64() % 4
-    for repo in ["anomalyco/blood",choices[slot].clone()] {
-        let refs = execute("git",["ls-remote","--tags","--refs","https://github.com/$repo.git"],stage)?
-        let tag = latest_tag(refs)?
-        let _ = execute("scripts/index-release.sh",[repo.clone(),tag.clone()],stage)?
-    }
+    let repo = choices[slot]
+    let refs = execute("git",["ls-remote","--tags","--refs","https://github.com/$repo.git"],stage)?
+    let tag = latest_tag(refs)?
+    let _ = execute("scripts/index-release.sh",[repo.clone(),tag.clone()],stage)?
 }
 
 // Write only after both snapshots have passed verification. If publication is
