@@ -40,7 +40,7 @@ Run these checks from the checkout. Browser checks expect the server to be runni
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
+blood lint --dead --entry bank.main --entry bank.cards.main --entry indexer.main --entry tools.main
 blood build bank.main -o bank
 blood build indexer.main -o bank-index
 blood build tools.main -o bank-tools

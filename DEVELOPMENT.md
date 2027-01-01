@@ -20,9 +20,15 @@ Home, unfiltered Packages and Projects are included in each initial document for
 
 The server builds `/robots.txt` and `/sitemap.xml` at startup using the production origin in [seo.blood](seo.blood). The sitemap includes the four directory and home routes, editorial projects and packages visible in default search with at least one revision that passed a compiler check. Unverified packages remain accessible and shareable with `noindex`. When a listed package qualifies for the sitemap, the same check removes `noindex`. Version links and old package IDs point to the current package URL through the canonical link. Filtered and paginated listings, hidden packages and error pages use `noindex`.
 
-Set a canonical `path` and description on each new public `Page` and include the route in `sitemap`. A blank path opts out of indexing. After adding a project or changing its name, category, icon or media, run `node scripts/project-cards.mjs` against a running local server with Playwright Chromium installed. Commit the resulting 1200 × 630 cards under `web/og/` and restart the server to serve the new files. The generator uses launch posters, selected demo frames or the Blood Bank centrifuge. Other pages share [the default preview](web/social.jpg). Run `npm run test:browser` against the local server to check the sitemap and metadata with and without JavaScript.
+Set a canonical `path` and description on each new public `Page` and include the route in `sitemap`. A blank path opts out of indexing. Other pages share [the default preview](web/social.jpg). Run `npm run test:browser` against the local server to check the sitemap and metadata with and without JavaScript.
 
 After deployment, submit `https://blood-bank.org/sitemap.xml` in the verified site's [Google Search Console](https://search.google.com/search-console) Sitemaps report to monitor discovery.
+
+### Project cards
+
+Run `blood run bank.cards.main` from the repository root after changing a project’s name, category, icon or media. Install the renderer once with `npm ci` and `npx playwright install chromium`. The generator reads the project records directly and works with the server stopped.
+
+[Blood](project_cards.blood) selects the artwork and writes the card pages to `dist/project-cards/`. [Playwright](scripts/screenshot.mjs) fits the titles, seeks any video frames and captures the JPEGs. Commit the 1200 × 630 cards in `web/og/` and restart any running preview server to load them.
 
 ### Homepage
 
@@ -100,7 +106,7 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
+blood lint --dead --entry bank.main --entry bank.cards.main --entry indexer.main --entry tools.main
 blood build bank.main -o bank
 blood build indexer.main -o bank-index
 blood build tools.main -o bank-tools

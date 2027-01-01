@@ -1,0 +1,76 @@
+namespace bank
+
+priv fn card_art(p: Project) -> str needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    let .Some(post) = p.launch else { return r#"<img src="../../web/spin/rotor.webp">"# }
+    let slug = project_slug(p)
+    let seconds: u64 = match slug {
+        "bleed" => 45
+        "blooddb" => 6
+        "blood-hex" => 22
+        _ => 0
+    }
+    if seconds > 0 {
+        if post.video.is_empty() { fail std.Malformed { at: 0 } }
+        // Local WebM files may not support seeking by byte range in Chromium.
+        let bytes = std.sys.Fs.read("web${post.video}")?
+        let source = std.enc.base64_str(bytes,.Standard)
+        return "<video class='demo' muted data-frame='$seconds' data-src='data:video/webm;base64,$source'></video>"
+    }
+    let image = match slug {
+        "bloodpdf" => "/bloodpdf-brand.jpg" // https://x.com/ashnwor/status/2138834099657748636
+        "llama.blood" => "/llama.blood-brand.png"
+        "retina" => "/retina-brand.jpg" // https://x.com/BenGFly_/status/2135835819906924793
+        "blood-browser" => "/blood-browser-brand.png" // https://bloodbrowser.context.dev/brand/og.png
+        "bloodshot" => "/bloodshot-brand.jpg" // https://x.com/kitlangton/status/2136585473699258802
+        _ => post.image.clone()
+    }
+    if image.is_empty() { fail std.Malformed { at: 0 } }
+    "<img class='demo' src='../../web${html.escape_attr(image)}'>"
+}
+
+priv fn card_document(p: Project) -> str needs { std.sys.Fs } fails { std.Malformed, std.sys.IoError } {
+    let art = card_art(p)?
+    """
+    <!doctype html>
+    <meta charset="utf-8">
+    <link rel="stylesheet" href="../../scripts/project-cards.css">
+    <header><img width="46" src="../../web/logo.svg">Blood Bank</header>
+    <section><h1>${html.escape_text(p.name)}</h1><p><svg width="40" height="40" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${html.escape_attr(p.icon)}"/></svg>${html.escape_text(p.category)}</p></section>
+    <footer>blood-bank.org</footer><figure>$art</figure>
+    """
+}
+
+pub fn write_project_cards() -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let dir = "dist/project-cards"
+    std.sys.Fs.make_dir_all(dir)?
+    let slugs: Vec<str> = []
+    for p in projects() {
+        let slug = project_slug(p)
+        if !records.slug(slug) || slugs.contains(slug) {
+            std.sys.Stdio.eprintln("Invalid or duplicate project slug: $slug")
+            fail std.Malformed { at: slugs.len() }
+        }
+        std.sys.write_text("$dir/$slug.html",card_document(p)?)?
+        slugs.push(move slug)
+    }
+    if slugs.is_empty() { fail std.Malformed { at: 0 } }
+    slugs
+}
+
+test "project cards escape labels and select the configured media" {
+    provide { std.sys.MemFs() } {
+        let p = Project { name: "A & B", category: "<test>", icon: "M0 0", description: "", url: "" }
+        let page = card_document(p)?
+        assert page.contains("A &amp; B") && page.contains("&lt;test&gt;") && page.contains("rotor.webp")
+        p.launch = .Some(Launch { url: "", author: "", handle: "", avatar: "", date: "", message: html"",
+            image: "/poster.jpg", alt: "", video: "/clip.webm" })
+        assert card_art(p)?.contains("/poster.jpg")
+        p.name = "Blood Browser"
+        assert card_art(p)?.contains("/blood-browser-brand.png")
+        p.name = "Bleed"
+        std.sys.Fs.make_dir_all("web")?
+        std.sys.write_text("web/clip.webm","video")?
+        assert card_art(p)?.contains("data-frame='45'")
+    }
+}

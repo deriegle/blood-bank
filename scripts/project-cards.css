@@ -1,0 +1,18 @@
+@font-face {font-family:Inter;src:url(../web/inter.woff2);font-weight:100 900}
+body {margin:0;height:100vh;background:radial-gradient(circle at 78% 50%,#382122,#111113 50%,#0e0e10);
+  color:white;font:650 39px Inter;letter-spacing:-.05em}
+header,footer,section {position:absolute;left:76px}
+header,p {display:flex;align-items:center;gap:16px}
+header {top:74px}
+footer {top:510px;font:500 28px Inter;letter-spacing:-.03em;color:#bbb}
+section {top:50%;transform:translateY(-50%);width:485px}
+h1 {margin:0 0 0 -5px;font:750 112px/.99 Inter;letter-spacing:-.075em;text-wrap:balance}
+p {margin:26px 0 0;color:#ff5250;font:600 36px Inter;letter-spacing:-.04em;gap:12px}
+figure {position:absolute;left:618px;top:46px;width:534px;height:534px;margin:0;
+  display:grid;place-items:center;border-radius:50%;border:2px dashed #ffffff35}
+figure:before {content:"";position:absolute;inset:13px;border-radius:50%;
+  background:repeating-conic-gradient(#ffffff40 0deg .4deg,transparent .4deg 5deg);
+  mask:radial-gradient(closest-side,transparent 96%,black 96%)}
+figure img,video {width:510px;position:absolute}
+.demo {width:560px;border:2px solid #ffffff35;border-radius:20px;overflow:hidden;
+  box-shadow:0 28px 58px #000a;transform:rotate(-4deg)}
