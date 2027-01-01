@@ -69,8 +69,12 @@ priv fn verify_community(site: Site, data: records.Catalog)
         require(!tag.is_empty())?
         let info = detail(site,id,tag)?
         let .Some(actual) = info.revision.compatibility else { fail std.Malformed { at: 0 } }
-        require(std.json.encode(actual) == std.json.encode(check))?
-        if id == emitter_id() {
+        let matched = std.json.encode(actual) == std.json.encode(check)
+        for old in info.revision.previous_checks {
+            if std.json.encode(old) == std.json.encode(check) { matched = true }
+        }
+        require(matched)?
+        if id == emitter_id() && check.compiler == "0.0.29" {
             let legacy = detail(site,"eventemitter",tag)?
             require(legacy.data.get("package")?.get("id")?.as_str() == .Some(id.clone()))?
             let history = std.json.Value.parse(get(site.base,"/api/v1/versions/eventemitter.json")?.body)?

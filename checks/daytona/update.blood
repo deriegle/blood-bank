@@ -69,12 +69,12 @@ priv fn root_command(program: str,args: Vec<str>) -> str needs { std.sys.Process
     out.stdout.clone()
 }
 
-priv fn import_candidate(next: Candidate) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
+priv fn import_candidate(next: Candidate, indexed: bool = false) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let v = next.compiler
     std.sys.Stdio.eprintln("Importing official v$v")
     // The existing importer rejects moved tags and reads only regular metadata.
-    let _ = root_command("scripts/index-release.sh",["anomalyco/blood","v$v"])?
+    if !indexed { let _ = root_command("scripts/index-release.sh",["anomalyco/blood","v$v"])? }
     let raw = std.sys.Fs.read_text("../../data/catalog.json")?
     let packages = std.json.Cursor.new(raw).field("packages")?
     let pin = target()

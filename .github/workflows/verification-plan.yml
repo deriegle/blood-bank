@@ -1,0 +1,37 @@
+name: Plan library verification
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 9 * * *'
+  push:
+    branches: [main]
+    paths:
+      - data/catalog.json
+      - data/catalog-overrides.json
+      - checks/daytona/allowlist.json
+      - checks/daytona/releases.json
+      - checks/daytona/*.blood
+      - classification.blood
+      - review.blood
+
+permissions:
+  contents: read
+concurrency:
+  group: library-verification-plan
+  cancel-in-progress: false
+jobs:
+  plan:
+    if: >-
+      github.repository == 'deriegle/blood-bank' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.BANK_VERIFICATION_PLAN == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/install-ci-blood.sh
+      - run: blood pkg fetch && (cd checks/daytona && blood pkg fetch)
+      - name: Compare eligible targets with saved checks without provisioning
+        shell: bash
+        run: scripts/verify-libraries.sh | tee -a "$GITHUB_STEP_SUMMARY"

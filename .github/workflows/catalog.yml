@@ -68,6 +68,8 @@ jobs:
           bash tests/catalog-workflows.sh
           bash tests/catalog-publication.sh
           bash tests/compatibility.sh
+          bash tests/verification-tick.sh
+          python3 -B tests/verify-libraries.py
       - name: Check Cloudflare deployment tools offline
         working-directory: cloudflare
         run: |

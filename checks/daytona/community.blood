@@ -79,10 +79,12 @@ priv fn community(args: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let run = args[0]=="live"
-    require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
-        (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
+    require((run && (args.len()==5 || args.len()==6) && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
+        (!run && (args.len()==2 || args.len()==3) && (args[0]=="plan" || args[0]=="export" || args[0]=="queue")))?
+    let compiler = if run && args.len()==6 { args[5].clone() }
+        else if !run && args.len()==3 { args[2].clone() } else { "0.0.29" }
     let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
-    let sdk = release("0.0.29")?
+    let sdk = release(compiler)?
     let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed,sdk)?
     let entries = load_results("daytona",sdk.compiler)?
     if run {
@@ -119,6 +121,16 @@ priv fn community(args: Vec<str>) -> u8
             entries = load_results("daytona",sdk.compiler)?
         }
     }
+    if args[0]=="queue" {
+        let ids: Vec<str> = []
+        for group in groups {
+            let t = group.targets[0]
+            if !entries.contains(key(t)) { ids.push(t.id.clone()) }
+        }
+        std.sys.Stdio.write_out(std.json.encode(ids))?
+        return 0
+    }
+    if run && args.len()==6 { return 0 }
     let missing: u64 = 0
     let rows: Vec<str> = []
     for group in groups {
@@ -148,6 +160,24 @@ priv fn community(args: Vec<str>) -> u8
     if args[0]=="plan" {
         std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / up to 4 GiB. Plan spends nothing.")
         return 0
+    }
+    if args.len()!=3 {
+        let versions: Vec<str> = []
+        for pin in pins()? {
+            if compare_version(pin.compiler,"0.0.29")==.Greater { versions.push(pin.compiler.clone()) }
+        }
+        versions.sort_by(compare_version)
+        for v in versions {
+            let next = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed,release(v)?)?
+            let saved = load_results("daytona",v)?
+            for group in next {
+                let t = group.targets[0]
+                let .Some(record) = saved.lookup(key(t)) else { continue }
+                let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+                let scope = if !src.library && src.symbol.is_empty() { "workspace" } else { "library" }
+                rows.push(public_row(t,record,scope))
+            }
+        }
     }
     let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
     if run {

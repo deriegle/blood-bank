@@ -2,6 +2,18 @@
 
 The runner pairs each official release with its matching Linux x86-64 compiler. A pass covers offline type checking only. The guest never runs package tests, binaries, examples or installation scripts.
 
+## Library verification
+
+From the repository root, use `scripts/verify-libraries.sh` for an offline plan after fetching locked dependencies in the root and in `checks/daytona`. Requires the pinned Blood toolchain, Node 22+ and Python 3 on macOS or Linux. It checks the merged library classifications and cache keys. An excluded, stale or ineligible allowlisted target stops the batch because other packages may depend on it. Review the allowlist and pinned probes before retrying.
+
+The [planning workflow](../../.github/workflows/verification-plan.yml) runs manually. Setting the repository variable `BANK_VERIFICATION_PLAN=true` also enables it on main input changes and daily at 09:43 UTC. It does not receive Daytona credentials. No hosted job provisions VMs.
+
+**Billable execution is opt-in.** Use a dedicated trusted clone on current main with the [local credential](#run-only-csv), Git push access and an authenticated GitHub CLI. After approving the budgets, run `scripts/verify-libraries.sh --max-vms N --daily-limit D --pr` with integer limits from 1 to 12 and N ≤ D. Omit `--pr` to review locally. This mode can download and pin already-indexed releases, start isolated VMs and create a results branch and PR. It never merges. It verifies official releases from 0.0.25 and reviewed community libraries from 0.0.29. Compiler and dependency failures are cached per input. Review each pin and evidence diff before merging.
+
+For unattended execution on one trusted machine only, an operator can schedule `scripts/verification-tick.sh N D` locally. It fast-forwards that dedicated clone from origin/main, runs on changed inputs and catches up daily. This trusts merged code with the local runner's permissions. Install no timer until the provider and limits are approved. Use a single checkout because the daily UTC ledger and locks live under its private `.wrangler/daytona` directory. Never publish or share that directory.
+
+Each VM attempt consumes a slot before provisioning. Exit 3 indicates an incomplete run. Resume in place after checking the ledger and cleanup. A pending marker stops further attempts. If interrupted, inspect the marker and repository changes before clearing a stale tick lock. Preserve partial cache maps and pins, and publish only after both exports and `./bank verify` succeed. Unchanged results produce no PR. An existing checks/libraries PR pauses publication.
+
 ## Update official releases
 
 Start on a clean, current main branch with the local server and indexer built. Install Git, jq and the tools below. Sign in to GitHub CLI and configure push access to origin for PR mode.
