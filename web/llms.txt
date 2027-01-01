@@ -1,0 +1,15 @@
+# Blood Bank
+
+> Blood Bank is a catalog of official and community packages for the Blood programming language. It also showcases projects built with Blood.
+
+## For agents
+
+- [Blood Bank agent skill (SKILL.md)](https://blood-bank.org/SKILL.md): Start here for package selection, verification, source citations and installation guidance.
+- [API discovery](https://blood-bank.org/api/discovery): Make this the first API request to find the current catalog snapshot, supported compiler versions and available endpoints.
+- [Package search example](https://blood-bank.org/api/v1/search?q=redis): Search by keyword. Add the verifiedFor parameter with an exact compiler version to find matching revisions that passed an offline type check.
+
+## Browse the catalog
+
+- [Packages](https://blood-bank.org/search): Explore releases, dependencies, capabilities and manifests.
+- [Authors](https://blood-bank.org/authors): Find packages by publisher.
+- [Projects](https://blood-bank.org/projects): Discover applications and tools built with Blood.

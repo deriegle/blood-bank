@@ -34,6 +34,14 @@ try {
   const robots = await page.request.get(url + 'robots.txt')
   assert.match(robots.headers()['content-type'], /^text\/plain/)
   assert.ok((await robots.text()).includes('Sitemap: ' + origin + '/sitemap.xml'))
+  const guide = await page.request.get(url + 'llms.txt')
+  assert.equal(guide.status(), 200)
+  assert.match(guide.headers()['content-type'], /^text\/plain/)
+  const markdown = await guide.text()
+  assert.ok(markdown.startsWith('# Blood Bank\n'))
+  for (const path of ['/SKILL.md', '/api/discovery']) {
+    assert.ok(markdown.includes('](' + origin + path + ')'))
+  }
   const sitemap = await page.request.get(url + 'sitemap.xml')
   assert.match(sitemap.headers()['content-type'], /^application\/xml/)
   const locations = await page.evaluate(xml => {
