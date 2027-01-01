@@ -1,0 +1,77 @@
+namespace pilot
+
+priv const FIRST_PARTY: str = "data/official-checks.json"
+priv const THIRD_PARTY: str = "data/community-checks.json"
+
+priv fn write_checks(official: str, community_text: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.write_atomic("../../$FIRST_PARTY",official)?
+    std.sys.Fs.write_atomic("../../$THIRD_PARTY",community_text)?
+    let _ = root_command("./bank",["verify"])?
+}
+
+priv fn publish_checks(official: str, community_text: str) needs { std.sys.Fs, std.sys.Process }
+    fails { std.sys.IoError, std.Malformed } {
+    let prior = std.sys.Fs.read_text("../../$FIRST_PARTY")?
+    let previous = std.sys.Fs.read_text("../../$THIRD_PARTY")?
+    let ok: Option<()> = try write_checks(official,community_text)
+    if ok.is_none() {
+        std.sys.Fs.write_atomic("../../$FIRST_PARTY",prior)?
+        std.sys.Fs.write_atomic("../../$THIRD_PARTY",previous)?
+        fail std.Malformed { at: 0 }
+    }
+}
+
+priv fn evidence_file(path: str) -> bool {
+    if path==FIRST_PARTY || path==THIRD_PARTY || path=="checks/daytona/releases.json" { return true }
+    let prefix = "checks/daytona/results/"
+    path.starts_with(prefix) && path.ends_with(SUFFIX) && path.len()>prefix.len()+SUFFIX.len() &&
+        stable(path[prefix.len()..path.len()-SUFFIX.len()])
+}
+
+priv fn verification_base() -> str needs { std.sys.Process } fails { std.sys.IoError, std.Malformed } {
+    require(git(["branch","--show-current"])?=="main")?
+    let head = git(["rev-parse","HEAD"])?
+    require(hex_value(head,40) && git(["ls-remote","origin","refs/heads/main"])?.starts_with("$head\t"))?
+    require(git(["diff","--cached","--name-only"])?.is_empty())?
+    let status = git(["status","--porcelain","--untracked-files=all"])?
+    for line in std.text.lines(status) {
+        if line.is_empty() { continue }
+        require((line.starts_with("M ") || line.starts_with(" M ") || line.starts_with("?? ")) && evidence_file(line.trim()[2..].trim()))?
+    }
+    head
+}
+
+priv fn changed_checks(old: str, current: str) -> Vec<str> fails { std.json.Bad } {
+    let prior: Vec<PublicCheck> = std.json.decode(old)?
+    let next: Vec<PublicCheck> = std.json.decode(current)?
+    let known: Map<str,bool> = Map.new()
+    for row in prior { known.insert(std.json.encode(row),true) }
+    let changes: Vec<str> = []
+    for r in next {
+        if !known.contains(std.json.encode(r)) {
+            changes.push("- ${r.id} @ ${r.sha} · Blood ${r.compiler} · ${r.status}")
+        }
+    }
+    changes
+}
+
+priv fn propose_checks(head: str, versions: Vec<str>, used: u64) needs { std.sys.Process, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    require(verification_base()?==head)?
+    if git(["status","--porcelain"])?.is_empty() { return }
+    let files: Vec<str> = ["checks/daytona/releases.json"]
+    for v in versions { files.push("checks/daytona/results/$v$SUFFIX") }
+    let count: u64 = 0
+    let lines: Vec<str> = []
+    for path in [FIRST_PARTY,THIRD_PARTY] {
+        files.push(path.clone())
+        for line in changed_checks(git(["show","HEAD:$path"])?,std.sys.Fs.read_text("../../$path")?)? {
+            count += 1
+            if count<=200 { lines.push(line.clone()) }
+        }
+    }
+    let body = "Offline Linux x86-64 type checks only. $used VM attempts this invocation. $count new or changed results. Review pins and the full evidence diff.\n\n${std.text.join(lines,"\n")}"
+    submit_evidence("checks/libraries-${head[0..12]}",files,"Update library compatibility evidence",body)?
+    let _ = git(["switch","main"])?
+}

@@ -107,19 +107,19 @@ priv fn import_candidate(next: Candidate, indexed: bool = false) needs { std.sys
 
 // Each dispatch can reserve at most one VM. Only a clean deadline deferral
 // with a smaller remaining plan can consume another slot.
-priv fn verify_releases(versions: Vec<str>, budget: u64) -> u8
+priv fn verify_releases(versions: Vec<str>, mut budget: Limits) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
-    let used: u64 = 0
     for v in versions {
         let remaining = official_plan(v)?.len()
         while remaining > 0 {
-            if used >= budget {
+            if budget.used >= budget.maximum {
                 std.sys.Stdio.eprintln("VM budget exhausted. Saved checks will be reused on resume.")
                 return 3
             }
-            used += 1
-            std.sys.Stdio.eprintln("VM $used of $budget")
+            if budget.daily==0 { budget.used += 1 }
+            else if !reserve(mut budget)? { return 3 }
+            std.sys.Stdio.eprintln("VM ${budget.used} of ${budget.maximum}")
             let status = dispatch(["live","official",v.clone(),"--batch-4g"])?
             if status != 0 && status != 3 { return status }
             let after = official_plan(v)?.len()
@@ -138,6 +138,12 @@ priv fn propose(branch: str, versions: Vec<str>) needs { std.sys.Process, std.sy
     fails { std.sys.IoError, std.Malformed } {
     let files: Vec<str> = ["data/catalog.json","data/official-checks.json","checks/daytona/releases.json"]
     for v in versions { files.push("checks/daytona/results/$v.results.json") }
+    let title = "Refresh official Blood releases and verified package revisions"
+    submit_evidence(branch,files,title,"Review the official release pins, catalog and matching offline Linux x86-64 checks. Runtime behavior is untested.")?
+}
+
+priv fn submit_evidence(branch: str, files: Vec<str>, title: str, body: str) needs { std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
     let status = git(["status","--porcelain","--untracked-files=all"])?
     if status.is_empty() { std.sys.Stdio.eprintln("No release changes."); return }
     require(git(["diff","--cached","--name-only"])?.is_empty())?
@@ -151,11 +157,10 @@ priv fn propose(branch: str, versions: Vec<str>) needs { std.sys.Process, std.sy
     }
     let _ = git(["switch","-c",branch.clone()])?
     let _ = git(add)?
-    let title = "Refresh official Blood releases and verified package revisions"
     let _ = git(["commit","-m",title.clone()])?
     let _ = git(["push","-u","origin",branch.clone()])?
     let url = root_command("gh",["pr","create","--repo","deriegle/blood-bank","--base","main","--head",
-        branch.clone(),"--title",title.clone(),"--body","Review the official release pins, catalog and matching offline Linux x86-64 checks. Runtime behavior is untested."])?
+        branch.clone(),"--title",title.clone(),"--body",body.clone()])?
     std.sys.Stdio.write_out(url)?
 }
 
@@ -188,7 +193,8 @@ priv fn update(args: Vec<str>) -> u8
         for v in versions { let _ = official_plan(v)? }
         return 0
     }
-    let status = verify_releases(versions,budget)?
+    let run = Limits { maximum: budget }
+    let status = verify_releases(versions,mut run)?
     if status != 0 { return status }
     std.sys.Fs.write_atomic("../../data/official-checks.json",official_report()?)?
     let _ = root_command("./bank",["verify"])?

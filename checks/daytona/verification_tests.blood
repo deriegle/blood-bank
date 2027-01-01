@@ -1,0 +1,100 @@
+namespace pilot
+
+test "library checks require explicit paired VM limits to leave plan mode" {
+    assert limits(["verify-libraries"])?.maximum==0
+    assert limits(["verify-libraries","--plan"])?.maximum==0
+    let run = limits(["verify-libraries","--daily-limit","4","--max-vms","2","--pr"])?
+    assert run.maximum==2 && run.daily==4 && run.publish
+    let cases: Vec<Vec<str>> = [["verify-libraries","--pr"],["verify-libraries","--max-vms","2"],
+        ["verify-libraries","--max-vms","3","--daily-limit","2"],
+        ["verify-libraries","--max-vms","1","--daily-limit","13"],
+        ["verify-libraries","--plan","--max-vms","1","--daily-limit","1"]]
+    for args in cases {
+        let invalid: Option<Limits> = try limits(args)
+        assert invalid.is_none()
+    }
+}
+
+test "library attempts are charged before dispatch and survive restarts" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all(STATE)?
+        let first = Limits { maximum:1, daily:2 }
+        assert reserve(mut first)?
+        assert !reserve(mut first)?
+        let second = Limits { maximum:1, daily:2 }
+        assert reserve(mut second)?
+        let third = Limits { maximum:1, daily:2 }
+        assert !reserve(mut third)?
+        assert third.used==0
+    }
+}
+
+test "pending cleanup blocks dispatch without consuming a slot" {
+    provide { std.sys.MemFs(), std.sys.Clock.Fixed, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all(STATE)?
+        std.sys.Fs.write_atomic(PENDING,"creating")?
+        let budget = Limits { maximum:1, daily:1 }
+        let result: Option<bool> = try reserve(mut budget)
+        assert result.is_none() && budget.used==0
+    }
+}
+
+test "queue skips hits and batches reviewed libraries by repository" {
+    let src = Source { repo:"owner/lib", path:"csv", verify:false, library:true }
+    let group = Group { targets:[target()], community:.Some(src.clone()) }
+    let entries: Map<str,Record> = Map.new()
+    assert pending_libraries([group.clone()],entries)?.batch=="owner/lib"
+    src.library = false
+    group.community = .Some(move src)
+    assert pending_libraries([group.clone()],entries)?.batch==target().id
+    entries.insert(key(target()),Record { target:target(),backend:"daytona",status:"passed",checked_at:"now" })
+    assert pending_libraries([group.clone()],entries)?.ids.is_empty()
+}
+
+test "deferred work must shrink the queue without adding any IDs" {
+    assert progressed(["a","b"],["b"])
+    assert progressed(["b"],[])
+    assert !progressed(["a"],["a"])
+    assert !progressed(["a","b"],["c"])
+}
+
+test "library classification alone never authorizes execution" {
+    provide { std.sys.Stdio.Capture } {
+        let audit = r#"{"rows":[{"id":"x","eligible":false}]}"#
+        let raw = r#"{"packages":[{"id":"x","official":false}]}"#
+        assert inventory(audit,raw,[])?.is_empty()
+        let blocked: Option<Map<str,u64>> = try inventory(audit,raw,["x"])
+        assert blocked.is_none()
+        let missing: Option<Map<str,u64>> = try inventory(audit,raw,["absent"])
+        assert missing.is_none()
+    }
+}
+
+test "inventory discovers indexed compilers before SDK pins exist" {
+    provide { std.sys.Stdio.Capture } {
+        let audit = r#"{"rows":[{"id":"csv","eligible":true,"stale":false,"excluded":false}]}"#
+        let raw = r#"{"packages":[{"id":"csv","official":true,"versions":[{"tag":"v0.0.30"},{"tag":"v0.0.24"}]}]}"#
+        let counts = inventory(audit,raw,[])?
+        assert counts.len()==1 && counts.get_cloned("0.0.30")==.Some(1)
+        let stale: Option<Map<str,u64>> = try inventory(audit.replace("false","true"),raw,[])
+        assert stale.is_none()
+    }
+}
+
+test "only compatibility evidence and stable result files may change" {
+    assert evidence_file("checks/daytona/results/0.0.30.results.json")
+    assert evidence_file(FIRST_PARTY) && evidence_file(THIRD_PARTY)
+    assert !evidence_file("checks/daytona/results/other/0.0.30.results.json")
+    assert !evidence_file("data/catalog.json")
+}
+
+test "catalog verification publishes both completed reports" {
+    provide { std.sys.MemFs(), std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("../../data")?
+        std.sys.Fs.write_atomic("../../$FIRST_PARTY","old official")?
+        std.sys.Fs.write_atomic("../../$THIRD_PARTY","old community")?
+        publish_checks("new official","new community")?
+        assert std.sys.Fs.read_text("../../$FIRST_PARTY")?=="new official"
+        assert std.sys.Fs.read_text("../../$THIRD_PARTY")?=="new community"
+    }
+}

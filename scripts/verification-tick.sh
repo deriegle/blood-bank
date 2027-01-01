@@ -20,5 +20,5 @@ git merge --ff-only FETCH_HEAD
 key="$(date -u +%F) $(git ls-tree HEAD -- data/catalog.json data/catalog-overrides.json checks/daytona/allowlist.json \
   checks/daytona/releases.json checks/daytona/*.blood classification.blood review.blood | git hash-object --stdin)"
 if [[ -e "$state/last-tick" && $(cat "$state/last-tick") == "$key" ]]; then exit 0; fi
-scripts/verify-libraries.sh --max-vms "$1" --daily-limit "$2" --pr
+checks/daytona/run.sh verify-libraries --max-vms "$1" --daily-limit "$2" --pr
 printf '%s\n' "$key" > "$state/last-tick"

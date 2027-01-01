@@ -34,4 +34,4 @@ jobs:
       - run: blood pkg fetch && (cd checks/daytona && blood pkg fetch)
       - name: Compare eligible targets with saved checks without provisioning
         shell: bash
-        run: scripts/verify-libraries.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        run: checks/daytona/run.sh verify-libraries --plan | tee -a "$GITHUB_STEP_SUMMARY"
