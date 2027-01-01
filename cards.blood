@@ -1,0 +1,20 @@
+namespace bank.cards
+
+// Keep the build-time browser process out of the website executable.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let slugs = bank.write_project_cards()?
+    let cmd = std.sys.command("node")
+    cmd.args = ["scripts/screenshot.mjs"]
+    for slug in slugs {
+        cmd.args.push("dist/project-cards/$slug.html")
+        cmd.args.push("web/og/$slug.jpg")
+    }
+    std.sys.Fs.make_dir_all("web/og")?
+    cmd.timeout_ns = 120000000000
+    let result = std.sys.Process.run_status(cmd)?
+    if result.status != .Code(0) {
+        std.sys.Stdio.eprintln(result.stderr)
+        return 1
+    }
+    0
+}

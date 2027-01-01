@@ -132,9 +132,12 @@ priv struct Launch {
     video: str = ""
 }
 
+priv fn project_slug(p: Project) -> str {
+    std.text.replace(std.text.lower(p.name)," ","-")
+}
+
 priv fn project_path(p: Project) -> str {
-    let slug = std.text.replace(std.text.lower(p.name)," ","-")
-    "/projects/$slug"
+    "/projects/${project_slug(p)}"
 }
 
 priv fn project_repo(p: Project) -> str {
@@ -211,7 +214,11 @@ priv fn project_page(p: Project) -> Page {
           $post
         </article>
         """
-    Page { title: html.escape_text("${p.name} · ${p.category}"), body: body.into_str(), description: p.description.clone() }
+    let path = project_path(p)
+    Page {
+        title: "${p.name} · ${p.category}", body: body.into_str(), description: p.description.clone(),
+        path: move path, image: "/og/${project_slug(p)}.jpg", alt: "${p.name} · ${p.category} — Blood Bank"
+    }
 }
 
 priv fn launch_card(post: Launch) -> html.Html {

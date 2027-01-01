@@ -1,7 +1,17 @@
 namespace bank
 
 priv struct Site { shell: str, home: str, projects: str, packages: str }
-priv struct Page { title: str, body: str, status: u16 = 200, home: bool = false, description: str = "" }
+priv struct Page {
+    title: str
+    body: str
+    status: u16 = 200
+    home: bool = false
+    description: str = ""
+    path: str = ""
+    noindex: bool = false
+    image: str = "/social.jpg"
+    alt: str = "Blood Bank — Packages for Blood"
+}
 
 priv fn site(index: Index) -> Site needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let shell = std.sys.Fs.read_text("web/index.html")?
@@ -24,20 +34,23 @@ priv fn problem(status: u16, title: str) -> Page {
 }
 
 priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
-    if path == "/" || path == "/index.html" { return Page { title: "Package discovery", body: site.home.clone(), home: true } }
-    if path == "/projects" { return Page { title: "Projects", body: site.projects.clone(), description: "Find official and community projects built with Blood." } }
+    if path == "/" || path == "/index.html" { return Page { title: "Packages for the Blood programming language", path: "/", description: "Find libraries for the Blood programming language, check compiler compatibility and explore projects built with Blood.", body: site.home.clone(), home: true } }
+    if path == "/projects" { return Page { title: "Projects", path: "/projects", body: site.projects.clone(), description: "Find official and community projects built with Blood." } }
     if path.starts_with("/projects/") {
         for p in projects() {
             if path == project_path(p) { return project_page(p) }
         }
         return Page { status: 404, title: "Project not found", body: "<article><h1>Project not found</h1><a href='/projects'>All projects</a></article>" }
     }
-    if path == "/search" && raw.is_empty() { return Page { title: "Packages", body: site.packages.clone() } }
+    let packages = "Browse Blood packages by category, compiler version and capabilities. Compare dependencies and find installation instructions."
+    if path == "/search" && raw.is_empty() { return Page { title: "Packages", path: "/search", description: packages, body: site.packages.clone() } }
     if path == "/search" || path == "/authors" {
         let owners = path == "/authors"
         let body = if owners { author_page(index,raw) ?? "" } else { search_page(index,raw) ?? "" }
         if body.is_empty() { return problem(400,"Invalid filters") }
-        return Page { title: if owners { "Authors" } else { "Packages" }, body: move body }
+        return Page { title: if owners { "Authors" } else { "Packages" }, body: move body,
+            path: if raw.is_empty() { path.clone() } else { "" },
+            description: if owners { "Explore Blood package authors and their repositories and libraries." } else { packages } }
     }
     let id = path[9..path.len()].clone()
     if index.by_id.get_cloned(id) is .Some(i) {
@@ -45,7 +58,11 @@ priv fn page_for(index: Index, site: Site, path: str, raw: str) -> Page {
         let params = parameters(raw) ?? Map.new()
         if !raw.is_empty() && (params.len() != 1 || (params.get("version") ?? "").is_empty()) { return problem(400,"Invalid version") }
         if package_page(index,item,params.get("version") ?? "") is .Some(body) {
-            return Page { title: html.escape_text(item.name), body: move body }
+            let description = if item.description.is_empty() {
+                "Explore the ${item.name} Blood package from ${item.repo}, its manifest, dependencies and declared capabilities."
+            } else { "${item.name} for Blood — ${item.description}" }
+            return Page { title: "${item.name} · Blood package", body: move body,
+                path: "/package/${item.id}", noindex: !indexable_package(item), description: move description }
         }
     }
     problem(404,"Package or version not found")
@@ -58,30 +75,27 @@ priv fn navigation(index: Index, site: Site, current: str, raw: str) -> str {
     for path in ["/","/search","/projects"] {
         if current == path && raw.is_empty() { continue }
         let page = page_for(index,site,path,"")
-        templates.push("<template data-page='$path'><title>${page_title(page)}</title>${page_main(page)}</template>")
+        templates.push("<template data-page='$path'><title>${html.escape_text(page_title(page))}</title>${page_main(page,true)}</template>")
     }
     templates
 }
 
 priv fn page_title(page: Page) -> str {
-    if page.home { "Blood Bank — Package discovery" } else { "${page.title} — Blood Bank" }
+    if page.home { "Blood Bank — ${page.title}" } else { "${page.title} — Blood Bank" }
 }
 
-priv fn page_main(page: Page) -> str {
-    "<main class='wrap' tabindex='-1'>${page.body}</main>"
+priv fn page_main(page: Page, fragment: bool) -> str {
+    let head = if fragment { "<template data-head>${metadata(page)}</template>" } else { "" }
+    "<main class='wrap' tabindex='-1'>${page.body}$head</main>"
 }
 
-priv fn page_response(site: Site, page: Page, fragment: bool, templates: str) -> http.Response {
-    let title = page_title(page)
-    let main = page_main(page)
+priv fn page_response(site: Site, page: Page, fragment: bool, restore: bool, templates: str) -> http.Response {
+    let title = html.escape_text(page_title(page))
+    let main = page_main(page,fragment || restore)
     let body = if fragment { "<title>$title</title>$main" } else {
         let poster = if page.home { r#"<link rel="preload" href="/spin/rotor.webp" as="image" fetchpriority="high">"# } else { "" }
         let head = std.text.replace(site.shell,"<!--poster-->",poster)
-        let description = if page.description.is_empty() {
-            "Search Blood packages. Explore versions, dependencies and manifests or set up the Blood Bank agent skill."
-        } else { page.description.clone() }
-        let meta = html"<meta name='description' content='$description' />"
-        let described = std.text.replace(head,"<!--description-->",meta.as_str())
+        let described = std.text.replace(head,"<!--metadata-->",metadata(page))
         let shell = std.text.replace(described,"<!--title-->",title)
         let layout = std.text.replace(shell,"<!--navigation-->",templates)
         std.text.replace(layout,"<!--page-->",main)
@@ -97,31 +111,67 @@ priv fn projects() -> Vec<Project> {
     let items: Vec<Project> = []
     items.push(Project {
         name: "Bloodshot", url: "https://github.com/anomalyco/bloodshot", category: "Film production",
+        launch: .Some(Launch {
+            url: "https://x.com/kitlangton/status/2136585468942893119",
+            author: "Kit Langton", handle: "@kitlangton", avatar: "/kitlangton.jpg", date: "Dec 25, 2026",
+            message: html"BLOODSHOT",
+            image: "/bloodshot.jpg", video: "/bloodshot.webm", alt: "Bloodshot launch film"
+        }),
         description: "Build 3D scenes, animate graphics, edit footage and mix sound in Blood.",
         icon: "M3 10h18v10H3zM3 10V6l17-3 1 4-18 3Zm4-5 3 4m3-5 3 4"
     })
     items.push(Project {
         name: "Blood Browser", url: "https://github.com/context-dot-dev/blood-browser", category: "Web automation",
+        launch: .Some(Launch {
+            url: "https://x.com/mynameisyahia/status/2136600291478798415",
+            author: "Yahia Bakour", handle: "@mynameisyahia", avatar: "/mynameisyahia.jpg", date: "Dec 25, 2026",
+            message: html"We built a browser from scratch in blood.\n\n> 26 MB\n> Zero Chromium\n> Works with screenshots\n> Custom JavaScript engine\n> Playwright, Puppeteer & Selenium support\n> Fully open source (MIT)\n\nCompared to lightweight headless chromium:\n> ~4x faster\n> 97% less memory\n> 94% less CPU time\n\nInsane.",
+            image: "/blood-browser.jpg", video: "/blood-browser.webm", alt: "Blood Browser launch demo"
+        }),
         description: "Run a headless browser to capture screenshots or turn web pages into Markdown.",
         icon: "M3 4h18v16H3zM3 9h18M6 6.5h.1m2.9 0h.1M7 12l3 2.5L7 17m6 0h4"
     })
     items.push(Project {
         name: "Blood Native", url: "https://github.com/erkamyaman/blood-native", category: "Mobile apps",
+        launch: .Some(Launch {
+            url: "https://x.com/erkamyaman_ng/status/2135994546345374146",
+            author: "erKam 🩸🦀", handle: "@erkamyaman_ng", avatar: "/erkamyaman_ng.jpg", date: "Dec 24, 2026",
+            message: html"Introducing Blood native 🩸\n\nWhat if you could build truly native mobile apps with <a href='https://x.com/blood_lang'>@blood_lang</a>?\n\nBlood native is built with <a href='https://x.com/expo'>@expo</a>\n\n<a href='https://github.com/erkamyaman/blood-native'>https://github.com/erkamyaman/blood-native</a>",
+            image: "/blood-native.jpg", video: "/blood-native.webm", alt: "Blood Native launch demo"
+        }),
         description: "Write native iOS and Android apps in Blood and preview them with Expo.",
         icon: "M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2Zm3 3h4m-3 14h2"
     })
     items.push(Project {
         name: "BloodDB", url: "https://github.com/0xkernveil/BloodDB", category: "Databases",
+        launch: .Some(Launch {
+            url: "https://x.com/kernveil/status/2135651888108310578",
+            author: "kernveil", handle: "@kernveil", avatar: "/blooddb-avatar.jpg", date: "Dec 23, 2026",
+            message: html"What if AI agents could branch their memory like developers branch their code?\n\nI built BloodDB 🩸\n\nA single-file database with Git-style versioning, written from scratch in <a href='https://x.com/anomalyco'>@anomalyco</a>'s Blood.\n\nBranch. Diff. Merge. Restore.\nOne .bdb file. Zero servers.\n\n<a href='https://github.com/0xkernveil/BloodDB'>https://github.com/0xkernveil/BloodDB</a>",
+            image: "/blooddb.jpg", video: "/blooddb.webm", alt: "BloodDB launch demo"
+        }),
         description: "Branch and merge local data, compare snapshots and search vectors in a single database file.",
         icon: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0Zm0 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"
     })
     items.push(Project {
         name: "llama.blood", url: "https://github.com/Heman10x-NGU/llama.blood", category: "Local AI",
+        launch: .Some(Launch {
+            url: "https://x.com/heman10x/status/2136434933052908026",
+            author: "Hemant", handle: "@heman10x", avatar: "/llama.blood-avatar.jpg", date: "Dec 25, 2026",
+            message: html"-> We just killed llama.cpp and its 8x KV reads on Apple Silicon. The murder weapon is 491 KB.\n\nI built blood.cpp from scratch in Blood-lang + Apple Metal to run up to 16 local agents on one shared prompt without re-reading the same KV cache on every step.\n\nblood.cpp vs llama.cpp on an M4 MacBook Air (Llama-3.2-3B Q4_0):\n\n-> 44.5x smaller binary (21.3 MB -> 491 KB)\n-> 8.9x faster shared-prefix attention (42 ms -> 4.71 ms)\n-> 5.6x faster warm startup (1.43 s -> 254 ms)\n-> 2.7x faster 16-agent decode (112 -> 305 tok/s)\n\nFully open-source repo link in comments. Zero C++. Zero network access (enforced by the Blood compiler).",
+            image: "/llama.blood.jpg", video: "/llama.blood.webm", alt: "llama.blood launch demo"
+        }),
         description: "Run language models from GGUF files using Apple Metal or NVIDIA CUDA.",
         icon: "M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"
     })
     items.push(Project {
         name: "Retina", url: "https://github.com/BenGFly/retina", category: "Rendering",
+        launch: .Some(Launch {
+            url: "https://x.com/BenGFly_/status/2135835810184228875",
+            author: "BenGFly", handle: "@BenGFly_", avatar: "/retina-avatar.jpg", date: "Dec 23, 2026",
+            message: html"Meet Retina 👁️\n\nThe first GPU path tracer written in Blood, as far as we know.\n\nFur, glass, skin, smoke, on RTX hardware.\n4.7× to 17× faster than Blender's Cycles in our tests, at the same noise.\n\nBuilt for AI agents to make films. Open source 👇\n\ncc <a href='https://x.com/anomalyco'>@anomalyco</a> <a href='https://x.com/kitlangton'>@kitlangton</a>",
+            image: "/retina.jpg", video: "/retina.webm", alt: "Retina launch demo"
+        }),
         description: "Describe models, lighting and camera moves in Blood and render films with a GPU path tracer.",
         icon: "M12 3 3 8v9l9 5 9-5V8zM3 8l9 5 9-5m-9 5v9M7.5 5.5l9 5"
     })
@@ -149,6 +199,12 @@ priv fn projects() -> Vec<Project> {
     })
     items.push(Project {
         name: "Bloodwright", url: "https://github.com/raihankhan-rk/bloodwright", category: "Browser automation",
+        launch: .Some(Launch {
+            url: "https://x.com/raihankhan_rk/status/2136919372174372968",
+            author: "Raihan Khan", handle: "@raihankhan_rk", avatar: "/raihankhan_rk.jpg", date: "Dec 26, 2026",
+            message: html"I built Bloodwright: an ultra-low-resource, browser-agnostic drop-in alternative to Playwright.\n\n> 1-line import swap (JS/TS & Python)\n> Works with Blood Browser, Chrome, Chromium, Edge, Brave, or any CDP endpoint\n> Zero-driver Direct CDP mode + native Blood 0.0.23 driver foundation\n> 19/19 Playwright parity & computer-use evals passing on Chromium & Blood Browser\n> Fully open source (Apache-2.0)",
+            image: "/bloodwright.jpg", video: "/bloodwright.webm", alt: "Bloodwright launch demo"
+        }),
         description: "Give AI agents control of a browser through a lightweight Playwright alternative.",
         icon: "M4 3l6 16 2-7 7-2zM13 13l7 7M15 5l2-2m1 4h3"
     })
@@ -210,6 +266,17 @@ priv fn projects() -> Vec<Project> {
         name: "Dracua", url: "https://github.com/georgesamuelson/dracua", category: "Desktop automation",
         description: "Let AI agents control macOS apps and isolated browser tabs in the background.",
         icon: "M9 17H3V4h18v7M8 21h5m-2-4v4m2-11 3 10 2-4 4-2zM18 16l4 5"
+    })
+    items.push(Project {
+        name: "Bloodpdf", repo: "ilyasakin/bloodpdf", url: "https://ilyasakin.dev/bloodpdf/", category: "PDF generation",
+        launch: .Some(Launch {
+            url: "https://x.com/ashnwor/status/2137454326553379095",
+            author: "ilyas akın", handle: "@ashnwor", avatar: "/bloodpdf-avatar.jpg", date: "Dec 28, 2026",
+            message: html"Still spinning up 600 MB Headless Chrome pods just to export an invoice?\n\nI killed the browser pool.\n\nbloodpdf compiles HTML + CSS straight to PDF 1.7 inside a 945 KB Wasm module written in Blood: few MiB RAM. 9 ms renders. 0 imports (SSRF-impossible). 99.89% Chrome match.\n\nScale it in Cloudflare Workers, Lambda, Node, Python, .NET — or skip the server and run it in the browser.\n\nnpm i bloodpdf\n\nCan't stop cooking with Blood. Thank you <a href='https://x.com/thdxr'>@thdxr</a> <a href='https://x.com/kitlangton'>@kitlangton</a> & the Anomaly team for creating this amazing language (and Bloodshot, which rendered this whole film in code).",
+            image: "/bloodpdf.jpg", video: "/bloodpdf.webm", alt: "Bloodpdf HTML and CSS to PDF demo"
+        }),
+        description: "Convert HTML and CSS to PDF in a browser or on a server with a WebAssembly engine written in Blood.",
+        icon: "M14 2H5v20h14V7l-5-5Zm0 0v6h5M8 12h8M8 16h6"
     })
     items.sort_by_key({ p => std.text.lower(p.name) })
     items

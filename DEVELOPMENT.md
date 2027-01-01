@@ -16,6 +16,20 @@ Blood renders full pages for direct links and HTML fragments for [HTMX](web/vend
 
 Home, unfiltered Packages and Projects are included in each initial document for immediate navigation. Reload to pick up a new deployment in an open tab. Old hash links redirect to clean URLs.
 
+### Search indexing and link previews
+
+The server builds `/robots.txt` and `/sitemap.xml` at startup using the production origin in [seo.blood](seo.blood). The sitemap includes the four directory and home routes, editorial projects and packages visible in default search with at least one revision that passed a compiler check. Unverified packages remain accessible and shareable with `noindex`. When a listed package qualifies for the sitemap, the same check removes `noindex`. Version links and old package IDs point to the current package URL through the canonical link. Filtered and paginated listings, hidden packages and error pages use `noindex`.
+
+Set a canonical `path` and description on each new public `Page` and include the route in `sitemap`. A blank path opts out of indexing. Other pages share [the default preview](web/social.jpg). Run `npm run test:browser` against the local server to check the sitemap and metadata with and without JavaScript.
+
+After deployment, submit `https://blood-bank.org/sitemap.xml` in the verified site's [Google Search Console](https://search.google.com/search-console) Sitemaps report to monitor discovery.
+
+### Project cards
+
+Run `blood run bank.cards.main` from the repository root after changing a project’s name, category, icon or media. Install the renderer once with `npm ci` and `npx playwright install chromium`. The generator reads the project records directly and works with the server stopped.
+
+[Blood](project_cards.blood) selects the artwork and writes the card pages to `dist/project-cards/`. [Playwright](scripts/screenshot.mjs) fits the titles, seeks any video frames and captures the JPEGs. Commit the 1200 × 630 cards in `web/og/` and restart any running preview server to load them.
+
 ### Homepage
 
 Spin the centrifuge to draw from default search results or clear **Include third-party** to select official packages only. Drag the rotor or use the arrow keys to move between vials. The homepage uses [Three.js](web/vendor/three/LICENSE.txt) with a Canvas fallback and supports reduced motion. Package pages use the heart to link to the GitHub repository.
@@ -92,7 +106,7 @@ Snapshot IDs must match across requests. Review the pinned manifest before accep
 blood test
 blood test --release --guard
 blood check
-blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
+blood lint --dead --entry bank.main --entry bank.cards.main --entry indexer.main --entry tools.main
 blood build bank.main -o bank
 blood build indexer.main -o bank-index
 blood build tools.main -o bank-tools

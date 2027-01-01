@@ -49,7 +49,7 @@ jobs:
       - name: Check types, ownership, lint and dead code
         run: |
           blood check
-          blood lint --dead --entry bank.main --entry indexer.main --entry tools.main
+          blood lint --dead --entry bank.main --entry bank.cards.main --entry indexer.main --entry tools.main
       - name: Compile independent server and catalog commands
         run: |
           blood build bank.main -o bank

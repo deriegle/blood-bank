@@ -30,6 +30,35 @@ try {
     if (!response.ok() && response.status() !== 304) errors.push(response.url())
   })
   const url = new URL('/', base).href
+  const origin = 'https://blood-bank.org'
+  const robots = await page.request.get(url + 'robots.txt')
+  assert.match(robots.headers()['content-type'], /^text\/plain/)
+  assert.ok((await robots.text()).includes('Sitemap: ' + origin + '/sitemap.xml'))
+  const guide = await page.request.get(url + 'llms.txt')
+  assert.equal(guide.status(), 200)
+  assert.match(guide.headers()['content-type'], /^text\/plain/)
+  const markdown = await guide.text()
+  assert.ok(markdown.startsWith('# Blood Bank\n'))
+  for (const path of ['/SKILL.md', '/api/discovery']) {
+    assert.ok(markdown.includes('](' + origin + path + ')'))
+  }
+  const sitemap = await page.request.get(url + 'sitemap.xml')
+  assert.match(sitemap.headers()['content-type'], /^application\/xml/)
+  const locations = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml')
+    return Array.from(doc.querySelectorAll('urlset > url > loc'), loc => loc.textContent)
+  }, await sitemap.text())
+  assert.equal(new Set(locations).size, locations.length)
+  assert.ok(locations.every(loc => loc.startsWith(origin + '/') && !loc.includes('?')))
+  for (const path of ['/', '/search', '/authors', '/projects', '/projects/bleed', '/projects/bloodpdf', '/package/redis']) {
+    assert.ok(locations.includes(origin + path))
+  }
+  const checkMetadata = async (tab, path) => {
+    assert.equal(await tab.locator('head link[rel=canonical]').getAttribute('href'), origin + path)
+    assert.equal(await tab.locator('head meta[property="og:url"]').getAttribute('content'), origin + path)
+    assert.equal(await tab.locator('head meta[property="og:title"]').getAttribute('content'), await tab.title())
+    assert.equal(await tab.locator('head meta[name=robots]').count(), 0)
+  }
   const link = (id) => page.locator('a[href*="/package/' + id + '"]').first()
   const check = page.locator('#includeThirdParty')
   const search = page.locator('#search')
@@ -236,8 +265,9 @@ try {
   await page.locator('nav a[href="/projects"]').click()
   await page.locator('.project-card').first().waitFor()
   const cards = page.locator('.project-card')
-  assert.equal(await cards.count(), 16)
+  assert.equal(await cards.count(), 17)
   for (const [name, url] of Object.entries({
+    Bloodpdf: 'https://ilyasakin.dev/bloodpdf/',
     Dracua: 'https://github.com/georgesamuelson/dracua',
     Transfuse: 'https://github.com/s-kris/transfuse',
     Bleed: 'https://bleed.build/',
@@ -271,6 +301,7 @@ try {
   await page.locator('.project-row:visible .project-info').click()
   await page.waitForURL(url + 'projects/dracua')
   assert.equal(await page.locator('.visit').getAttribute('href'), 'https://github.com/georgesamuelson/dracua')
+  await checkMetadata(page, '/projects/dracua')
   const titleTop = await page.locator('.project-detail h1').evaluate(el => el.getBoundingClientRect().top)
   await page.locator('nav a[href="/projects"]').click()
   await page.waitForSelector('.project-card')
@@ -312,17 +343,33 @@ try {
   }
   // Direct links serve content even when JavaScript cannot load.
   const plain = await browser.newPage({ javaScriptEnabled: false })
+  await plain.goto(url + 'package/redis?version=v0.0.24')
+  await checkMetadata(plain, '/package/redis')
+  assert.equal(await plain.locator('meta[name="twitter:image"]').getAttribute('content'), origin + '/social.jpg')
+  await plain.goto(url + 'projects/bleed')
+  await checkMetadata(plain, '/projects/bleed')
+  assert.equal(await plain.locator('meta[property="og:image"]').getAttribute('content'), origin + '/og/bleed.jpg')
   await plain.goto(url + 'search?q=redis')
+  assert.equal(await plain.locator('meta[name=robots]').getAttribute('content'), 'noindex')
+  assert.equal(await plain.locator('link[rel=canonical]').count(), 0)
   await plain.locator('.package[href="/package/redis"]').click()
   assert.equal(await plain.locator('.detail h1').textContent(), 'redis')
   await plain.getByRole('link', { name: '@anomalyco', exact: true }).click()
   assert.equal(await plain.locator('main h1').textContent(), '@anomalyco')
   assert.ok(await plain.locator('.byline').count() > 1)
   await plain.goto(url + 'projects')
-  assert.equal(await plain.locator('.project-card').count(), 16)
+  assert.equal(await plain.locator('.project-card').count(), 17)
   const links = await plain.locator('.project-row .project-info').evaluateAll(items => items.map(a => a.href))
-  assert.equal(new Set(links).size, 16)
+  assert.equal(new Set(links).size, 17)
   const announcements = new Map([
+    ['bloodpdf', 'ashnwor/status/2137454326553379095'],
+    ['blooddb', 'kernveil/status/2135651888108310578'],
+    ['llama.blood', 'heman10x/status/2136434933052908026'],
+    ['retina', 'BenGFly_/status/2135835810184228875'],
+    ['bloodwright', 'raihankhan_rk/status/2136919372174372968'],
+    ['blood-native', 'erkamyaman_ng/status/2135994546345374146'],
+    ['blood-browser', 'mynameisyahia/status/2136600291478798415'],
+    ['bloodshot', 'kitlangton/status/2136585468942893119'],
     ['transfuse', '_skris/status/2137915490198814955'],
     ['bleed', 'ryanvogel/status/2137905928234029294'],
     ['switchblade', 'kitlangton/status/2137776063476601055'],
@@ -332,6 +379,13 @@ try {
   ])
   for (const link of links) {
     assert.equal((await plain.goto(link)).status(), 200)
+    const card = '/og/' + link.split('/').at(-1) + '.jpg'
+    for (const tag of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
+      assert.equal(await plain.locator(tag).getAttribute('content'), origin + card)
+    }
+    const preview = await plain.request.get(new URL(card, base).href)
+    assert.equal(preview.status(), 200)
+    assert.equal(preview.headers()['content-type'], 'image/jpeg')
     const post = plain.locator('.launch-source a')
     const announcement = announcements.get(link.split('/').at(-1))
     if (announcement) {
@@ -351,6 +405,14 @@ try {
   const launch = await browser.newPage()
   const post = launch.locator('.project-post')
   for (const [slug, author, message, poster] of [
+    ['bloodpdf', 'ilyas akın', /bloodpdf compiles HTML.*npm i bloodpdf/s, '/bloodpdf.jpg'],
+    ['blooddb', 'kernveil', /I built BloodDB.*Branch[.] Diff[.] Merge[.] Restore[.]/s, '/blooddb.jpg'],
+    ['llama.blood', 'Hemant', /I built blood[.]cpp from scratch.*Apple Metal/s, '/llama.blood.jpg'],
+    ['retina', 'BenGFly', /Meet Retina.*GPU path tracer/s, '/retina.jpg'],
+    ['bloodwright', 'Raihan Khan', /I built Bloodwright.*Fully open source/s, '/bloodwright.jpg'],
+    ['blood-native', 'erKam 🩸🦀', /Introducing Blood native.*@expo/s, '/blood-native.jpg'],
+    ['blood-browser', 'Yahia Bakour', /We built a browser from scratch.*Fully open source/s, '/blood-browser.jpg'],
+    ['bloodshot', 'Kit Langton', /^BLOODSHOT$/, '/bloodshot.jpg'],
     ['transfuse', 'Sai Krishna ⚡️ Superblog.ai', /Postman is 479 MB.*Meet Transfuse/s, '/transfuse.jpg'],
     ['bleed', 'vogel', /i made a design app/, '/bleed.jpg'],
     ['switchblade', 'Kit Langton', /cross-platform launcher.*dogfooded blood.*very open-source/s, '/switchblade.jpg'],
@@ -362,6 +424,9 @@ try {
     assert.doesNotMatch(await post.innerText(), /Launch post/i)
     if (['bleed', 'switchblade', 'blood-hex'].includes(slug)) {
       assert.equal(await post.locator('blockquote a').getAttribute('href'), await launch.locator('.visit').getAttribute('href'))
+    }
+    if (slug === 'bloodpdf') {
+      assert.equal(await launch.locator('.project-actions a').last().getAttribute('href'), 'https://github.com/ilyasakin/bloodpdf')
     }
     if (slug === 'bloodbath') {
       assert.equal(await post.getByRole('link', { name: '@blood_lang' }).getAttribute('href'), 'https://x.com/blood_lang')
@@ -405,6 +470,7 @@ try {
   await page.click('nav a[href="/projects"]')
   await page.waitForSelector('.project-card')
   assert.equal(await page.title(), 'Projects — Blood Bank')
+  await checkMetadata(page, '/projects')
   await form.locator('[name=name]').fill('Unsaved draft')
   await page.click('nav a[href="/search"]')
   await page.locator('#filter-trigger').waitFor()

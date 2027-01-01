@@ -1,0 +1,82 @@
+namespace bank
+
+priv const ORIGIN: str = "https://blood-bank.org"
+
+// Keep the sitemap and package robots directives in sync, including older releases.
+priv fn indexable_package(p: records.Library) -> bool {
+    if !listed(p) { return false }
+    for revision in p.versions {
+        let .Some(check) = revision.compatibility else { continue }
+        if check.status == "passed" { return true }
+    }
+    false
+}
+
+priv fn sitemap(index: Index) -> str {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+"#
+    for path in ["/","/search","/authors","/projects"] {
+        xml.push("<url><loc>$ORIGIN$path</loc></url>\n")
+    }
+    for p in projects() {
+        xml.push("<url><loc>$ORIGIN${html.escape_text(project_path(p))}</loc></url>\n")
+    }
+    for p in index.catalog.packages {
+        if indexable_package(p) { xml.push("<url><loc>$ORIGIN/package/${html.escape_text(p.id)}</loc></url>\n") }
+    }
+    xml.push("</urlset>\n")
+    xml
+}
+
+priv fn metadata(page: Page) -> str {
+    if page.path.is_empty() { return r#"<meta name="robots" content="noindex">"# }
+    let url = "$ORIGIN${page.path}"
+    let canonical = html.Url.parse(url) ?? html.Url.invalid()
+    let image = "$ORIGIN${page.image}"
+    let title = page_title(page)
+    let indexing = if page.noindex { html"<meta name='robots' content='noindex' />" }
+        else { html"<link rel='canonical' href='$canonical' />" }
+    let meta = html"""
+        $indexing
+        <meta name='description' content='${page.description}' />
+        <meta property='og:type' content='website' />
+        <meta property='og:site_name' content='Blood Bank' />
+        <meta property='og:url' content='$url' />
+        <meta property='og:title' content='$title' />
+        <meta property='og:description' content='${page.description}' />
+        <meta property='og:image' content='$image' />
+        <meta property='og:image:width' content='1200' />
+        <meta property='og:image:height' content='630' />
+        <meta property='og:image:alt' content='${page.alt}' />
+        <meta name='twitter:card' content='summary_large_image' />
+        <meta name='twitter:title' content='$title' />
+        <meta name='twitter:description' content='${page.description}' />
+        <meta name='twitter:image' content='$image' />
+        <meta name='twitter:image:alt' content='${page.alt}' />
+        """
+    meta.into_str()
+}
+
+test "sitemap includes only listed packages with a passing revision" {
+    let index = fixture()?
+    assert !sitemap(index).contains("/package/")
+    let site = Site { shell: "", home: "", projects: "", packages: "" }
+    let before = metadata(page_for(index,site,"/package/a",""))
+    assert before.contains("noindex") && before.contains("og:image")
+    let check = records.CheckResult { id: "a", sha: index.catalog.packages[0].versions[1].sha.clone(),
+        status: "compiler_failed", compiler: "0.0.25", checked_at: "2026-01-01T00:00:00Z",
+        platform: "linux-x86_64", lock_sha256: "", harness: "" }
+    index.catalog.packages[0].versions[1].compatibility = .Some(check.clone())
+    assert !sitemap(index).contains("/package/")
+    check.status = "passed"
+    index.catalog.packages[0].versions[1].compatibility = .Some(check.clone())
+    let after = metadata(page_for(index,site,"/package/a",""))
+    assert !after.contains("noindex") && after.contains("canonical")
+    let xml = sitemap(index)
+    assert xml.contains("<loc>$ORIGIN/package/a</loc>")
+    index.catalog.packages[0].versions[0].compatibility = .Some(move check)
+    assert sitemap(index) == xml
+    index.catalog.packages[0].kind = "application"
+    assert !sitemap(index).contains("/package/")
+}
