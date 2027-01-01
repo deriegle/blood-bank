@@ -111,6 +111,8 @@ Search includes third-party results by default. Use `kind=all` to include exampl
 
 Use [Verified for Blood 0.0.29](http://127.0.0.1:4173/search?verifiedFor=0.0.29) or `GET /api/v1/search?verifiedFor=v0.0.29` to restrict results to passing Linux x86-64 offline type checks. Discovery lists `verified_compilers`. Open the returned `verified_tag` using `?version=…` on the package endpoint. It can differ from `latest`. Capability, FFI and dependency sorting apply to that matching revision. Untested and failed revisions are excluded. Runtime behavior remains untested.
 
+For the offline verification queue and optional bounded execution, see [Library verification](checks/daytona/README.md#library-verification).
+
 Run `checks/daytona/run.sh update` to discover stable releases and preview the verification plan without starting any VMs. The [Daytona runner](checks/daytona/README.md) can open a bounded release update PR and automatically exports completed official releases to `data/official-checks.json`. The site also reads the earlier 0.0.25 checks from `data/checks.json`.
 
 Select the @username on a package page to browse packages from that GitHub owner. The [Authors directory](http://127.0.0.1:4173/authors) is also available from the footer.

@@ -1,0 +1,191 @@
+namespace pilot
+
+@derive(Copy)
+priv struct Limits { maximum: u64 = 0, daily: u64 = 0, used: u64 = 0, publish: bool = false }
+
+priv fn limits(args: Vec<str>) -> Limits fails { std.Malformed } {
+    if args.len()==1 || args.len()==2 && args[1]=="--plan" { return Limits {} }
+    let result = Limits {}
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i]
+        i += 1
+        if flag=="--pr" && !result.publish { result.publish = true; continue }
+        require(i < args.len())?
+        let n = std.num.parse_u64(args[i]) ?? 0
+        require(n>0 && n<=12)?
+        if flag=="--max-vms" && result.maximum==0 { result.maximum = n }
+        else if flag=="--daily-limit" && result.daily==0 { result.daily = n }
+        else { fail std.Malformed { at: 0 } }
+        i += 1
+    }
+    require(result.maximum>0 && result.maximum<=result.daily)?
+    result
+}
+
+// The pilot writer lock covers both the ledger and the entire VM lifecycle.
+priv fn charge(mut budget: Limits, spent: u64, pending: bool) -> bool fails { std.Malformed } {
+    require(!pending)?
+    if budget.used>=budget.maximum || spent>=budget.daily { return false }
+    budget.used += 1
+    true
+}
+
+priv fn reserve(mut budget: Limits) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let now = std.time.format_rfc3339(std.sys.Clock.wall())
+    let path = "$STATE/attempts-${now[0..10]}"
+    let spent: u64 = 0
+    if std.sys.Fs.exists(path)? {
+        let text = std.sys.Fs.read_text(path)?
+        let parsed: Option<u64> = try std.num.parse_u64(text.trim())
+        let .Some(n) = parsed else { fail std.Malformed { at: 0 } }
+        spent = n
+    }
+    let pending = std.sys.Fs.exists(PENDING)?
+    if pending { std.sys.Stdio.eprintln("Inspect pending Daytona cleanup before resuming.") }
+    if !charge(mut budget,spent,pending)? {
+        std.sys.Stdio.eprintln("Budget exhausted. Resume on this checkout.")
+        return false
+    }
+    std.sys.Fs.write_atomic(path,"${spent+1}")?
+    true
+}
+
+priv fn inventory(audit: str, catalog: str, allowed: Vec<str>) -> Map<str,u64>
+    needs { std.sys.Stdio } fails { std.Malformed, std.json.Bad } {
+    let approved: Map<str,bool> = Map.new()
+    let rows = std.json.Cursor.new(audit).field("rows")?
+    while true {
+        let .Some(row) = rows.next_elem()? else { break }
+        let id = row.field("id")?.as_str()?
+        if row.field("eligible")?.as_bool()? && !row.field("stale")?.as_bool()? && !row.field("excluded")?.as_bool()? {
+            approved.insert(id.clone(),true)
+        }
+    }
+    let counts: Map<str,u64> = Map.new()
+    let packages = std.json.Cursor.new(catalog).field("packages")?
+    let seen: Vec<str> = []
+    while true {
+        let .Some(p) = packages.next_elem()? else { break }
+        let official = p.field("official")?.as_bool()?
+        let id = p.field("id")?.as_str()?
+        if !official && !allowed.contains(id) { continue }
+        if !approved.contains(id) {
+            std.sys.Stdio.eprintln("Resolve ineligible or stale library $id before verification.")
+            fail std.Malformed { at: 0 }
+        }
+        let versions = p.field("versions")?
+        if !official {
+            let .Some(latest) = versions.next_elem()? else { fail std.Malformed { at: 0 } }
+            if latest.opt_field("probe")?.is_none() {
+                std.sys.Stdio.eprintln("Review new revision before use: $id ${latest.field("tag")?.as_str()?}")
+            }
+            seen.push(id.clone())
+            continue
+        }
+        while true {
+            let .Some(rev) = versions.next_elem()? else { break }
+            let tag = rev.field("tag")?.as_str()?
+            if !tag.starts_with("v") { continue }
+            let v = tag[1..].clone()
+            require(stable(v))?
+            if compare_version(v,"0.0.25")==.Less { continue }
+            let count = counts.get_cloned(v) ?? 0
+            counts.insert(v.clone(),count+1)
+        }
+    }
+    for id in allowed { require(seen.contains(id))? }
+    counts
+}
+
+priv struct Queue { ids: Vec<str> = [], batch: str = "" }
+
+priv fn pending_libraries(groups: Vec<Group>, entries: Map<str,Record>) -> Queue fails { std.Malformed } {
+    let todo = Queue {}
+    for group in groups {
+        let t = group.targets[0]
+        if entries.contains(key(t)) { continue }
+        let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+        if todo.ids.is_empty() { todo.batch = if src.library { src.repo.clone() } else { t.id.clone() } }
+        todo.ids.push(t.id.clone())
+    }
+    todo
+}
+
+priv fn progressed(before: Vec<str>, after: Vec<str>) -> bool {
+    if after.len()>=before.len() { return false }
+    for id in after { if !before.contains(id) { return false } }
+    true
+}
+
+priv fn drain(v: str, groups: Vec<Group>, mut budget: Limits) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let todo = pending_libraries(groups,load_results("daytona",v)?)?
+    while !todo.ids.is_empty() {
+        if !reserve(mut budget)? { return 3 }
+        let status = community(["live","community",todo.batch.clone(),"--max-vms","1",v.clone()])?
+        if status!=0 && status!=3 { return status }
+        let after = pending_libraries(groups,load_results("daytona",v)?)?
+        require(progressed(todo.ids,after.ids))?
+        todo = move after
+    }
+    0
+}
+
+priv fn verify_libraries(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
+    fails { std.sys.IoError, std.json.Bad, std.Malformed } {
+    let budget = limits(args)?
+    let paid = budget.maximum>0
+    let head = ""
+    if paid {
+        head = verification_base()?
+        let open = root_command("gh",["pr","list","--base","main","--state","open","--json","headRefName",
+            "--jq",".[]|select(.headRefName|startswith(\"checks/libraries-\"))|.headRefName"])?
+        if !open.trim().is_empty() { std.sys.Stdio.eprintln("Compatibility PR already pending"); return 0 }
+    }
+    let _ = root_command("node",["scripts/catalog/main.mjs"])?
+    let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
+    let raw = std.sys.Fs.read_text("../../data/catalog.json")?
+    let counts = inventory(std.sys.Fs.read_text("../../dist/catalog-audit.json")?,raw,allowed)?
+    let versions = counts.keys()
+    versions.sort_by(compare_version)
+    let pinned: Vec<str> = [target().compiler]
+    for pin in pins()? { pinned.push(pin.compiler.clone()) }
+    for v in pinned { require(counts.contains(v))? }
+    std.sys.Stdio.write_out("VM ceiling for this run: ${budget.maximum} · daily ceiling: ${budget.daily}\n")?
+    for v in versions {
+        if !pinned.contains(v) {
+            let count = counts.get_cloned(v) ?? 0
+            std.sys.Stdio.write_out("Blood $v needs SDK and source pins · $count official libraries · ${allowed.len()} reviewed community libraries\n")?
+            if !paid { continue }
+            for next in discover()? {
+                if next.compiler==v { import_candidate(next,true)?; break }
+            }
+        }
+        let groups = official_plan(v)?.len()
+        let pending: u64 = 0
+        if compare_version(v,"0.0.29")!=.Less {
+            let work = community_groups(raw,allowed,release(v)?)?
+            pending = pending_libraries(work,load_results("daytona",v)?)?.ids.len()
+        }
+        std.sys.Stdio.write_out("Blood $v · $groups official groups and $pending community checks pending\n")?
+    }
+    if !paid { std.sys.Stdio.write_out("Plan only · zero VMs · no credentials\n")?; return 0 }
+    let status = verify_releases(versions,mut budget)?
+    if status!=0 { return status }
+    for v in versions {
+        if compare_version(v,"0.0.29")==.Less { continue }
+        let work = community_groups(raw,allowed,release(v)?)?
+        let result = drain(v,work,mut budget)?
+        if result!=0 { return result }
+    }
+    let sdk = release("0.0.29")?
+    let report = community_report(allowed,sdk,community_groups(raw,allowed,sdk)?,load_results("daytona",sdk.compiler)?,false,true)?
+    publish_checks(official_report()?,report)?
+    std.sys.Stdio.eprintln("Verified reports. VM attempts: ${budget.used}")
+    if budget.publish { propose_checks(head,versions,budget.used)? }
+    0
+}

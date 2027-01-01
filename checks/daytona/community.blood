@@ -79,10 +79,12 @@ priv fn community(args: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, std.sys.Stdio }
     fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let run = args[0]=="live"
-    require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
-        (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
+    require((run && (args.len()==5 || args.len()==6) && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
+        (!run && (args.len()==2 || args.len()==3) && (args[0]=="plan" || args[0]=="export")))?
+    let compiler = if run && args.len()==6 { args[5].clone() }
+        else if !run && args.len()==3 { args[2].clone() } else { "0.0.29" }
     let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
-    let sdk = release("0.0.29")?
+    let sdk = release(compiler)?
     let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed,sdk)?
     let entries = load_results("daytona",sdk.compiler)?
     if run {
@@ -119,18 +121,28 @@ priv fn community(args: Vec<str>) -> u8
             entries = load_results("daytona",sdk.compiler)?
         }
     }
+    if run && args.len()==6 { return 0 }
+    let report = community_report(allowed,sdk,groups,entries,args[0]=="plan",args.len()!=3)?
+    if run {
+        std.sys.Fs.write_atomic("../../data/community-checks.json",report)?
+    } else if args[0]=="export" { std.sys.Stdio.write_out(report)? }
+    0
+}
+
+priv fn community_report(allowed: Vec<str>, sdk: Target, groups: Vec<Group>, entries: Map<str,Record>, plan_only: bool, history: bool)
+    -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.Malformed } {
     let missing: u64 = 0
     let rows: Vec<str> = []
     for group in groups {
         let t = group.targets[0]
         let hit = entries.contains(key(t))
         if !hit { missing += 1 }
-        if args[0]=="plan" {
+        if plan_only {
             let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
             let label = if hit { "cached" } else if group.paths.is_empty() { "pending, est. USD 0.0078 for 300s" } else { "pending, est. USD 0.0097 for 300s" }
             std.sys.Stdio.eprintln("${src.repo} / ${src.name} (${t.id}) ${t.version} / Blood ${t.compiler}: $label")
         }
-        if args[0]!="plan" && hit {
+        if !plan_only && hit {
             let .Some(record) = entries.lookup(key(t)) else { fail std.Malformed { at: 0 } }
             let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
             let scope = if !src.library && src.symbol.is_empty() { "workspace" } else { "library" }
@@ -145,15 +157,29 @@ priv fn community(args: Vec<str>) -> u8
             rows.push(public_row(t,record,scope,with_tests))
         }
     }
-    if args[0]=="plan" {
+    if plan_only {
         std.sys.Stdio.eprintln("${groups.len()} allowlisted, $missing pending, at most ${missing*300} VM-seconds at 1 core / up to 4 GiB. Plan spends nothing.")
-        return 0
+        return ""
     }
-    let report = if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
-    if run {
-        std.sys.Fs.write_atomic("../../data/community-checks.json",report)?
-    } else { std.sys.Stdio.write_out(report)? }
-    0
+    if history {
+        let versions: Vec<str> = []
+        for pin in pins()? {
+            if compare_version(pin.compiler,"0.0.29")==.Greater { versions.push(pin.compiler.clone()) }
+        }
+        versions.sort_by(compare_version)
+        for v in versions {
+            let next = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed,release(v)?)?
+            let saved = load_results("daytona",v)?
+            for group in next {
+                let t = group.targets[0]
+                let .Some(record) = saved.lookup(key(t)) else { continue }
+                let .Some(src) = group.community else { fail std.Malformed { at: 0 } }
+                let scope = if !src.library && src.symbol.is_empty() { "workspace" } else { "library" }
+                rows.push(public_row(t,record,scope))
+            }
+        }
+    }
+    if rows.is_empty() { "[]\n" } else { "[\n  ${std.text.join(rows,",\n  ")}\n]\n" }
 }
 
 // Only validated path atoms enter the guest script. Inspect the selected

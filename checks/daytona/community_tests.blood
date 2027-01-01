@@ -55,6 +55,16 @@ test "community reviews bind the exact path and revision and skip other workspac
         assert pilot(["live","community","demo","--max-vms","0"])?==0
         let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/community-checks.json")?)?
         assert rows.len()==1 && rows[0].id=="demo" && rows[0].compiler==pin.compiler && rows[0].status=="passed"
+        let newer = pin.clone()
+        newer.compiler = "0.0.30"
+        std.sys.Fs.write_atomic("releases.json","[${std.json.encode(pin)},${std.json.encode(newer)}]")?
+        assert pilot(["live","community","demo","--max-vms","0","0.0.30"])?==3
+        let next = community_groups(raw,["demo"],release(newer.compiler)?)?[0].targets[0]
+        save("daytona",[next.clone()],"compiler_failed")?
+        assert pilot(["live","community","demo","--max-vms","0","0.0.30"])?==0
+        assert pilot(["live","community","demo","--max-vms","0"])?==0
+        let history: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/community-checks.json")?)?
+        assert history.len()==2 && history[0].status=="passed" && history[1].status=="compiler_failed"
         assert (pilot(["live","community","demo","--max-vms","2"]) ?? 99) == 99
     }
 }

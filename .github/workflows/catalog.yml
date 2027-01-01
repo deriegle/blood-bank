@@ -68,6 +68,7 @@ jobs:
           bash tests/catalog-workflows.sh
           bash tests/catalog-publication.sh
           bash tests/compatibility.sh
+          bash tests/verification-tick.sh
       - name: Check Cloudflare deployment tools offline
         working-directory: cloudflare
         run: |
@@ -85,6 +86,7 @@ jobs:
           blood lint --dead --entry pilot.main
           blood build -o "$RUNNER_TEMP/pilot"
           "$RUNNER_TEMP/pilot" plan
+          "$RUNNER_TEMP/pilot" verify-libraries --plan
           "$RUNNER_TEMP/pilot" plan official
           for compiler in 0.0.25 0.0.26 0.0.27 0.0.29; do "$RUNNER_TEMP/pilot" plan official "$compiler"; done
           "$RUNNER_TEMP/pilot" export official > "$RUNNER_TEMP/official-checks.json"
