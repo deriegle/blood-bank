@@ -163,10 +163,12 @@ jobs:
       - name: Deploy and verify the container release
         run: '"$RUNNER_TEMP/bank-cloudflare" deploy'
         env:
+          BANK_SMOKE_USER_AGENT: ${{ secrets.BANK_SMOKE_USER_AGENT }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       - name: Check the public HTTPS site and API
         env:
+          BANK_SMOKE_USER_AGENT: ${{ secrets.BANK_SMOKE_USER_AGENT }}
           EXPECTED_SNAPSHOT: ${{ needs.blood.outputs.snapshot }}
           EXPECTED_PROJECTS_DIGEST: ${{ needs.preview.outputs.projects_digest }}
         run: |

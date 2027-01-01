@@ -6,8 +6,14 @@ priv struct Response { body: str, mime: str }
 
 priv fn get(base: str, path: str, status: u64 = 200, fragment: bool = false) -> Response
     needs { std.sys.Process, std.sys.Stdio } fails { std.Malformed, NotFound } {
-    let args: Vec<str> = ["-q","--user-agent","BloodBank-Smoke/1.0","--silent","--globoff","--proto","=http,https","--max-time","30",
+    let args: Vec<str> = ["-q","--silent","--globoff","--proto","=http,https","--max-time","30",
         "--max-filesize","16777216","--write-out","\n%{http_code}\n%{content_type}"]
+    if base == "https://blood-bank.org" {
+        args.push("--variable")
+        args.push("%BANK_SMOKE_USER_AGENT=curl")
+        args.push("--expand-user-agent")
+        args.push("{{BANK_SMOKE_USER_AGENT}}")
+    }
     if fragment { args.push("--header"); args.push("HX-Request: true") }
     if path.ends_with(".webp") { args.push("--output"); args.push("/dev/null") }
     args.push("$base$path")
