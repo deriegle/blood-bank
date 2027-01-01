@@ -4,7 +4,7 @@ The [roadmap](CATALOG_OPTIMIZATION.md) describes the goals. This guide describes
 
 ## Review locally
 
-Build with Blood 0.0.30 and run `./bank serve` from the repository root. The compiler stays pinned independently of the indexed upstream releases. The standalone server validates project suggestions without saving them.
+Build with the [pinned Blood toolchain](README.md#preview) and run `./bank serve` from the repository root. The compiler stays pinned independently of the indexed upstream releases. The standalone server validates project suggestions without saving them.
 
 | Try | Expected behavior |
 | --- | --- |
