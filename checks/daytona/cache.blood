@@ -103,7 +103,8 @@ priv fn lookup(backend: str, t: Target) -> bool needs { std.sys.Fs } fails { std
 }
 
 priv fn cacheable(t: Target, status: str) -> bool {
-    status=="passed" || (t.contract.starts_with("community-v1:") && status=="compiler_failed")
+    status=="passed" || (t.contract.starts_with("community-v1:") &&
+        (status=="compiler_failed" || status=="dependency_failed" && t.contract.contains(":production-v1:")))
 }
 
 priv fn save(backend: str, targets: Vec<Target>, status: str = "passed") needs { std.sys.Fs, std.sys.Clock }

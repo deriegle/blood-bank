@@ -8,7 +8,7 @@ Find packages for the [Blood programming language](https://blood-lang.org), see 
 
 Try [Redis](https://blood-bank.org/package/redis). Pick a version to see its dependencies, which packages depend on it, the capabilities it requests, and the exact source manifest. The install instructions follow the selected version.
 
-Use **Verified for** in [search](https://blood-bank.org/search?verifiedFor=0.0.28) to find revisions checked with your Blood compiler. The newest passing revision can be older than the latest release.
+Use **Verified for** in [search](https://blood-bank.org/search?verifiedFor=0.0.29) to find revisions checked with your Blood compiler. The newest passing revision can be older than the latest release.
 
 > **What does a passing check mean?** The listed revision passed an offline type check in a Linux x86-64 sandbox. Check the package page for the scope, which may cover only the library. Runtime behavior and safety remain untested. Review the source and requested capabilities before installing.
 
@@ -31,13 +31,13 @@ Open [localhost on port 4173](http://127.0.0.1:4173/) and press `/` to search. U
 
 ## API
 
-The website and API share the same catalog snapshot. Try this query against the local preview to find Redis packages verified for Blood 0.0.28.
+The website and API share the same catalog snapshot. Try this query against the local preview to find Redis packages verified for Blood 0.0.29.
 
 ```sh
-curl -fsS 'http://127.0.0.1:4173/api/v1/search?q=redis&verifiedFor=0.0.28'
+curl -fsS 'http://127.0.0.1:4173/api/v1/search?q=redis&verifiedFor=0.0.29'
 ```
 
-Use the returned `id` and `verified_tag` to [inspect that revision](https://blood-bank.org/api/v1/packages/redis.json?version=v0.0.28). Package names can repeat. [API discovery](https://blood-bank.org/api/discovery) lists supported compilers, filters, and limits. The [API guide](DEVELOPMENT.md#api) covers pagination and revision history.
+Use the returned `id` and `verified_tag` to [inspect that revision](https://blood-bank.org/api/v1/packages/redis.json?version=v0.0.29). Package names can repeat. [API discovery](https://blood-bank.org/api/discovery) lists supported compilers, filters, and limits. The [API guide](DEVELOPMENT.md#api) covers pagination and revision history.
 
 ## How it works
 

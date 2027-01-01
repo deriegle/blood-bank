@@ -8,7 +8,6 @@ export HOME
 HOME=$(mktemp -d)
 mkdir "$HOME/work"
 cd "$HOME/work"
-[[ $(blood --version) == 'blood 0.0.28 '* ]]
 
 member() {
     local archive="/tmp/$1.tgz" digest=$2 root=$3 path=$4 dst=$5 name=$6
@@ -56,8 +55,11 @@ check_library() {
     status=0
     blood check --offline > ../diagnostics 2>&1 || status=$?
     if [[ $status == 1 ]]; then
-        grep -Eq 'lib0/[^ ]+[.]blood:[0-9]+' ../diagnostics || exit 23
-        exit 21
+        # Only attribute errors to a staged production member. A failure in
+        # the control, SDK, or harness must still stop without a verdict.
+        if grep -Eq 'lib0/[^ ]+[.]blood:[0-9]+' ../diagnostics; then exit 21; fi
+        if grep -Eq '^\[check\] rejected .* at lib[1-9][0-9]*/[^ ]+[.]blood:[0-9]+:' ../diagnostics; then exit 24; fi
+        exit 23
     fi
     [[ $status == 0 ]]
 }

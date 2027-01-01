@@ -41,14 +41,20 @@ test "community reviews bind the exact path and revision and skip other workspac
         std.sys.Fs.make_dir_all(STATE)?
         std.sys.Fs.write_atomic("allowlist.json",r#"["demo"]"#)?
         std.sys.Fs.write_atomic("../../data/catalog.json",raw)?
+        let pin = Pin { compiler: "0.0.29", sha: sha.clone(), sdk_sha256: key(t), archive_sha256: target().archive_sha256 }
+        std.sys.Fs.write_atomic("releases.json","[${std.json.encode(pin)}]")?
         assert pilot(["plan","community"])?==0
         assert pilot(["live","community","demo","--max-vms","0"])?==3
         assert (pilot(["live","community","other","--max-vms","1"]) ?? 99)==99
         assert !std.sys.Fs.exists(PENDING)?
         save("daytona",[t.clone()])?
+        assert pilot(["live","community","demo","--max-vms","0"])?==3
+        let current = community_groups(raw,["demo"],release(pin.compiler)?)?[0].targets[0]
+        assert current.compiler==pin.compiler && current.sdk_sha256==pin.sdk_sha256
+        save("daytona",[current.clone()])?
         assert pilot(["live","community","demo","--max-vms","0"])?==0
         let rows: Vec<PublicCheck> = std.json.decode(std.sys.Fs.read_text("../../data/community-checks.json")?)?
-        assert rows.len()==1 && rows[0].id=="demo" && rows[0].status=="passed"
+        assert rows.len()==1 && rows[0].id=="demo" && rows[0].compiler==pin.compiler && rows[0].status=="passed"
         assert (pilot(["live","community","demo","--max-vms","2"]) ?? 99) == 99
     }
 }
@@ -81,6 +87,7 @@ test "library probes bind the allowlisted dependency graph and reject missing or
     let groups = community_groups(raw,["a","d"])?
     let group = groups[1]
     assert group.units.len()==2 && group.paths==["pkg/math"]
+    assert cacheable(group.targets[0],"dependency_failed") && !cacheable(sdk,"dependency_failed")
     let script = library_probe(group,"")
     assert script.contains("link_git lib0 'dep' 'author/dep' 'v1.0.0' 'src'") && script.contains("check_library")
     let changed = community_groups(raw.replace(sdk.archive_sha256,key(sdk)),["a","d"])?

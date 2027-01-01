@@ -83,7 +83,10 @@ priv fn verify_community(site: Site, data: records.Catalog)
         let passed = check.status == "passed"
         let found = false
         for item in result.items { if item.id == id && item.verified_tag == tag { found = true } }
-        require(found == passed && info.html.contains(if passed { "Type check passed" } else { "Type check failed" }))?
+        let label = if passed { "Type check passed" }
+            else if check.status=="dependency_failed" { "Dependency failed to type-check" }
+            else { "Type check failed" }
+        require(found == passed && info.html.contains(label))?
         if passed {
             let query = "author=${encoded(repo.split("/")[0])}&verifiedFor=${check.compiler}"
             let ids = groups.get_cloned(query) ?? []

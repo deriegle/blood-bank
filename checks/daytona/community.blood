@@ -4,13 +4,13 @@ namespace pilot
 // immutable catalog revision that the website uses for this package.
 priv struct Source { repo: str, path: str, verify: bool, symbol: str = "", name: str = "", deps: Vec<str> = [], library: bool = false }
 
-priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) -> Target fails { std.Malformed } {
+priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str, sdk: Target = target()) -> Target fails { std.Malformed } {
     let names = src.repo.split("/")
     require(names.len()==2 && atom(names[0],false) && atom(names[1],false) &&
         src.repo!="anomalyco/blood" && (atom(src.path,false) || src.library && src.path.is_empty()) && !src.path.starts_with("-") &&
         src.path!="control" && src.path!="pkg" && atom(id,false) && tag.starts_with("v") &&
         stable(tag[1..]) && hex_value(sha,40) && hex_value(digest,64))?
-    let t = target()
+    let t = sdk.clone()
     let deps = if src.verify { "verify-path-v1-${t.archive_sha256}" } else { "none" }
     if !src.symbol.is_empty() {
         require(!src.verify && atom(src.symbol,false) && src.path==src.name)?
@@ -24,7 +24,7 @@ priv fn community_target(id: str, tag: str, src: Source, sha: str, digest: str) 
     t
 }
 
-priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
+priv fn community_groups(raw: str, allowed: Vec<str>, sdk: Target = target()) -> Vec<Group> fails { std.json.Bad, std.Malformed } {
     let packages = std.json.Cursor.new(raw).field("packages")?
     let out: Vec<Group> = []
     let seen: Vec<str> = []
@@ -59,13 +59,13 @@ priv fn community_groups(raw: str, allowed: Vec<str>) -> Vec<Group> fails { std.
                 library: library, name: move name, deps: move deps
             }
             let t = community_target(id,v.field("tag")?.as_str()?,src,v.field("sha")?.as_str()?,
-                probe.field("archive_sha256")?.as_str()?)?
+                probe.field("archive_sha256")?.as_str()?,sdk)?
             out.push(Group { targets: [move t], community: .Some(move src) })
             break
         }
     }
     require(out.len()==allowed.len())?
-    libraries(raw,mut out)?
+    libraries(raw,mut out,sdk)?
     out
 }
 
@@ -82,8 +82,9 @@ priv fn community(args: Vec<str>) -> u8
     require((run && args.len()==5 && args[3]=="--max-vms" && (args[4]=="0" || args[4]=="1")) ||
         (!run && args.len()==2 && (args[0]=="plan" || args[0]=="export")))?
     let allowed: Vec<str> = std.json.decode(std.sys.Fs.read_text("allowlist.json")?)?
-    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed)?
-    let entries = load_results("daytona",target().compiler)?
+    let sdk = release("0.0.29")?
+    let groups = community_groups(std.sys.Fs.read_text("../../data/catalog.json")?,allowed,sdk)?
+    let entries = load_results("daytona",sdk.compiler)?
     if run {
         let plan: Vec<Group> = []
         let selected = false
@@ -115,7 +116,7 @@ priv fn community(args: Vec<str>) -> u8
             plan[0].sdk_sources = sdk_sources
             let status = run_groups(plan,if sdk_sources { 4096 } else { 2048 })?
             if status!=0 { return status }
-            entries = load_results("daytona",target().compiler)?
+            entries = load_results("daytona",sdk.compiler)?
         }
     }
     let missing: u64 = 0
@@ -138,7 +139,7 @@ priv fn community(args: Vec<str>) -> u8
                 let full = src.clone()
                 full.symbol = ""
                 full.verify = true
-                let workspace = community_target(t.id,t.version,full,t.sha,t.archive_sha256)?
+                let workspace = community_target(t.id,t.version,full,t.sha,t.archive_sha256,sdk)?
                 if entries.lookup(key(workspace)) is .Some(previous) { with_tests = previous.status.clone() }
             }
             rows.push(public_row(t,record,scope,with_tests))
@@ -157,7 +158,7 @@ priv fn community(args: Vec<str>) -> u8
 
 // Only validated path atoms enter the guest script. Inspect the selected
 // subtree before extraction, reject links and bound the expanded tar stream.
-priv fn community_probe(src: Source, t: Target) -> str {
+priv fn community_probe(src: Source, t: Target, pin: Target = target()) -> str {
     let root = "${src.repo.split("/")[1]}-${t.sha}/${src.path}"
     let members: Vec<str> = [src.path.clone(),"control"]
     let setup = ""
@@ -178,7 +179,6 @@ priv fn community_probe(src: Source, t: Target) -> str {
         imported = "echo 'pub fn imported(value: $path.${src.symbol}) -> bool { true }' >> control/main.blood"
     }
     if src.verify {
-        let pin = target()
         members.push("pkg/verify")
         // .Blood asks for a Git mirror even with a matching workspace member.
         // Redirect only the reviewed test dependency in this disposable copy.

@@ -77,7 +77,7 @@ jobs:
           blood build -o "$RUNNER_TEMP/pilot"
           "$RUNNER_TEMP/pilot" plan
           "$RUNNER_TEMP/pilot" plan official
-          for compiler in 0.0.25 0.0.26 0.0.27; do "$RUNNER_TEMP/pilot" plan official "$compiler"; done
+          for compiler in 0.0.25 0.0.26 0.0.27 0.0.29; do "$RUNNER_TEMP/pilot" plan official "$compiler"; done
           "$RUNNER_TEMP/pilot" export official > "$RUNNER_TEMP/official-checks.json"
           cmp ../../data/official-checks.json "$RUNNER_TEMP/official-checks.json"
           "$RUNNER_TEMP/pilot" plan community

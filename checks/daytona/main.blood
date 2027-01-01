@@ -32,7 +32,7 @@ priv fn perform(mut c: Client, step: Step, group: Group)
         .Prepare => {
             c.key_file = credential()?
             if group.community is .Some(src) {
-                let sdk = target()
+                let sdk = release(t.compiler)?
                 stage_inputs(c.work,sdk)?
                 for u in group.uploads {
                     stage(Archive { path: "$STATE/community-${u.sha}.tgz", url: "https://codeload.github.com/${u.repo}/tar.gz/${u.sha}", digest: u.digest.clone() },c.work)?
@@ -49,7 +49,7 @@ priv fn perform(mut c: Client, step: Step, group: Group)
             guest(c,"echo '${t.sdk_sha256}  sdk.tgz' | sha256sum -c - && mkdir sdk && tar -xzf sdk.tgz -C sdk",40)?
             if group.community is .Some(src) {
                 for u in group.uploads { upload(c,"${u.sha}.tgz","$STATE/community-${u.sha}.tgz")? }
-                if src.verify || group.sdk_sources { upload(c,"official.tgz",source_file(target()))? }
+                if src.verify || group.sdk_sources { upload(c,"official.tgz",source_file(release(t.compiler)?))? }
                 upload(c,"blood.tgz",community_file(t))?
             } else { upload(c,"blood.tgz",source_file(t))? }
         }
@@ -58,15 +58,22 @@ priv fn perform(mut c: Client, step: Step, group: Group)
                 std.sys.Fs.read_text("isolation.sh")?,
                 "echo '${t.archive_sha256}  blood.tgz' | sha256sum -c -",
                 "export PATH=/tmp/sdk:/usr/bin:/bin",
-                if !group.units.is_empty() { library_probe(group,std.sys.Fs.read_text("library.sh")?) } else if group.community is .Some(src) { community_probe(src,t) } else if group.paths.is_empty() { probe("/tmp/blood.tgz") } else { workspace_probe(group.paths,t) }
+                if group.community is .Some(src) {
+                    let sdk = release(t.compiler)?
+                    if group.units.is_empty() { community_probe(src,t,sdk) }
+                    else { library_probe(group,std.sys.Fs.read_text("library.sh")?,sdk) }
+                } else if group.paths.is_empty() { probe("/tmp/blood.tgz") }
+                else { workspace_probe(group.paths,t) }
             ],"\n")
             if group.community is .Some(_) {
                 c.verdict = "passed"
                 let reply = guest_reply(c,script,100)?
                 let result = std.json.Cursor.new(reply)
-                if result.field("reason")?.as_str()?=="exited" && result.field("exitCode")?.as_u64()?==21 {
-                    c.verdict = "compiler_failed"
-                } else { check_exit(reply)? }
+                if result.field("reason")?.as_str()?!="exited" { fail std.Malformed { at: 0 } }
+                let code = result.field("exitCode")?.as_u64()?
+                if code==21 { c.verdict = "compiler_failed" }
+                else if code==24 && group.units.len()>1 { c.verdict = "dependency_failed" }
+                else { check_exit(reply)? }
             } else { guest(c,script,100)? }
         }
         .Save => {
